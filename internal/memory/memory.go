@@ -1,0 +1,136 @@
+// La memoria de Igor: una sola goroutine escribe; las demás piden por canal.
+package memory
+
+import (
+	"context"
+	"database/sql"
+	_ "embed"
+	"fmt"
+	"strings"
+	"sync/atomic"
+	"time"
+)
+
+//go:embed schema.sql
+var esquemaSQL string
+
+// ahora devuelve el instante en el formato de la casa (RFC 3339, UTC).
+func ahora() string { return time.Now().UTC().Format(time.RFC3339) }
+
+// Almacen es la memoria completa de Igor: la base SQLite (estados,
+// hechos, tareas, operaciones y el índice FTS5) y los archivos .md
+// que el sistema de memoria mantiene. Solo este tipo escribe.
+type Almacen struct {
+	db *sql.DB
+	// epocaMinima es el token de cercado: las escrituras de un ciclo
+	// de pensamiento con época menor se rechazan.
+	epocaMinima atomic.Uint64
+}
+
+// Abrir abre (o crea) la memoria en la ruta dada y aplica el esquema.
+func Abrir(ruta string) (*Almacen, error) {
+	db, err := abrirSQLite(ruta)
+	if err != nil {
+		return nil, err
+	}
+	a := &Almacen{db: db}
+	if _, err := db.Exec(esquemaSQL); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("aplicar el esquema: %w", err)
+	}
+	return a, nil
+}
+
+// Cerrar cierra la base.
+func (a *Almacen) Cerrar() error { return a.db.Close() }
+
+// DB expone la conexión para los archivos hermanos del paquete.
+func (a *Almacen) DB() *sql.DB { return a.db }
+
+// FijarEpocaMinima sube el cercado: a partir de aquí, toda escritura
+// de pensamiento con época menor queda rechazada.
+func (a *Almacen) FijarEpocaMinima(epoca uint64) {
+	for {
+		actual := a.epocaMinima.Load()
+		if epoca <= actual || a.epocaMinima.CompareAndSwap(actual, epoca) {
+			return
+		}
+	}
+}
+
+// ComprobarEpoca valida el token de cercado de una escritura.
+func (a *Almacen) ComprobarEpoca(epoca uint64) error {
+	if epoca != 0 && epoca < a.epocaMinima.Load() {
+		return fmt.Errorf("escritura rechazada: época %d vieja (mínima %d)", epoca, a.epocaMinima.Load())
+	}
+	return nil
+}
+
+// ResultadoBusqueda es un hallazgo del índice de texto completo.
+type ResultadoBusqueda struct {
+	Clase string `json:"clase"` // mensaje | hecho | documento
+	Ref   string `json:"ref"`
+	Texto string `json:"texto"`
+}
+
+// Indexar mete un texto en el índice FTS5 para encontrarlo después.
+func (a *Almacen) Indexar(ctx context.Context, clase, ref, texto string) error {
+	_, err := a.db.ExecContext(ctx,
+		`INSERT INTO search_index (kind, ref_id, content) VALUES (?, ?, ?)`,
+		clase, ref, texto)
+	return err
+}
+
+// Buscar consulta el índice FTS5 y devuelve los mejores hallazgos.
+func (a *Almacen) Buscar(ctx context.Context, consulta string, limite int) ([]ResultadoBusqueda, error) {
+	if limite <= 0 {
+		limite = 10
+	}
+	consulta = strings.TrimSpace(consulta)
+	if consulta == "" {
+		return nil, nil
+	}
+	filas, err := a.db.QueryContext(ctx,
+		`SELECT kind, ref_id, content FROM search_index WHERE search_index MATCH ? ORDER BY rank LIMIT ?`,
+		consultaFTS(consulta), limite)
+	if err != nil {
+		return nil, err
+	}
+	defer filas.Close()
+	var salida []ResultadoBusqueda
+	for filas.Next() {
+		var r ResultadoBusqueda
+		if err := filas.Scan(&r.Clase, &r.Ref, &r.Texto); err != nil {
+			return nil, err
+		}
+		salida = append(salida, r)
+	}
+	return salida, filas.Err()
+}
+
+// consultaFTS convierte las palabras del usuario en una consulta FTS5
+// segura: cada palabra como frase entre comillas, unidas por OR.
+func consultaFTS(texto string) string {
+	palabras := strings.Fields(texto)
+	for i, p := range palabras {
+		palabras[i] = `"` + strings.ReplaceAll(p, `"`, ``) + `"`
+	}
+	return strings.Join(palabras, " OR ")
+}
+
+// RegistrarOperacion deja constancia de una acción de herramienta:
+// qué se hizo, si estaba autorizada y cómo salió. La bitácora de la
+// base es el respaldo de la bitácora de texto.
+func (a *Almacen) RegistrarOperacion(ctx context.Context, herramienta, accion string, autorizada bool, resultado string) error {
+	aut := 0
+	if autorizada {
+		aut = 1
+	}
+	_, err := a.db.ExecContext(ctx,
+		`INSERT INTO operations (tool, action, authorized, result, created_at) VALUES (?, ?, ?, ?, ?)`,
+		herramienta, accion, aut, resultado, ahora())
+	return err
+}
+
+// Salud comprueba que la base responde.
+func (a *Almacen) Salud(ctx context.Context) error { return a.db.PingContext(ctx) }

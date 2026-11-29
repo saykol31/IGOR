@@ -1,0 +1,21 @@
+// Las rutas de la API.
+package api
+
+import "net/http"
+
+// rutas monta el tablero de rutas. /salud es pública (dice si
+// Igor vive, nada más); todo lo demás exige la llave.
+func (s *Servidor) rutas() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /salud", s.manejarSalud)
+	mux.HandleFunc("GET /estado", s.autenticar(s.manejarEstado))
+	mux.HandleFunc("POST /peticion", s.autenticar(s.manejarPeticion))
+	mux.HandleFunc("GET /trabajos", s.autenticar(s.manejarTrabajos))
+	mux.HandleFunc("POST /trabajos", s.autenticar(s.manejarCrearTrabajo))
+	mux.HandleFunc("GET /aprobaciones", s.autenticar(s.manejarAprobaciones))
+	mux.HandleFunc("POST /aprobaciones", s.autenticar(s.manejarConceder))
+	mux.HandleFunc("GET /memoria/buscar", s.autenticar(s.manejarBuscar))
+	mux.HandleFunc("POST /instantaneas/procesar", s.autenticar(s.manejarProcesarInstantaneas))
+	mux.HandleFunc("GET /eventos", s.autenticar(s.manejarEventos))
+	return mux
+}

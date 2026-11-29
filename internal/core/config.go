@@ -1,0 +1,109 @@
+// La configuración de Igor: nada hardcodeado. Las rutas, los discos,
+// las direcciones y los papeles viven aquí y se descubren; el código
+// solo los lee. Si mañana la Legion se cambia por otra máquina, Igor
+// lo reconoce por la configuración, no por un parche.
+package core
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+)
+
+// Presupuesto de la ventana: la arena de 4.096 tokens con dueño y
+// techo por región. La reserva de respuesta se aparta primero.
+type Presupuesto struct {
+	VentanaTotal int            `json:"ventana_total_tokens"`
+	Regiones     map[string]int `json:"regiones"`
+}
+
+// Techo de una región; si la región no está nombrada, cero.
+func (p Presupuesto) Techo(region string) int {
+	if p.Regiones == nil {
+		return 0
+	}
+	return p.Regiones[region]
+}
+
+// Configuración completa de Igor, leída de config.json.
+type Config struct {
+	BaseDir string `json:"-"`
+
+	Servidor struct {
+		Escucha string `json:"escucha"`
+	} `json:"servidor"`
+
+	Datos struct {
+		Directorio  string `json:"directorio"`
+		BaseDeDatos string `json:"base_de_datos"`
+	} `json:"datos"`
+
+	DiscoDeIgor string      `json:"disco_de_igor"`
+	Presupuesto Presupuesto `json:"presupuesto_de_contexto"`
+
+	// La llave de la API no vive en config.json: llega por el entorno
+	// o por config.local.json, que está fuera del repositorio.
+	APIKey string `json:"-"`
+}
+
+// configLocal es el archivo de secretos local, nunca versionado.
+type configLocal struct {
+	APIKey string `json:"api_key"`
+}
+
+// Cargar lee config.json desde el directorio base de Igor y resuelve
+// las rutas relativas contra ese directorio.
+func Cargar(baseDir string) (*Config, error) {
+	ruta := filepath.Join(baseDir, "config.json")
+	crudo, err := os.ReadFile(ruta)
+	if err != nil {
+		return nil, fmt.Errorf("leer la configuración: %w", err)
+	}
+	var cfg Config
+	if err := json.Unmarshal(crudo, &cfg); err != nil {
+		return nil, fmt.Errorf("interpretar config.json: %w", err)
+	}
+	cfg.BaseDir = baseDir
+	if cfg.Servidor.Escucha == "" {
+		cfg.Servidor.Escucha = "127.0.0.1:8471"
+	}
+	if cfg.Datos.Directorio == "" {
+		cfg.Datos.Directorio = "data"
+	}
+	if cfg.Datos.BaseDeDatos == "" {
+		cfg.Datos.BaseDeDatos = filepath.Join(cfg.Datos.Directorio, "igor.db")
+	}
+	// La llave: primero el entorno, después el archivo local.
+	cfg.APIKey = os.Getenv("IGOR_API_KEY")
+	if cfg.APIKey == "" {
+		if crudoLocal, err := os.ReadFile(filepath.Join(baseDir, "config.local.json")); err == nil {
+			var local configLocal
+			if err := json.Unmarshal(crudoLocal, &local); err == nil {
+				cfg.APIKey = local.APIKey
+			}
+		}
+	}
+	return &cfg, nil
+}
+
+// RutaDatos resuelve una ruta de datos contra el directorio base.
+func (c *Config) RutaDatos(rel string) string {
+	if filepath.IsAbs(rel) {
+		return rel
+	}
+	return filepath.Join(c.BaseDir, rel)
+}
+
+// RutaBaseDeDatos es la ruta absoluta de la base SQLite.
+func (c *Config) RutaBaseDeDatos() string { return c.RutaDatos(c.Datos.BaseDeDatos) }
+
+// DirDatos es el directorio de datos absoluto.
+func (c *Config) DirDatos() string { return c.RutaDatos(c.Datos.Directorio) }
+
+// DirMemoria es donde viven los .md de la memoria (IDENTITY, HOUSE,
+// MEMORY, EXPERIENCES, TASKS, DECISIONS y DAILY).
+func (c *Config) DirMemoria() string { return filepath.Join(c.BaseDir, "memory") }
+
+// DirModelos es donde vive la configuración del cerebro y el adaptador.
+func (c *Config) DirModelos() string { return filepath.Join(c.BaseDir, "models") }

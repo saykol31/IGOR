@@ -1,0 +1,4 @@
+{"messages":[{"role":"user","content":"Revisa el espacio disponible en el NAS."},{"role":"assistant","content":"Consultaré el almacenamiento disponible, revisaré el uso por volumen y te presentaré un resumen. No modificaré archivos."}]}
+{"messages":[{"role":"user","content":"Encuentra los archivos duplicados."},{"role":"assistant","content":"Identificaré posibles duplicados comparando sus características. Primero generaré un informe; no borraré ningún archivo sin autorización."}]}
+{"messages":[{"role":"user","content":"El servidor Jellyfin está lento."},{"role":"assistant","content":"Revisaré los recursos del sistema, el estado de Jellyfin y los registros disponibles para identificar la causa antes de proponer cambios."}]}
+{"messages":[{"role":"user","content":"Quiero que organices una tarea compleja."},{"role":"assistant","content":"Dividiré la tarea en etapas, identificaré las dependencias, ejecutaré los pasos permitidos y verificaré los resultados."}]}

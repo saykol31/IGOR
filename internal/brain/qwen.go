@@ -1,0 +1,165 @@
+// Qwen servido por llama.cpp: carga del modelo y del adaptador.
+package brain
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// Extremo es un cerebro Qwen servido por llama.cpp en una máquina.
+type Extremo struct {
+	Maquina string `json:"maquina"`
+	Extremo string `json:"extremo"`
+	Papel   string `json:"papel"`
+}
+
+// ConfigModelos refleja models/model-config.json: el mismo modelo
+// en las dos cajas, la elección por configuración, nunca por código.
+type ConfigModelos struct {
+	Modelo struct {
+		Nombre  string `json:"nombre"`
+		Formato string `json:"formato"`
+	} `json:"modelo"`
+	Cerebros struct {
+		Principal Extremo `json:"principal"`
+		Suplente  Extremo `json:"suplente"`
+	} `json:"cerebros"`
+	ContextoTokens int    `json:"contexto_tokens"`
+	KVCache        string `json:"kv_cache"`
+}
+
+// CargarConfigModelos lee models/model-config.json del directorio de Igor.
+func CargarConfigModelos(dirBase string) (*ConfigModelos, error) {
+	crudo, err := os.ReadFile(filepath.Join(dirBase, "models", "model-config.json"))
+	if err != nil {
+		return nil, fmt.Errorf("leer model-config.json: %w", err)
+	}
+	var cfg ConfigModelos
+	if err := json.Unmarshal(crudo, &cfg); err != nil {
+		return nil, fmt.Errorf("interpretar model-config.json: %w", err)
+	}
+	return &cfg, nil
+}
+
+// ClienteQwen habla con llama.cpp por su API compatible con OpenAI.
+// Prueba el cerebro principal y, si no responde, el suplente:
+// el polígono de Willis de la casa.
+type ClienteQwen struct {
+	cfg   *ConfigModelos
+	http  *http.Client
+	orden []Extremo
+}
+
+// NuevoClienteQwen crea el cliente con su orden de preferencia.
+func NuevoClienteQwen(cfg *ConfigModelos) *ClienteQwen {
+	return &ClienteQwen{
+		cfg:   cfg,
+		http:  &http.Client{Timeout: 10 * time.Minute},
+		orden: []Extremo{cfg.Cerebros.Principal, cfg.Cerebros.Suplente},
+	}
+}
+
+// cuerpos de la API de llama.cpp (compatible con OpenAI)
+
+type peticionChat struct {
+	Mensajes    []Mensaje `json:"messages"`
+	MaxTokens   int       `json:"max_tokens"`
+	Temperatura float64   `json:"temperature"`
+}
+
+type respuestaChat struct {
+	Choices []struct {
+		Message Mensaje `json:"message"`
+	} `json:"choices"`
+	Usage struct {
+		CompletionTokens int `json:"completion_tokens"`
+	} `json:"usage"`
+}
+
+// Pensar pide la respuesta al primer extremo que conteste.
+func (c *ClienteQwen) Pensar(ctx context.Context, p Peticion) (Respuesta, error) {
+	mensajes := make([]Mensaje, 0, len(p.Mensajes)+1)
+	if p.Sistema != "" {
+		mensajes = append(mensajes, Mensaje{Papel: "system", Contenido: p.Sistema})
+	}
+	mensajes = append(mensajes, p.Mensajes...)
+	maxTokens := p.MaxTokens
+	if maxTokens <= 0 {
+		maxTokens = 896 // la reserva de respuesta de la arena
+	}
+	var ultimoError error
+	for _, ext := range c.orden {
+		resp, err := c.pensarEn(ctx, ext, mensajes, maxTokens)
+		if err == nil {
+			return resp, nil
+		}
+		ultimoError = err
+	}
+	return Respuesta{}, fmt.Errorf("ningún cerebro respondió: %w", ultimoError)
+}
+
+func (c *ClienteQwen) pensarEn(ctx context.Context, ext Extremo, mensajes []Mensaje, maxTokens int) (Respuesta, error) {
+	cuerpo, err := json.Marshal(peticionChat{Mensajes: mensajes, MaxTokens: maxTokens, Temperatura: 0.2})
+	if err != nil {
+		return Respuesta{}, err
+	}
+	url := strings.TrimSuffix(ext.Extremo, "/") + "/v1/chat/completions"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(cuerpo))
+	if err != nil {
+		return Respuesta{}, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return Respuesta{}, fmt.Errorf("cerebro %s: %w", ext.Maquina, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return Respuesta{}, fmt.Errorf("cerebro %s: HTTP %d: %s", ext.Maquina, resp.StatusCode, strings.TrimSpace(string(b)))
+	}
+	var salida respuestaChat
+	if err := json.NewDecoder(resp.Body).Decode(&salida); err != nil {
+		return Respuesta{}, fmt.Errorf("cerebro %s: respuesta ilegible: %w", ext.Maquina, err)
+	}
+	if len(salida.Choices) == 0 {
+		return Respuesta{}, fmt.Errorf("cerebro %s: respuesta vacía", ext.Maquina)
+	}
+	return Respuesta{
+		Texto:        salida.Choices[0].Message.Contenido,
+		Extremo:      ext.Maquina,
+		TokensSalida: salida.Usage.CompletionTokens,
+	}, nil
+}
+
+// Salud pregunta a cada extremo si está despierto (llama.cpp expone
+// /health) y devuelve el primero que responda.
+func (c *ClienteQwen) Salud(ctx context.Context) (string, bool) {
+	for _, ext := range c.orden {
+		url := strings.TrimSuffix(ext.Extremo, "/") + "/health"
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if err != nil {
+			continue
+		}
+		cliente := &http.Client{Timeout: 5 * time.Second}
+		resp, err := cliente.Do(req)
+		if err == nil {
+			resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				return ext.Maquina, true
+			}
+		}
+	}
+	return "", false
+}
+
+// Extremos devuelve el orden de preferencia configurado.
+func (c *ClienteQwen) Extremos() []Extremo { return c.orden }

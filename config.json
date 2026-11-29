@@ -1,0 +1,24 @@
+{
+  "servidor": {
+    "escucha": "127.0.0.1:8471",
+    "nota": "La API solo escucha dentro de la Legion; al teléfono se llega por la tailnet de Tailscale (el túnel WireGuard que Tailscale organiza). La llave de la API NO vive en este archivo: va en config.local.json (fuera del repositorio) o en la variable IGOR_API_KEY."
+  },
+  "datos": {
+    "directorio": "data",
+    "base_de_datos": "data/igor.db"
+  },
+  "disco_de_igor": "/Igor",
+  "presupuesto_de_contexto": {
+    "ventana_total_tokens": 4096,
+    "nota": "La ventana es una arena: cada inquilino tiene dueño y techo, y ninguno puede comerse la región del vecino. La reserva de respuesta se aparta ANTES de meter cualquier otra cosa. Lo que no cabe en su región se resume, nunca desborda.",
+    "regiones": {
+      "identidad": 384,
+      "tarea": 192,
+      "memoria_recuperada": 1280,
+      "observacion": 768,
+      "conversacion_reciente": 384,
+      "respuesta_reserva_intocable": 896,
+      "contingencia": 192
+    }
+  }
+}

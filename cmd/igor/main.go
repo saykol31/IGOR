@@ -1,0 +1,53 @@
+// Entrada única de Igor: arranca el coordinador y espera la señal de apagado.
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"igor/internal/api"
+	"igor/internal/communication"
+	"igor/internal/core"
+)
+
+// Uso:
+//
+//	igor [-base /Igor]   (o IGOR_HOME)
+func main() {
+	base := flag.String("base", os.Getenv("IGOR_HOME"), "directorio base de Igor (config.json, memory/, models/)")
+	flag.Parse()
+	if *base == "" {
+		*base = "."
+	}
+	if err := correr(*base); err != nil {
+		fmt.Fprintln(os.Stderr, "igor:", err)
+		os.Exit(1)
+	}
+}
+
+func correr(base string) error {
+	ig, err := core.Arrancar(base)
+	if err != nil {
+		return err
+	}
+	defer ig.Cerrar()
+
+	// El monitor avisa por el difusor: el flujo 2 queda conectado.
+	difusor := communication.NuevoDifusor()
+	ig.Monitor.FijarAvisador(difusor)
+	enrutador := communication.NuevoEnrutador(ig.Coordinador, difusor)
+	servidor := api.NuevoServidor(ig, enrutador, difusor)
+
+	ctx, parar := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer parar()
+	ig.Log.Info("Igor en pie; esperando señales")
+	if err := servidor.Escuchar(ctx); err != nil {
+		return err
+	}
+	ig.Log.Info("señal de apagado recibida")
+	return nil
+}

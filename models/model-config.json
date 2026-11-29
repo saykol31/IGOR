@@ -1,0 +1,29 @@
+{
+  "modelo": {
+    "nombre": "Qwen3-4B-Instruct-2507",
+    "formato": "GGUF Q4_K_M",
+    "archivo_aprox_gb": 2.5,
+    "licencia": "Apache 2.0",
+    "motor": "llama.cpp (servicio aparte: Igor pregunta, él responde)",
+    "nota": "El mismo modelo en las dos cajas: mismo cerebro en ambos cuerpos. El modelo base es un repuesto; la identidad no vive en él."
+  },
+  "cerebros": {
+    "principal": {
+      "maquina": "Legion",
+      "extremo": "http://192.168.1.72:8080",
+      "papel": "Residente en el servidor, disponible en la LAN."
+    },
+    "suplente": {
+      "maquina": "MSI",
+      "extremo": "http://127.0.0.1:8080",
+      "papel": "En la RTX 3050 de la mesa: piensa cuando la Legion no responde."
+    },
+    "eleccion": "La elección del cerebro activo es configuración y arrendamiento (internal/core/lease.go), no código."
+  },
+  "adaptador_lora": {
+    "ruta": "models/adapters/",
+    "nota": "El adaptador es pieza de identidad: aprendió el modo de la casa y vive con Igor, no con el modelo."
+  },
+  "contexto_tokens": 4096,
+  "kv_cache": "q8_0"
+}

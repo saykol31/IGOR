@@ -1,0 +1,270 @@
+// Coordina cerebro, planificador, herramientas y memoria.
+package core
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"igor/internal/brain"
+	"igor/internal/memory"
+	"igor/internal/monitor"
+	"igor/internal/planner"
+	"igor/internal/tools/remote"
+)
+
+// Coordinador es el cerebelo de la casa: recibe peticiones e
+// instantáneas y las mueve por el ciclo completo — observar,
+// interpretar, recordar, decidir, ejecutar, verificar, registrar.
+type Coordinador struct {
+	cfg          *Config
+	log          *Bitacora
+	memoria      *memory.Almacen
+	cerebro      brain.Cerebro
+	planificador *planner.Planificador
+	ejecutor     *planner.Ejecutor
+	brazo        *remote.Brazo
+	arena        brain.Presupuesto
+	identidad    string
+
+	mu             sync.Mutex
+	conversaciones map[string]int64 // canal → conversación en curso
+	ultimaInst     *Instantanea     // última instantánea procesada (para diferencias)
+}
+
+// NuevoCoordinador crea el coordinador y lee la identidad de la
+// memoria: Igor no recuerda quién es, lo relee en cada arranque.
+func NuevoCoordinador(cfg *Config, log *Bitacora, m *memory.Almacen, cerebro brain.Cerebro,
+	pl *planner.Planificador, ej *planner.Ejecutor, brazo *remote.Brazo) *Coordinador {
+	arena := brain.Presupuesto{
+		VentanaTotal: cfg.Presupuesto.VentanaTotal,
+		Reserva:      cfg.Presupuesto.Techo("respuesta_reserva_intocable"),
+		Regiones:     cfg.Presupuesto.Regiones,
+	}
+	if arena.Reserva <= 0 {
+		arena.Reserva = 896
+	}
+	if arena.VentanaTotal <= 0 {
+		arena.VentanaTotal = 4096
+	}
+	return &Coordinador{
+		cfg: cfg, log: log, memoria: m, cerebro: cerebro,
+		planificador: pl, ejecutor: ej, brazo: brazo,
+		arena: arena, identidad: leerIdentidad(cfg.DirMemoria()),
+		conversaciones: map[string]int64{},
+	}
+}
+
+// leerIdentidad compone la identidad desde memory/: IDENTITY.md y
+// el extracto operativo de PERSONALITY.md. Si falta el archivo,
+// Igor nace con una identidad mínima declarada, no inventada.
+func leerIdentidad(dirMemoria string) string {
+	var partes []string
+	if b, err := os.ReadFile(filepath.Join(dirMemoria, "IDENTITY.md")); err == nil {
+		partes = append(partes, string(b))
+	}
+	if b, err := os.ReadFile(filepath.Join(dirMemoria, "PERSONALITY.md")); err == nil {
+		partes = append(partes, extractoPersonalidad(string(b)))
+	}
+	if len(partes) == 0 {
+		return "Eres Igor, el mayordomo de esta casa. Sirves a Esequiel. Nada irreversible sin su autorización."
+	}
+	return strings.Join(partes, "\n\n")
+}
+
+// extractoPersonalidad toma del perfil las secciones operativas
+// (el equilibrio y la frase operativa), que son las que caben en
+// la región de identidad de la arena.
+func extractoPersonalidad(perfil string) string {
+	lineas := strings.Split(perfil, "\n")
+	var fuera []string
+	dentro := false
+	for _, l := range lineas {
+		if strings.HasPrefix(l, "## ") {
+			titulo := strings.ToLower(l)
+			dentro = strings.Contains(titulo, "equilibrio") || strings.Contains(titulo, "frase operativa") ||
+				strings.Contains(titulo, "principios") || strings.Contains(titulo, "estilo")
+		}
+		if dentro {
+			fuera = append(fuera, l)
+		}
+	}
+	if len(fuera) == 0 {
+		return perfil
+	}
+	return strings.Join(fuera, "\n")
+}
+
+// conversacionDe devuelve (o abre) la conversación de un canal.
+func (c *Coordinador) conversacionDe(ctx context.Context, canal string) int64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if id, ok := c.conversaciones[canal]; ok {
+		return id
+	}
+	id, err := c.memoria.NuevaConversacion(ctx, canal)
+	if err != nil {
+		c.log.Error("coordinador: abrir conversación: %v", err)
+		return 0
+	}
+	c.conversaciones[canal] = id
+	return id
+}
+
+// Atender responde a una petición conversacional. Es el flujo 1
+// completo: la petición ya viene autenticada; aquí se interpreta,
+// se pasa por la puerta si actúa, se registra y se responde.
+func (c *Coordinador) Atender(ctx context.Context, pet Peticion, texto string) (string, error) {
+	convID := c.conversacionDe(ctx, pet.Canal)
+	if convID != 0 {
+		_, _ = c.memoria.AnotarMensaje(ctx, convID, "usuario", texto)
+	}
+	respuesta, err := c.responder(ctx, pet, convID, texto)
+	if err != nil {
+		return "", err
+	}
+	if convID != 0 {
+		_, _ = c.memoria.AnotarMensaje(ctx, convID, "igor", respuesta)
+	}
+	return respuesta, nil
+}
+
+// responder decide el camino: lo cerrado va a regla; lo abierto,
+// al cerebro; sin cerebro, modo script con informe seco marcado.
+func (c *Coordinador) responder(ctx context.Context, pet Peticion, convID int64, texto string) (string, error) {
+	minusculas := strings.ToLower(texto)
+	// Lo cerrado: la revisión de la casa es siempre el mismo plan.
+	if strings.Contains(minusculas, "revisa") || strings.Contains(minusculas, "revisión") ||
+		strings.Contains(minusculas, "estado de la casa") || strings.Contains(minusculas, "cómo está la casa") ||
+		strings.Contains(minusculas, "como esta la casa") {
+		inf := c.ejecutor.Ejecutar(ctx, pet, planner.PlanRevisionCasa())
+		return inf.Texto(), nil
+	}
+	// Lo abierto: el cerebro interpreta con la arena repartida.
+	if c.cerebro != nil {
+		if _, despierto := c.cerebro.Salud(ctx); despierto {
+			return c.pensarRespuesta(ctx, convID, texto)
+		}
+	}
+	// Degradación honesta: Qwen caído → modo script, informe seco.
+	c.log.Aviso("coordinador: cerebro no disponible; modo script")
+	inf := c.ejecutor.Ejecutar(ctx, pet, planner.PlanRevisionCasa())
+	return "Sin cerebro, informe básico.\n" + inf.Texto(), nil
+}
+
+// pensarRespuesta arma la arena y pide la respuesta al cerebro.
+func (c *Coordinador) pensarRespuesta(ctx context.Context, convID int64, texto string) (string, error) {
+	// Memoria recuperada: lo que el índice sabe del tema.
+	var memoriaTxt string
+	if hallazgos, err := c.memoria.Buscar(ctx, texto, 6); err == nil {
+		var lineas []string
+		for _, h := range hallazgos {
+			lineas = append(lineas, "- ("+h.Clase+") "+h.Texto)
+		}
+		memoriaTxt = strings.Join(lineas, "\n")
+	}
+	// Conversación reciente de este hilo.
+	var conv []brain.Mensaje
+	if convID != 0 {
+		if recientes, err := c.memoria.UltimosMensajes(ctx, convID, 8); err == nil {
+			for _, m := range recientes {
+				papel := "user"
+				if m.Papel == "igor" {
+					papel = "assistant"
+				}
+				conv = append(conv, brain.Mensaje{Papel: papel, Contenido: m.Contenido})
+			}
+		}
+	}
+	sistema, mensajes := c.arena.Ensamblar(brain.Partes{
+		Identidad: c.identidad, Tarea: texto, Memoria: memoriaTxt, Conversacion: conv,
+	})
+	resp, err := c.cerebro.Pensar(ctx, brain.Peticion{Sistema: sistema, Mensajes: mensajes, MaxTokens: c.arena.Reserva})
+	if err != nil {
+		return "", fmt.Errorf("el cerebro no respondió: %w", err)
+	}
+	return resp.Texto, nil
+}
+
+// ProcesarInstantanea corre el ciclo completo sobre una
+// instantánea: evalúa umbrales, pide interpretación al cerebro,
+// registra hechos y alertas, y devuelve el informe. Con el
+// cerebro caído, el informe es seco y va marcado.
+func (c *Coordinador) ProcesarInstantanea(ctx context.Context, inst Instantanea) (string, error) {
+	c.mu.Lock()
+	anterior := c.ultimaInst
+	copia := inst
+	c.ultimaInst = &copia
+	c.mu.Unlock()
+
+	alertas := monitor.EvaluarInstantanea(&inst, anterior)
+	resumen := remote.Resumen(inst)
+
+	// Recordar: la instantánea entra en la memoria como hechos.
+	_ = c.memoria.Aprender(ctx, "instantaneas", "Instantánea "+inst.Corrida+" del "+inst.Fecha+" tomada en "+inst.Maquina, "recolector")
+	for _, a := range alertas {
+		_ = c.memoria.Aprender(ctx, "alertas", a.Titulo+": "+a.Detalle, "umbrales")
+	}
+
+	var informe string
+	cerebroVivo := false
+	if c.cerebro != nil {
+		_, cerebroVivo = c.cerebro.Salud(ctx)
+	}
+	if cerebroVivo {
+		sistema, mensajes := c.arena.Ensamblar(brain.Partes{
+			Identidad:   c.identidad,
+			Tarea:       "Interpreta esta instantánea de la casa. Primero la diferencia contra la corrida anterior, después lo que importa y por qué. No inventes números: usa solo los de la observación.",
+			Observacion: resumen,
+		})
+		resp, err := c.cerebro.Pensar(ctx, brain.Peticion{Sistema: sistema, Mensajes: mensajes, MaxTokens: c.arena.Reserva})
+		if err == nil {
+			informe = resp.Texto
+		}
+	}
+	if informe == "" {
+		var sb strings.Builder
+		sb.WriteString("Sin cerebro, informe básico.\n")
+		sb.WriteString(resumen)
+		for _, a := range alertas {
+			sb.WriteString("\nAlerta: " + a.Titulo + " — " + a.Detalle)
+		}
+		informe = sb.String()
+	}
+	c.log.Evento("instantanea", "procesada la del "+inst.Fecha+" con "+fmt.Sprint(len(alertas))+" alertas")
+	return informe, nil
+}
+
+// ProcesarPendientes recoge las instantáneas sin procesar del
+// brazo y corre el ciclo sobre cada una, en orden de fecha.
+func (c *Coordinador) ProcesarPendientes(ctx context.Context) (int, error) {
+	if c.brazo == nil {
+		return 0, fmt.Errorf("sin brazo configurado")
+	}
+	nombres, err := c.brazo.ListarInstantaneas(ctx)
+	if err != nil {
+		return 0, err
+	}
+	procesadas := 0
+	for _, nombre := range nombres {
+		inst, err := c.brazo.LeerInstantanea(ctx, nombre)
+		if err != nil {
+			c.log.Aviso("coordinador: instantánea %s ilegible: %v", nombre, err)
+			continue
+		}
+		if _, err := c.ProcesarInstantanea(ctx, inst); err != nil {
+			return procesadas, err
+		}
+		procesadas++
+	}
+	return procesadas, nil
+}
+
+// Identidad devuelve la identidad cargada en el arranque.
+func (c *Coordinador) Identidad() string { return c.identidad }
+
+// Arena devuelve el presupuesto de contexto en vigor.
+func (c *Coordinador) Arena() brain.Presupuesto { return c.arena }

@@ -1,0 +1,14 @@
+# El binario y lo que nace al correr no van al repositorio.
+/bin/*
+!/bin/.gitkeep
+/data/igor.db
+/data/logs/*
+!/data/logs/.gitkeep
+# El modelo base pesa gigas: vive en el disco de Igor, no aquí.
+/models/*.gguf
+/models/adapters/*.gguf
+/models/adapters/*.bin
+# Ningún secreto dentro del proyecto, nunca.
+/config.local.json
+*.key
+*.pem

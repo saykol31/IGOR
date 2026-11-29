@@ -1,0 +1,176 @@
+// Los manejadores de cada ruta.
+package api
+
+import (
+	"fmt"
+	"net/http"
+	"strconv"
+
+	"igor/internal/communication"
+	"igor/internal/core"
+	"igor/internal/jobs"
+	"igor/internal/memory"
+)
+
+// manejarSalud dice si Igor vive y qué cerebro responde.
+func (s *Servidor) manejarSalud(w http.ResponseWriter, r *http.Request) {
+	salud := s.igor.Salud(r.Context())
+	escribirJSON(w, http.StatusOK, map[string]any{
+		"vivo":     true,
+		"memoria":  salud.MemoriaOK,
+		"cerebro":  salud.Cerebro,
+		"servicio": "igor",
+	})
+}
+
+// manejarEstado cuenta el estado de la casa de un vistazo:
+// herramientas, trabajos por estado y aprobaciones vigentes.
+func (s *Servidor) manejarEstado(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	conteo := map[string]int{}
+	for _, estado := range []string{memory.TareaPendiente, memory.TareaReclamada, memory.TareaEjecutada, memory.TareaVerificada, memory.TareaFallida, memory.TareaEnEspera} {
+		tareas, err := s.igor.Cola.PorEstado(ctx, estado)
+		if err == nil {
+			conteo[estado] = len(tareas)
+		}
+	}
+	var herramientas []string
+	for _, h := range s.igor.Registro.Lista() {
+		herramientas = append(herramientas, h.Nombre())
+	}
+	escribirJSON(w, http.StatusOK, map[string]any{
+		"herramientas":     herramientas,
+		"trabajos":         conteo,
+		"aprobaciones":     len(s.igor.Aprobaciones.Pendientes()),
+		"eventos_perdidos": s.difusor.Perdidos(),
+	})
+}
+
+// manejarPeticion es el flujo 1: una petición conversacional.
+func (s *Servidor) manejarPeticion(w http.ResponseWriter, r *http.Request) {
+	var entrada struct {
+		Texto    string `json:"texto"`
+		Aprobada bool   `json:"aprobada"`
+	}
+	if err := decodificar(r, &entrada); err != nil {
+		escribirError(w, http.StatusBadRequest, "cuerpo ilegible")
+		return
+	}
+	resp := s.enrutador.Atender(r.Context(), communication.PeticionEntrante{
+		Quien: quienDe(r), Canal: "api", Texto: entrada.Texto, Aprobada: entrada.Aprobada,
+	})
+	if resp.Error != "" {
+		escribirError(w, http.StatusBadGateway, resp.Error)
+		return
+	}
+	escribirJSON(w, http.StatusOK, resp)
+}
+
+// manejarTrabajos lista los trabajos en un estado (defecto: todos
+// los recientes por estado conocido).
+func (s *Servidor) manejarTrabajos(w http.ResponseWriter, r *http.Request) {
+	estado := r.URL.Query().Get("estado")
+	if estado == "" {
+		estado = memory.TareaPendiente
+	}
+	tareas, err := s.igor.Cola.PorEstado(r.Context(), estado)
+	if err != nil {
+		escribirError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	escribirJSON(w, http.StatusOK, tareas)
+}
+
+// manejarCrearTrabajo encola un trabajo: un plan cerrado por su
+// título, o un objetivo abierto que el planificador divide.
+func (s *Servidor) manejarCrearTrabajo(w http.ResponseWriter, r *http.Request) {
+	var entrada struct {
+		Titulo   string `json:"titulo"`
+		Objetivo string `json:"objetivo"`
+		Aprobada bool   `json:"aprobada"`
+	}
+	if err := decodificar(r, &entrada); err != nil {
+		escribirError(w, http.StatusBadRequest, "cuerpo ilegible")
+		return
+	}
+	ctx := r.Context()
+	plan, cerrado := jobs.PlanDesdeTitulo(entrada.Titulo)
+	if !cerrado {
+		if entrada.Objetivo == "" {
+			escribirError(w, http.StatusBadRequest, "hace falta un título de plan cerrado o un objetivo")
+			return
+		}
+		var err error
+		plan, err = s.igor.Planificador.Planificar(ctx, entrada.Objetivo)
+		if err != nil {
+			escribirError(w, http.StatusBadGateway, "planificar: "+err.Error())
+			return
+		}
+	}
+	id, err := s.igor.Cola.EncolarTrabajo(ctx, jobs.Trabajo{
+		Plan: plan,
+		Peticion: core.Peticion{
+			Quien: quienDe(r), Canal: "api",
+			Objetivo: plan.Objetivo, ConAprobacion: entrada.Aprobada,
+		},
+	})
+	if err != nil {
+		escribirError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	escribirJSON(w, http.StatusCreated, map[string]any{"id": id, "titulo": plan.Titulo, "pasos": len(plan.Pasos)})
+}
+
+// manejarAprobaciones lista las aprobaciones expresas vigentes.
+func (s *Servidor) manejarAprobaciones(w http.ResponseWriter, r *http.Request) {
+	escribirJSON(w, http.StatusOK, s.igor.Aprobaciones.Pendientes())
+}
+
+// manejarConceder registra una aprobación expresa. Solo Esequiel
+// concede: una petición con identidad de Muse no puede abrir
+// la puerta destructiva.
+func (s *Servidor) manejarConceder(w http.ResponseWriter, r *http.Request) {
+	if quienDe(r) != core.QuienEsequiel {
+		escribirError(w, http.StatusForbidden, "solo Esequiel concede aprobaciones expresas")
+		return
+	}
+	var entrada struct {
+		Herramienta string `json:"herramienta"`
+		ClaveAccion string `json:"clave_accion"`
+		Descripcion string `json:"descripcion"`
+	}
+	if err := decodificar(r, &entrada); err != nil {
+		escribirError(w, http.StatusBadRequest, "cuerpo ilegible")
+		return
+	}
+	if _, ok := s.igor.Registro.Obtener(entrada.Herramienta); !ok {
+		escribirError(w, http.StatusBadRequest, "herramienta desconocida: "+entrada.Herramienta)
+		return
+	}
+	sol := s.igor.Aprobaciones.Conceder(entrada.Herramienta, entrada.ClaveAccion, entrada.Descripcion)
+	s.igor.Log.Evento("aprobacion", fmt.Sprintf("concedida para %s (%s)", entrada.Herramienta, sol.ID))
+	escribirJSON(w, http.StatusCreated, sol)
+}
+
+// manejarBuscar consulta el índice de la memoria.
+func (s *Servidor) manejarBuscar(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query().Get("q")
+	limite, _ := strconv.Atoi(r.URL.Query().Get("limite"))
+	hallazgos, err := s.igor.Memoria.Buscar(r.Context(), q, limite)
+	if err != nil {
+		escribirError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	escribirJSON(w, http.StatusOK, hallazgos)
+}
+
+// manejarProcesarInstantaneas recoge las instantáneas del brazo
+// y corre el ciclo sobre ellas.
+func (s *Servidor) manejarProcesarInstantaneas(w http.ResponseWriter, r *http.Request) {
+	n, err := s.igor.Coordinador.ProcesarPendientes(r.Context())
+	if err != nil {
+		escribirError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	escribirJSON(w, http.StatusOK, map[string]any{"procesadas": n})
+}

@@ -1,0 +1,68 @@
+// El recolector de la Legion: las manos sin IA.
+// Programa mínimo y determinista que vive en la Legion: no piensa,
+// no decide, no inventa. Solo mira y anota.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"igor/internal/tools/remote"
+)
+
+// Corrida corta cada 5 días; corrida larga mensual.
+// Cada corrida deja una instantánea con fecha en la Legion.
+//
+// Uso:
+//
+//	recolector -salida /Igor/instantaneas [-larga] [-discos /dev/sda,/dev/nvme0n1]
+//	           [-jellyfin http://127.0.0.1:8096]
+func main() {
+	salida := flag.String("salida", getenv("RECOLECTOR_DIR", "instantaneas"), "directorio donde dejar la instantánea")
+	larga := flag.Bool("larga", false, "corrida larga (ventana de diario de 30 días)")
+	discosTxt := flag.String("discos", os.Getenv("RECOLECTOR_DISCOS"), "discos a mirar, separados por comas (vacío = descubrir)")
+	urlJellyfin := flag.String("jellyfin", getenv("IGOR_JELLYFIN_URL", "http://127.0.0.1:8096"), "dirección de Jellyfin")
+	flag.Parse()
+
+	var discos []string
+	if *discosTxt != "" {
+		discos = strings.Split(*discosTxt, ",")
+	}
+	ventana := 5 * 24 * time.Hour
+	if *larga {
+		ventana = 30 * 24 * time.Hour
+	}
+	inst := tomarInstantanea(context.Background(), opciones{
+		larga: *larga, urlJellyfin: *urlJellyfin, discos: discos, desde: ventana,
+	})
+
+	if err := os.MkdirAll(*salida, 0o755); err != nil {
+		fmt.Fprintln(os.Stderr, "recolector: crear la salida:", err)
+		os.Exit(1)
+	}
+	crudo, err := json.MarshalIndent(inst, "", "  ")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "recolector: codificar:", err)
+		os.Exit(1)
+	}
+	nombre := remote.NombreInstantanea(inst.Fecha)
+	ruta := filepath.Join(*salida, nombre)
+	if err := os.WriteFile(ruta, crudo, 0o644); err != nil {
+		fmt.Fprintln(os.Stderr, "recolector: escribir:", err)
+		os.Exit(1)
+	}
+	fmt.Println(ruta)
+}
+
+func getenv(clave, defecto string) string {
+	if v := os.Getenv(clave); v != "" {
+		return v
+	}
+	return defecto
+}

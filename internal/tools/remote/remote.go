@@ -1,0 +1,121 @@
+// El brazo de Igor: su alcance fuera de la MSI.
+package remote
+
+import (
+	"context"
+
+	"igor/internal/contrato"
+	"igor/internal/tools"
+)
+
+// Brazo es la configuración del alcance remoto de Igor: a qué
+// máquina llega por SSH y dónde guarda el recolector las
+// instantáneas. Todo por configuración: la máquina se reconoce
+// por su nombre en la tailnet y la huella de su llave, no por
+// una IP escrita en el código.
+type Brazo struct {
+	// DestinoSSH es el destino de ssh (p. ej. "esequiel@omv").
+	DestinoSSH string
+	// DirInstantaneas es el directorio de instantáneas en la Legion.
+	DirInstantaneas string
+	// Local indica que las instantáneas se leen del disco local
+	// (cuando Igor corre en la misma máquina que el recolector).
+	Local bool
+}
+
+// Registrar añade las herramientas del brazo al registro.
+func (b *Brazo) Registrar(r *tools.Registro) {
+	r.DebeRegistrar(tools.HerramientaFunc{
+		NombreH:      "remoto.instantaneas",
+		DescripcionH: "Lista las instantáneas que el recolector ha dejado en la Legion, incluidas las atrasadas.",
+		PermisoH:     tools.PermisoLectura,
+		Funcion: func(ctx context.Context, _ tools.Argumentos) (tools.Resultado, error) {
+			nombres, err := b.ListarInstantaneas(ctx)
+			if err != nil {
+				return tools.Resultado{}, err
+			}
+			return tools.Resultado{
+				Texto: "Instantáneas disponibles: " + textoLista(nombres),
+				Datos: nombres,
+			}, nil
+		},
+	})
+	r.DebeRegistrar(tools.HerramientaFunc{
+		NombreH:      "remoto.leer_instantanea",
+		DescripcionH: "Lee una instantánea por su nombre de archivo (argumento: nombre).",
+		PermisoH:     tools.PermisoLectura,
+		Funcion: func(ctx context.Context, args tools.Argumentos) (tools.Resultado, error) {
+			inst, err := b.LeerInstantanea(ctx, args.Texto("nombre"))
+			if err != nil {
+				return tools.Resultado{}, err
+			}
+			return tools.Resultado{Texto: Resumen(inst), Datos: inst}, nil
+		},
+	})
+	r.DebeRegistrar(tools.HerramientaFunc{
+		NombreH:      "remoto.comando",
+		DescripcionH: "Ejecuta un comando en la Legion por SSH (argumento: comando). Nivel destructivo: solo con aprobación expresa de Esequiel para ese comando.",
+		PermisoH:     tools.PermisoDestructivo,
+		Funcion: func(ctx context.Context, args tools.Argumentos) (tools.Resultado, error) {
+			salida, err := b.EjecutarSSH(ctx, args.Texto("comando"))
+			if err != nil {
+				return tools.Resultado{}, err
+			}
+			return tools.Resultado{Texto: salida}, nil
+		},
+	})
+}
+
+// Resumen cuenta una instantánea en pocas líneas: lo que el cerebro
+// y el informe necesitan sin abrir el JSON entero.
+func Resumen(inst contrato.Instantanea) string {
+	texto := "Instantánea del " + inst.Fecha + " (" + inst.Corrida + ") tomada en " + inst.Maquina + "."
+	for _, v := range inst.Volumenes {
+		texto += "\n- " + v.Ruta + ": " + itoa(v.UsadoPct) + "% usado"
+	}
+	for _, s := range inst.SMART {
+		texto += "\n- SMART " + s.Dispositivo + ": " + s.Salud
+		if s.ErrorDisponible != "" {
+			texto += " (no disponible: " + s.ErrorDisponible + ")"
+		} else {
+			texto += ", " + itoa(s.TemperaturaC) + " °C, pendientes " + itoa(s.SectoresPendientes) + ", reasignados " + itoa(s.SectoresReasignados)
+		}
+	}
+	for _, s := range inst.Servicios {
+		texto += "\n- " + s.Nombre + ": " + s.Estado
+	}
+	return texto
+}
+
+func textoLista(nombres []string) string {
+	if len(nombres) == 0 {
+		return "ninguna"
+	}
+	s := ""
+	for i, n := range nombres {
+		if i > 0 {
+			s += ", "
+		}
+		s += n
+	}
+	return s
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	neg := n < 0
+	if neg {
+		n = -n
+	}
+	var digitos []byte
+	for n > 0 {
+		digitos = append([]byte{byte('0' + n%10)}, digitos...)
+		n /= 10
+	}
+	if neg {
+		return "-" + string(digitos)
+	}
+	return string(digitos)
+}

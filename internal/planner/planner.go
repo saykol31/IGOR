@@ -9,6 +9,7 @@ import (
 
 	"igor/internal/brain"
 	"igor/internal/tools"
+	"igor/internal/tools/storage"
 )
 
 // Planificador convierte un objetivo en un plan de pasos. Tiene
@@ -28,20 +29,34 @@ func NuevoPlanificador(c brain.Cerebro, r *tools.Registro, arena brain.Presupues
 	return &Planificador{cerebro: c, registro: r, arena: arena, identidad: identidad}
 }
 
-// PlanRevisionCasa es el plan cerrado de vigilar la casa: leer la
-// última instantánea y tomar los sentidos locales. Lo cerrado va
-// a regla, no al modelo.
+// PlanRevisionCasa es el plan cerrado de vigilar la casa: tomar
+// los sentidos locales, el SMART de los discos de esta máquina y
+// las instantáneas que la Legion dejó por procesar. Lo cerrado
+// va a regla, no al modelo.
 func PlanRevisionCasa() TareaPlan {
+	pasos := []Paso{
+		{Herramienta: "discos.lista", Descripcion: "Volúmenes y su espacio"},
+		{Herramienta: "sistema.cpu", Descripcion: "Uso de CPU"},
+		{Herramienta: "sistema.ram", Descripcion: "Uso de RAM"},
+		{Herramienta: "sistema.uptime", Descripcion: "Tiempo encendida y carga"},
+		{Herramienta: "servicios.docker", Descripcion: "Contenedores"},
+		{Herramienta: "remoto.instantaneas", Descripcion: "Instantáneas de la Legion por procesar"},
+	}
+	// El SMART de los discos de esta máquina (R-6): un paso por
+	// disco descubierto, cada uno con su disco nombrado. El de
+	// la Legion viaja dentro de sus instantáneas y lo evalúa el
+	// coordinador al procesarlas.
+	for _, disco := range storage.DiscosDelSistema() {
+		pasos = append(pasos, Paso{
+			Herramienta: "discos.smart",
+			Argumentos:  tools.Argumentos{"disco": disco},
+			Descripcion: "Salud SMART de " + disco,
+		})
+	}
 	return TareaPlan{
 		Titulo:   "Revisión de la casa",
 		Objetivo: "Observar el estado de la casa con los sentidos de solo lectura",
-		Pasos: []Paso{
-			{Herramienta: "discos.lista", Descripcion: "Volúmenes y su espacio"},
-			{Herramienta: "sistema.cpu", Descripcion: "Uso de CPU"},
-			{Herramienta: "sistema.ram", Descripcion: "Uso de RAM"},
-			{Herramienta: "sistema.uptime", Descripcion: "Tiempo encendida y carga"},
-			{Herramienta: "servicios.docker", Descripcion: "Contenedores"},
-		},
+		Pasos:    pasos,
 	}
 }
 

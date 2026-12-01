@@ -36,9 +36,11 @@ func correr(base string) error {
 	}
 	defer ig.Cerrar()
 
-	// El monitor avisa por el difusor: el flujo 2 queda conectado.
+	// El monitor y el coordinador avisan por el difusor: el
+	// flujo 2 queda conectado (R-6).
 	difusor := communication.NuevoDifusor()
 	ig.Monitor.FijarAvisador(difusor)
+	ig.Coordinador.FijarAvisador(difusor)
 	enrutador := communication.NuevoEnrutador(ig.Coordinador, difusor)
 	servidor := api.NuevoServidor(ig, enrutador, difusor)
 

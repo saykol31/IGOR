@@ -1,0 +1,12 @@
+# Cada 5 días, y recupera lo perdido si la Legion estaba apagada.
+[Unit]
+Description=Recolector de Igor: corrida corta cada 5 días
+
+[Timer]
+OnBootSec=15min
+OnUnitActiveSec=5d
+Persistent=true
+Unit=igor-recolector-corta.service
+
+[Install]
+WantedBy=timers.target

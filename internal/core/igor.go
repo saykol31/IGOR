@@ -23,6 +23,9 @@ type Igor struct {
 	Cfg     *Config
 	Log     *Bitacora
 	Memoria *memory.Almacen
+	// URLJellyfin es la dirección del Jellyfin de la casa para
+	// el pulso de salud (R-6).
+	URLJellyfin string
 
 	Cerebro       brain.Cerebro // el cauce serial sobre Qwen
 	ClienteQwen   *brain.ClienteQwen
@@ -51,6 +54,13 @@ func (i *Igor) Salud(ctx context.Context) monitor.SaludCasa {
 		if despierto {
 			s.Cerebro = extremo
 		}
+	}
+	// Los servicios que el monitor vigila (R-6): Jellyfin por su
+	// HTTP y los de la Legion por el brazo — Docker, Samba y el
+	// contenedor de poste. Sin brazo, solo va Jellyfin.
+	s.Servicios = append(s.Servicios, monitor.ChequeoJellyfin(ctx, i.URLJellyfin))
+	if i.Brazo != nil {
+		s.Servicios = append(s.Servicios, i.Brazo.ServiciosRemotos(ctx)...)
 	}
 	return s
 }

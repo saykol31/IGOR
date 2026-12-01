@@ -101,7 +101,8 @@ func Arrancar(dirBase string) (*Igor, error) {
 	ig := &Igor{
 		Cfg: cfg, Log: log, Memoria: mem,
 		Cerebro: cerebro, ClienteQwen: cliente, Arrendamiento: arrend,
-		Registro: registro, Brazo: brazo, Puerta: puerta, Aprobaciones: aprobaciones,
+		URLJellyfin: urlJellyfin,
+		Registro:    registro, Brazo: brazo, Puerta: puerta, Aprobaciones: aprobaciones,
 		Planificador: planificador, Ejecutor: coordinador.ejecutor,
 		Cola: cola, Coordinador: coordinador,
 		cancelar: cancelar,

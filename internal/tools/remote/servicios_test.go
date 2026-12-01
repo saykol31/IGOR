@@ -1,0 +1,21 @@
+package remote
+
+import "testing"
+
+// R-6: el pulso de servicios de la Legion se interpreta desde la
+// salida cruda: unidades systemd en las dos primeras líneas y
+// los contenedores detrás.
+func TestInterpretarServicios(t *testing.T) {
+	sanos := interpretarServicios("active\nactive\njellyfin|running\nposte|running\nllama|running\n")
+	if sanos[0].Estado != "activo" || sanos[1].Estado != "activo" || sanos[2].Estado != "activo" {
+		t.Fatalf("todo activo: %+v", sanos)
+	}
+	caidos := interpretarServicios("active\ninactive\nposte|exited\n")
+	if caidos[1].Estado != "caido" || caidos[2].Estado != "caido" {
+		t.Fatalf("samba y poste caídos: %+v", caidos)
+	}
+	sinPoste := interpretarServicios("active\nactive\n")
+	if sinPoste[2].Estado != "desconocido" {
+		t.Fatalf("sin contenedor poste: desconocido: %+v", sinPoste[2])
+	}
+}

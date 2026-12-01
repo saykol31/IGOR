@@ -93,7 +93,7 @@ func (c *ClienteQwen) Pensar(ctx context.Context, p Peticion) (Respuesta, error)
 	mensajes = append(mensajes, p.Mensajes...)
 	maxTokens := p.MaxTokens
 	if maxTokens <= 0 {
-		maxTokens = 896 // la reserva de respuesta de la arena
+		maxTokens = 256 // la reserva de respuesta de la arena (R-7)
 	}
 	var ultimoError error
 	for _, ext := range c.orden {

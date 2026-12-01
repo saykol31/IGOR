@@ -39,6 +39,10 @@ type Coordinador struct {
 	// el cerebro con autoridad y con qué época escribe.
 	arrend *Arrendamiento
 	epoca  uint64
+
+	// avisador es el difusor del flujo 2 (R-6): por él salen las
+	// alertas de las instantáneas, como las del monitor.
+	avisador monitor.Avisador
 }
 
 // NuevoCoordinador crea el coordinador y lee la identidad de la
@@ -51,7 +55,7 @@ func NuevoCoordinador(cfg *Config, log *Bitacora, m *memory.Almacen, cerebro bra
 		Regiones:     cfg.Presupuesto.Regiones,
 	}
 	if arena.Reserva <= 0 {
-		arena.Reserva = 896
+		arena.Reserva = 256
 	}
 	if arena.VentanaTotal <= 0 {
 		arena.VentanaTotal = 4096
@@ -204,6 +208,11 @@ func (c *Coordinador) pensarRespuesta(ctx context.Context, convID int64, texto s
 	return resp.Texto, nil
 }
 
+// FijarAvisador conecta el difusor (el flujo 2): las alertas
+// de las instantáneas salen por él, igual que las del monitor
+// (R-6).
+func (c *Coordinador) FijarAvisador(a monitor.Avisador) { c.avisador = a }
+
 // ttlArrendamiento es la ventana del arrendamiento del cerebro:
 // cada pensamiento que acierta lo renueva con su latido.
 const ttlArrendamiento = 10 * time.Minute
@@ -246,6 +255,13 @@ func (c *Coordinador) ProcesarInstantanea(ctx context.Context, inst Instantanea)
 	_ = c.memoria.Aprender(ctx, "instantaneas", "Instantánea "+inst.Corrida+" del "+inst.Fecha+" tomada en "+inst.Maquina, "recolector")
 	for _, a := range alertas {
 		_ = c.memoria.Aprender(ctx, "alertas", a.Titulo+": "+a.Detalle, "umbrales")
+	}
+	// Las alertas salen también al difusor (R-6): el flujo 2 no
+	// espera a que pregunten; Igor llama.
+	if c.avisador != nil {
+		for _, a := range alertas {
+			c.avisador.Avisar(a)
+		}
 	}
 
 	var informe string

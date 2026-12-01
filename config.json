@@ -14,10 +14,10 @@
     "regiones": {
       "identidad": 384,
       "tarea": 192,
-      "memoria_recuperada": 1280,
+      "memoria_recuperada": 1920,
       "observacion": 768,
       "conversacion_reciente": 384,
-      "respuesta_reserva_intocable": 896,
+      "respuesta_reserva_intocable": 256,
       "contingencia": 192
     }
   }

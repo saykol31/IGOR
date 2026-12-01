@@ -1,0 +1,12 @@
+# Recolector de Igor en la Legion: corrida corta.
+# Instalar junto a su temporizador:
+#   sudo cp deploy/igor-recolector-corta.service deploy/igor-recolector-corta.timer /etc/systemd/system/
+#   sudo systemctl enable --now igor-recolector-corta.timer
+[Unit]
+Description=Igor — recolector de la Legion, corrida corta
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/recolector -salida /Igor/instantaneas

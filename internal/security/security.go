@@ -41,8 +41,9 @@ type Veredicto struct {
 //   - Lectura: siempre permitido.
 //   - Escritura: la petición debe traer la aprobación de Esequiel.
 //   - Destructivo: además, debe existir una aprobación expresa
-//     registrada para esa herramienta (y su clave de acción, si
-//     la política la exige).
+//     registrada para esa herramienta y esa clave de acción
+//     exacta; al autorizar, la puerta la CONSUME (R-2): una
+//     aprobación, una ejecución.
 func (p *Puerta) Autorizar(pet contrato.Peticion, h tools.Herramienta, claveAccion string) Veredicto {
 	nivel := h.Permiso()
 	switch {
@@ -51,7 +52,7 @@ func (p *Puerta) Autorizar(pet contrato.Peticion, h tools.Herramienta, claveAcci
 	case !pet.PuedeEjecutar():
 		return Veredicto{Permitido: false,
 			Motivo: fmt.Sprintf("«%s» es de nivel %s y esta petición no trae aprobación de Esequiel", h.Nombre(), nivel)}
-	case nivel == tools.PermisoDestructivo && !p.aprobadas.Vigente(h.Nombre(), claveAccion):
+	case nivel == tools.PermisoDestructivo && !p.aprobadas.Consumir(h.Nombre(), claveAccion):
 		return Veredicto{Permitido: false,
 			Motivo: fmt.Sprintf("«%s» es destructiva y no hay aprobación expresa registrada para esta acción", h.Nombre())}
 	}

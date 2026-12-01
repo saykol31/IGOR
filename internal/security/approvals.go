@@ -64,39 +64,46 @@ func (a *Aprobaciones) Conceder(herramienta, claveAccion, descripcion string) So
 	return *s
 }
 
+// casa dice si esta solicitud sirve para la llamada: misma
+// herramienta, sin consumir, sin caducar, y la clave de acción
+// EXACTA (R-2): si la aprobación trae clave, la llamada debe
+// traer la misma; una llamada sin clave no casa nunca con una
+// aprobación con clave, ni al revés.
+func (s *Solicitud) casa(herramienta, claveAccion string, ahora time.Time) bool {
+	if s.Herramienta != herramienta || s.Consumida || ahora.After(s.Expira) {
+		return false
+	}
+	return s.ClaveAccion == claveAccion
+}
+
 // Vigente dice si existe una aprobación sin consumir y sin caducar
-// para esa herramienta (y esa clave de acción, si se dio al conceder).
+// para esa herramienta y esa clave de acción exacta.
 func (a *Aprobaciones) Vigente(herramienta, claveAccion string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	ahora := time.Now()
 	for _, s := range a.solicitudes {
-		if s.Herramienta != herramienta || s.Consumida || ahora.After(s.Expira) {
-			continue
+		if s.casa(herramienta, claveAccion, ahora) {
+			return true
 		}
-		if s.ClaveAccion != "" && claveAccion != "" && s.ClaveAccion != claveAccion {
-			continue
-		}
-		return true
 	}
 	return false
 }
 
-// Consumir marca como usada la aprobación vigente de una acción:
-// una aprobación sirve para la acción aprobada, no para la familia.
+// Consumir marca como usada la aprobación que casa con la
+// acción, en la misma operación atómica en que la encuentra:
+// comprobar y consumir son un solo acto bajo el mismo cerrojo, y
+// una aprobación sirve para UNA ejecución de la acción aprobada,
+// no para la familia (R-2).
 func (a *Aprobaciones) Consumir(herramienta, claveAccion string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	ahora := time.Now()
 	for _, s := range a.solicitudes {
-		if s.Herramienta != herramienta || s.Consumida || ahora.After(s.Expira) {
-			continue
+		if s.casa(herramienta, claveAccion, ahora) {
+			s.Consumida = true
+			return true
 		}
-		if s.ClaveAccion != "" && claveAccion != "" && s.ClaveAccion != claveAccion {
-			continue
-		}
-		s.Consumida = true
-		return true
 	}
 	return false
 }

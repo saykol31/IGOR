@@ -64,14 +64,23 @@ func (e *Ejecutor) Ejecutar(ctx context.Context, pet contrato.Peticion, plan Tar
 			return inf
 		}
 		rp.Resultado = res
-		// Verificación: si el paso declara una comprobación, corre
-		// como lectura y su éxito es el sello del paso.
+		// Verificación: si el paso declara una comprobación, esta
+		// pasa por la puerta como cualquier llamada y solo puede
+		// ser una herramienta de LECTURA, comprobado aquí y no en
+		// un comentario (R-2): una «verificación» que escriba o
+		// destruya no verifica, ejecuta por la puerta de atrás.
 		rp.Verificado = true
 		if paso.VerificarCon != "" {
 			verif, vok := e.registro.Obtener(paso.VerificarCon)
 			if !vok {
 				rp.Verificado = false
 				rp.Error = "verificación desconocida: " + paso.VerificarCon
+			} else if verif.Permiso() != tools.PermisoLectura {
+				rp.Verificado = false
+				rp.Error = "la verificación «" + paso.VerificarCon + "» no es de lectura: no pasa como comprobación"
+			} else if v := e.puerta.Autorizar(pet, verif, ""); !v.Permitido {
+				rp.Verificado = false
+				rp.Error = "la verificación no pasó la puerta: " + v.Motivo
 			} else if _, verr := verif.Ejecutar(ctx, paso.VerificarArgs); verr != nil {
 				rp.Verificado = false
 				rp.Error = "la verificación falló: " + verr.Error()

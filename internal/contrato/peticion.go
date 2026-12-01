@@ -19,7 +19,7 @@ type Peticion struct {
 	Quien         string // QuienEsequiel | QuienMuse | QuienSistema
 	Canal         string // "consola" | "api" | "telefono" | "interno"
 	Objetivo      string // lo que se pide, en palabras de quien pide
-	ConAprobacion bool   // la petición ya trae la aprobación de Esequiel para ejecutar
+	ConAprobacion bool   // aprobación de Esequiel nacida dentro del proceso: jamás llega por la red (R-1)
 }
 
 // PuedeEjecutar dice si esta petición puede tirar de la palanca:

@@ -2,9 +2,12 @@
 package api
 
 import (
+	"context"
 	"crypto/subtle"
 	"net/http"
 	"strings"
+
+	"igor/internal/core"
 )
 
 // identidad es lo que la autenticación deja en la petición.
@@ -24,30 +27,55 @@ func claveDe(r *http.Request) string {
 	return ""
 }
 
-// quienDe lee la identidad declarada: esequiel o Muse. La llave
-// autentica la petición; el quién elige el registro de permisos.
-func quienDe(r *http.Request) string {
-	q := r.Header.Get("X-Igor-Quien")
-	if q == "esequiel" || q == "Muse" {
-		return q
+// claveContexto es la llave del contexto donde autenticar guarda
+// la identidad demostrada por la llave presentada.
+type claveContexto struct{}
+
+// identidadDe devuelve el quién demostrado en autenticar. La
+// identidad nace de la credencial, nunca de una cabecera que el
+// cliente declare; sin identidad demostrada, el quién es el
+// sistema: el defecto jamás es el señor de la casa.
+func identidadDe(r *http.Request) string {
+	if id, ok := r.Context().Value(claveContexto{}).(identidad); ok && id.Quien != "" {
+		return id.Quien
 	}
-	return "esequiel" // el canal por defecto es el del señor de la casa
+	return core.QuienSistema
 }
 
-// autenticar envuelve un manejador exigiendo la llave de la API.
-// Sin llave configurada, la API se niega a servir rutas con
-// llave: una puerta sin llave no se deja abierta por descuido.
+// quienAutenticado resuelve la llave presentada contra las
+// credenciales por identidad: cada quién tiene la suya y la llave
+// presentada dice quién llama. Sin coincidencia no hay identidad.
+func (s *Servidor) quienAutenticado(dada string) (string, bool) {
+	coincide := func(llave string) bool {
+		return llave != "" && subtle.ConstantTimeCompare([]byte(dada), []byte(llave)) == 1
+	}
+	switch {
+	case coincide(s.igor.Cfg.APIKeyEsequiel):
+		return core.QuienEsequiel, true
+	case coincide(s.igor.Cfg.APIKeyClaude):
+		return core.QuienMuse, true
+	}
+	return "", false
+}
+
+// autenticar envuelve un manejador exigiendo una llave con
+// identidad: la llave presentada fija el quién de la petición y
+// viaja en el contexto. Sin ninguna llave configurada, la API se
+// niega a servir: una puerta sin llave no se deja abierta por
+// descuido. Lo no reconocido no hereda el canal de nadie: sin
+// identidad válida no hay petición.
 func (s *Servidor) autenticar(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if s.igor.Cfg.APIKey == "" {
-			escribirError(w, http.StatusServiceUnavailable, "la API no tiene llave configurada (IGOR_API_KEY o config.local.json)")
+		if s.igor.Cfg.APIKeyEsequiel == "" && s.igor.Cfg.APIKeyClaude == "" {
+			escribirError(w, http.StatusServiceUnavailable, "la API no tiene llaves configuradas (IGOR_API_KEY_ESEQUIEL e IGOR_API_KEY_CLAUDE, o config.local.json)")
 			return
 		}
-		dada := claveDe(r)
-		if subtle.ConstantTimeCompare([]byte(dada), []byte(s.igor.Cfg.APIKey)) != 1 {
+		quien, ok := s.quienAutenticado(claveDe(r))
+		if !ok {
 			escribirError(w, http.StatusUnauthorized, "llave no válida")
 			return
 		}
-		next(w, r)
+		ctx := context.WithValue(r.Context(), claveContexto{}, identidad{Quien: quien})
+		next(w, r.WithContext(ctx))
 	}
 }

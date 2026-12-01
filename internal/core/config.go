@@ -42,14 +42,18 @@ type Config struct {
 	DiscoDeIgor string      `json:"disco_de_igor"`
 	Presupuesto Presupuesto `json:"presupuesto_de_contexto"`
 
-	// La llave de la API no vive en config.json: llega por el entorno
-	// o por config.local.json, que está fuera del repositorio.
-	APIKey string `json:"-"`
+	// Las llaves de la API no viven en config.json: llegan por el
+	// entorno o por config.local.json, que está fuera del
+	// repositorio. Hay una por identidad (R-1): la llave presentada
+	// dice quién llama; ninguna cabecera puede declararlo.
+	APIKeyEsequiel string `json:"-"`
+	APIKeyClaude   string `json:"-"`
 }
 
 // configLocal es el archivo de secretos local, nunca versionado.
 type configLocal struct {
-	APIKey string `json:"api_key"`
+	APIKeyEsequiel string `json:"api_key_esequiel"`
+	APIKeyClaude   string `json:"api_key_claude"`
 }
 
 // Cargar lee config.json desde el directorio base de Igor y resuelve
@@ -74,13 +78,20 @@ func Cargar(baseDir string) (*Config, error) {
 	if cfg.Datos.BaseDeDatos == "" {
 		cfg.Datos.BaseDeDatos = filepath.Join(cfg.Datos.Directorio, "igor.db")
 	}
-	// La llave: primero el entorno, después el archivo local.
-	cfg.APIKey = os.Getenv("IGOR_API_KEY")
-	if cfg.APIKey == "" {
+	// Las llaves: primero el entorno, después el archivo local;
+	// cada identidad se resuelve por separado.
+	cfg.APIKeyEsequiel = os.Getenv("IGOR_API_KEY_ESEQUIEL")
+	cfg.APIKeyClaude = os.Getenv("IGOR_API_KEY_CLAUDE")
+	if cfg.APIKeyEsequiel == "" || cfg.APIKeyClaude == "" {
 		if crudoLocal, err := os.ReadFile(filepath.Join(baseDir, "config.local.json")); err == nil {
 			var local configLocal
 			if err := json.Unmarshal(crudoLocal, &local); err == nil {
-				cfg.APIKey = local.APIKey
+				if cfg.APIKeyEsequiel == "" {
+					cfg.APIKeyEsequiel = local.APIKeyEsequiel
+				}
+				if cfg.APIKeyClaude == "" {
+					cfg.APIKeyClaude = local.APIKeyClaude
+				}
 			}
 		}
 	}

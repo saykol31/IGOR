@@ -95,14 +95,13 @@ func (s *Servidor) servirEventos(r *http.Request, conn net.Conn, lector *bufio.R
 			return
 		}
 		var entrada struct {
-			Texto    string `json:"texto"`
-			Aprobada bool   `json:"aprobada"`
+			Texto string `json:"texto"`
 		}
 		if err := json.Unmarshal(texto, &entrada); err != nil || entrada.Texto == "" {
 			continue
 		}
 		resp := s.enrutador.Atender(r.Context(), communication.PeticionEntrante{
-			Quien: quienDe(r), Canal: "telefono", Texto: entrada.Texto, Aprobada: entrada.Aprobada,
+			Quien: identidadDe(r), Canal: "telefono", Texto: entrada.Texto,
 		})
 		b, _ := json.Marshal(resp)
 		select {

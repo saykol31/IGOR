@@ -1,7 +1,7 @@
 {
   "servidor": {
     "escucha": "127.0.0.1:8471",
-    "nota": "La API solo escucha dentro de la Legion; al teléfono se llega por la tailnet de Tailscale (el túnel WireGuard que Tailscale organiza). La llave de la API NO vive en este archivo: va en config.local.json (fuera del repositorio) o en la variable IGOR_API_KEY."
+    "nota": "La API solo escucha dentro de la Legion; al teléfono se llega por la tailnet de Tailscale (el túnel WireGuard que Tailscale organiza). La llave de la API NO vive en este archivo: va en config.local.json (fuera del repositorio) o en las variables IGOR_API_KEY_ESEQUIEL e IGOR_API_KEY_CLAUDE (una llave por identidad, R-1)."
   },
   "datos": {
     "directorio": "data",

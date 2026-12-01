@@ -49,15 +49,14 @@ func (s *Servidor) manejarEstado(w http.ResponseWriter, r *http.Request) {
 // manejarPeticion es el flujo 1: una petición conversacional.
 func (s *Servidor) manejarPeticion(w http.ResponseWriter, r *http.Request) {
 	var entrada struct {
-		Texto    string `json:"texto"`
-		Aprobada bool   `json:"aprobada"`
+		Texto string `json:"texto"`
 	}
 	if err := decodificar(r, &entrada); err != nil {
 		escribirError(w, http.StatusBadRequest, "cuerpo ilegible")
 		return
 	}
 	resp := s.enrutador.Atender(r.Context(), communication.PeticionEntrante{
-		Quien: quienDe(r), Canal: "api", Texto: entrada.Texto, Aprobada: entrada.Aprobada,
+		Quien: identidadDe(r), Canal: "api", Texto: entrada.Texto,
 	})
 	if resp.Error != "" {
 		escribirError(w, http.StatusBadGateway, resp.Error)
@@ -87,7 +86,6 @@ func (s *Servidor) manejarCrearTrabajo(w http.ResponseWriter, r *http.Request) {
 	var entrada struct {
 		Titulo   string `json:"titulo"`
 		Objetivo string `json:"objetivo"`
-		Aprobada bool   `json:"aprobada"`
 	}
 	if err := decodificar(r, &entrada); err != nil {
 		escribirError(w, http.StatusBadRequest, "cuerpo ilegible")
@@ -110,8 +108,8 @@ func (s *Servidor) manejarCrearTrabajo(w http.ResponseWriter, r *http.Request) {
 	id, err := s.igor.Cola.EncolarTrabajo(ctx, jobs.Trabajo{
 		Plan: plan,
 		Peticion: core.Peticion{
-			Quien: quienDe(r), Canal: "api",
-			Objetivo: plan.Objetivo, ConAprobacion: entrada.Aprobada,
+			Quien: identidadDe(r), Canal: "api",
+			Objetivo: plan.Objetivo,
 		},
 	})
 	if err != nil {
@@ -130,7 +128,7 @@ func (s *Servidor) manejarAprobaciones(w http.ResponseWriter, r *http.Request) {
 // concede: una petición con identidad de Muse no puede abrir
 // la puerta destructiva.
 func (s *Servidor) manejarConceder(w http.ResponseWriter, r *http.Request) {
-	if quienDe(r) != core.QuienEsequiel {
+	if identidadDe(r) != core.QuienEsequiel {
 		escribirError(w, http.StatusForbidden, "solo Esequiel concede aprobaciones expresas")
 		return
 	}

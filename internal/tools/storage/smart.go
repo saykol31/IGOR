@@ -42,9 +42,12 @@ func (h *horasSmartctl) UnmarshalJSON(crudo []byte) error {
 
 // salidaSmartctl es la parte del JSON de smartctl que Igor lee.
 type salidaSmartctl struct {
-	Modelo      string `json:"model_name"`
-	Familia     string `json:"model_family"`
-	SmartStatus struct {
+	Modelo  string `json:"model_name"`
+	Familia string `json:"model_family"`
+	// Puntero a propósito: si el bloque no viene en la salida
+	// (smartctl sin privilegios para abrir el disco), es nil y
+	// NO hay veredicto — distinto de un veredicto malo.
+	SmartStatus *struct {
 		Passed bool `json:"passed"`
 	} `json:"smart_status"`
 	Temperatura struct {
@@ -111,7 +114,13 @@ func decodificarSMART(salida []byte, d *contrato.DatosSMART) {
 	if d.Modelo == "" {
 		d.Modelo = s.Familia
 	}
-	if s.SmartStatus.Passed {
+	if s.SmartStatus == nil {
+		// Sin bloque de salud no hay veredicto: la salud se
+		// queda en «desconocida» y el hueco se declara. Antes
+		// este caso salía como FAILED, y un disco ilegible se
+		// disfrazaba de disco muerto (primera corrida).
+		d.ErrorDisponible = "smartctl no trajo veredicto de salud"
+	} else if s.SmartStatus.Passed {
 		d.Salud = "PASSED"
 	} else {
 		d.Salud = "FAILED"

@@ -57,3 +57,18 @@ func TestDecodificarSMARTNumeroPelado(t *testing.T) {
 		t.Fatalf("el número pelado debe dar sus horas: %+v", d)
 	}
 }
+
+// La forma sin privilegios (primera corrida, 2026-12-01):
+// smartctl responde pero sin el bloque smart_status. Sin
+// veredicto no hay FAILED: la salud se queda desconocida y el
+// hueco se declara.
+func TestDecodificarSMARTSinVeredicto(t *testing.T) {
+	d := contrato.DatosSMART{Dispositivo: "/dev/sda", Salud: "desconocida"}
+	decodificarSMART([]byte(`{"json_format_version": [1, 0], "smartctl": {"version": [7, 4]}}`), &d)
+	if d.Salud != "desconocida" {
+		t.Fatalf("sin bloque de salud no hay FAILED: %+v", d)
+	}
+	if d.ErrorDisponible == "" {
+		t.Fatalf("el hueco debe declararse: %+v", d)
+	}
+}

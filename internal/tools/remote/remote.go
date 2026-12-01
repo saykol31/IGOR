@@ -21,6 +21,13 @@ type Brazo struct {
 	// Local indica que las instantáneas se leen del disco local
 	// (cuando Igor corre en la misma máquina que el recolector).
 	Local bool
+	// HuellaSSH es la huella SHA256 esperada de la llave de la
+	// máquina destino (la de HOUSE.md): sin ella no hay SSH (R-3).
+	HuellaSSH string
+	// ArchivoHosts es el known_hosts PROPIO de Igor: la llave de
+	// la Legion entra ahí una vez, verificada contra la huella, y
+	// ssh comprueba contra ese archivo en modo estricto.
+	ArchivoHosts string
 }
 
 // Registrar añade las herramientas del brazo al registro.

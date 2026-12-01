@@ -3,6 +3,7 @@ package memory
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 )
 
@@ -18,20 +19,24 @@ type Hecho struct {
 // Aprender guarda un hecho (o lo confirma si ya estaba) y lo indexa.
 // Un hecho sin fuente vale menos: la fuente dice de dónde salió.
 func (a *Almacen) Aprender(ctx context.Context, tema, hecho, fuente string) error {
-	res, err := a.db.ExecContext(ctx,
-		`INSERT INTO facts (topic, fact, source, learned_at) VALUES (?, ?, ?, ?)
-		 ON CONFLICT(topic, fact) DO NOTHING`,
-		tema, hecho, fuente, ahora())
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n > 0 {
-		id, _ := res.LastInsertId()
-		if err := a.Indexar(ctx, "hecho", fmt.Sprint(id), tema+": "+hecho); err != nil {
-			return fmt.Errorf("indexar el hecho: %w", err)
+	// Hecho e índice son UN encargo de la cola (R-5): nacen
+	// juntos en la escritora o no nacen.
+	return a.escribir(ctx, func(db *sql.DB) error {
+		res, err := db.ExecContext(ctx,
+			`INSERT INTO facts (topic, fact, source, learned_at) VALUES (?, ?, ?, ?)
+			 ON CONFLICT(topic, fact) DO NOTHING`,
+			tema, hecho, fuente, ahora())
+		if err != nil {
+			return err
 		}
-	}
-	return nil
+		if n, _ := res.RowsAffected(); n > 0 {
+			id, _ := res.LastInsertId()
+			if err := indexarEn(ctx, db, "hecho", fmt.Sprint(id), tema+": "+hecho); err != nil {
+				return fmt.Errorf("indexar el hecho: %w", err)
+			}
+		}
+		return nil
+	})
 }
 
 // HechosPorTema devuelve los hechos de un tema, en orden de aprendizaje.

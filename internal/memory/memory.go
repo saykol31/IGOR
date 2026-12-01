@@ -25,6 +25,18 @@ type Almacen struct {
 	// epocaMinima es el token de cercado: las escrituras de un ciclo
 	// de pensamiento con época menor se rechazan.
 	epocaMinima atomic.Uint64
+	// La cola de escritura (R-5): una sola goroutine escribe y
+	// las demás piden por canal — la ley de la cabecera de este
+	// paquete, hecha realidad.
+	cola  chan peticionEscritura
+	listo chan struct{} // se cierra cuando la escritora termina
+}
+
+// peticionEscritura es un encargo para la goroutine escritora:
+// la función a ejecutar contra la base y dónde dejar el resultado.
+type peticionEscritura struct {
+	fn    func(*sql.DB) error
+	hecho chan error
 }
 
 // Abrir abre (o crea) la memoria en la ruta dada y aplica el esquema.
@@ -33,16 +45,47 @@ func Abrir(ruta string) (*Almacen, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &Almacen{db: db}
+	a := &Almacen{db: db, cola: make(chan peticionEscritura, 64), listo: make(chan struct{})}
 	if _, err := db.Exec(esquemaSQL); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("aplicar el esquema: %w", err)
 	}
+	go a.servirEscrituras()
 	return a, nil
 }
 
-// Cerrar cierra la base.
-func (a *Almacen) Cerrar() error { return a.db.Close() }
+// servirEscrituras es la única goroutine que escribe en la base:
+// recibe encargos por el canal y los ejecuta en orden de llegada.
+func (a *Almacen) servirEscrituras() {
+	defer close(a.listo)
+	for p := range a.cola {
+		p.hecho <- p.fn(a.db)
+	}
+}
+
+// escribir manda una escritura a la cola única y espera su
+// resultado: quien llama no toca la base, pide por canal.
+func (a *Almacen) escribir(ctx context.Context, fn func(*sql.DB) error) error {
+	p := peticionEscritura{fn: fn, hecho: make(chan error, 1)}
+	select {
+	case a.cola <- p:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	select {
+	case err := <-p.hecho:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// Cerrar agota la cola de escritura y cierra la base.
+func (a *Almacen) Cerrar() error {
+	close(a.cola)
+	<-a.listo
+	return a.db.Close()
+}
 
 // DB expone la conexión para los archivos hermanos del paquete.
 func (a *Almacen) DB() *sql.DB { return a.db }
@@ -75,7 +118,16 @@ type ResultadoBusqueda struct {
 
 // Indexar mete un texto en el índice FTS5 para encontrarlo después.
 func (a *Almacen) Indexar(ctx context.Context, clase, ref, texto string) error {
-	_, err := a.db.ExecContext(ctx,
+	return a.escribir(ctx, func(db *sql.DB) error {
+		return indexarEn(ctx, db, clase, ref, texto)
+	})
+}
+
+// indexarEn es el cuerpo de Indexar sobre una conexión dada: lo
+// usan los encargos compuestos que ya corren dentro de la
+// escritora (la escritora no puede pedirse a sí misma).
+func indexarEn(ctx context.Context, db *sql.DB, clase, ref, texto string) error {
+	_, err := db.ExecContext(ctx,
 		`INSERT INTO search_index (kind, ref_id, content) VALUES (?, ?, ?)`,
 		clase, ref, texto)
 	return err
@@ -126,10 +178,12 @@ func (a *Almacen) RegistrarOperacion(ctx context.Context, herramienta, accion st
 	if autorizada {
 		aut = 1
 	}
-	_, err := a.db.ExecContext(ctx,
-		`INSERT INTO operations (tool, action, authorized, result, created_at) VALUES (?, ?, ?, ?, ?)`,
-		herramienta, accion, aut, resultado, ahora())
-	return err
+	return a.escribir(ctx, func(db *sql.DB) error {
+		_, err := db.ExecContext(ctx,
+			`INSERT INTO operations (tool, action, authorized, result, created_at) VALUES (?, ?, ?, ?, ?)`,
+			herramienta, accion, aut, resultado, ahora())
+		return err
+	})
 }
 
 // Salud comprueba que la base responde.

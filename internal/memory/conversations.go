@@ -3,6 +3,7 @@ package memory
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 )
 
@@ -25,30 +26,50 @@ type Mensaje struct {
 
 // NuevaConversacion abre un hilo y devuelve su identificador.
 func (a *Almacen) NuevaConversacion(ctx context.Context, canal string) (int64, error) {
-	res, err := a.db.ExecContext(ctx,
-		`INSERT INTO conversations (started_at, channel) VALUES (?, ?)`, ahora(), canal)
-	if err != nil {
-		return 0, err
-	}
-	return res.LastInsertId()
+	var id int64
+	err := a.escribir(ctx, func(db *sql.DB) error {
+		res, err := db.ExecContext(ctx,
+			`INSERT INTO conversations (started_at, channel) VALUES (?, ?)`, ahora(), canal)
+		if err != nil {
+			return err
+		}
+		id, err = res.LastInsertId()
+		return err
+	})
+	return id, err
 }
 
 // AnotarMensaje guarda un mensaje y lo indexa para buscarlo después.
 func (a *Almacen) AnotarMensaje(ctx context.Context, conversacionID int64, papel, contenido string) (int64, error) {
-	res, err := a.db.ExecContext(ctx,
-		`INSERT INTO messages (conversation_id, role, content, created_at) VALUES (?, ?, ?, ?)`,
-		conversacionID, papel, contenido, ahora())
-	if err != nil {
+	// Mensaje e índice son UN encargo de la cola (R-5).
+	var id int64
+	err := a.escribir(ctx, func(db *sql.DB) error {
+		res, err := db.ExecContext(ctx,
+			`INSERT INTO messages (conversation_id, role, content, created_at) VALUES (?, ?, ?, ?)`,
+			conversacionID, papel, contenido, ahora())
+		if err != nil {
+			return err
+		}
+		id, err = res.LastInsertId()
+		if err != nil {
+			return err
+		}
+		if err := indexarEn(ctx, db, "mensaje", fmt.Sprint(id), contenido); err != nil {
+			return fmt.Errorf("indexar el mensaje: %w", err)
+		}
+		return nil
+	})
+	return id, err
+}
+
+// AnotarMensajeConEpoca anota el mensaje solo si la época de
+// quien lo pensó sigue vigente (R-5): las palabras de un cerebro
+// ya relevado no entran en la memoria.
+func (a *Almacen) AnotarMensajeConEpoca(ctx context.Context, epoca uint64, conversacionID int64, papel, contenido string) (int64, error) {
+	if err := a.ComprobarEpoca(epoca); err != nil {
 		return 0, err
 	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return 0, err
-	}
-	if err := a.Indexar(ctx, "mensaje", fmt.Sprint(id), contenido); err != nil {
-		return id, fmt.Errorf("indexar el mensaje: %w", err)
-	}
-	return id, nil
+	return a.AnotarMensaje(ctx, conversacionID, papel, contenido)
 }
 
 // UltimosMensajes devuelve los mensajes recientes de una conversación,
@@ -80,7 +101,9 @@ func (a *Almacen) UltimosMensajes(ctx context.Context, conversacionID int64, lim
 
 // ResumirConversacion guarda el resumen curado de un hilo.
 func (a *Almacen) ResumirConversacion(ctx context.Context, conversacionID int64, resumen string) error {
-	_, err := a.db.ExecContext(ctx,
-		`UPDATE conversations SET summary = ? WHERE id = ?`, resumen, conversacionID)
-	return err
+	return a.escribir(ctx, func(db *sql.DB) error {
+		_, err := db.ExecContext(ctx,
+			`UPDATE conversations SET summary = ? WHERE id = ?`, resumen, conversacionID)
+		return err
+	})
 }

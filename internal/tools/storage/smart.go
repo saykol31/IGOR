@@ -13,6 +13,33 @@ import (
 	"igor/internal/contrato"
 )
 
+// horasSmartctl es el power_on_time de smartctl tal como sale
+// de los discos reales (R-4): un OBJETO {hours, minutes} en las
+// versiones actuales — verificado contra el SN7100 y el
+// WD40EMRX de la Legion — y un número pelado en las viejas. Se
+// toleran las dos formas; lo que Igor guarda es el número de
+// horas.
+type horasSmartctl struct {
+	Horas int
+}
+
+// UnmarshalJSON acepta el objeto y el número.
+func (h *horasSmartctl) UnmarshalJSON(crudo []byte) error {
+	var objeto struct {
+		Hours int `json:"hours"`
+	}
+	if err := json.Unmarshal(crudo, &objeto); err == nil {
+		h.Horas = objeto.Hours
+		return nil
+	}
+	var numero int
+	if err := json.Unmarshal(crudo, &numero); err != nil {
+		return err
+	}
+	h.Horas = numero
+	return nil
+}
+
 // salidaSmartctl es la parte del JSON de smartctl que Igor lee.
 type salidaSmartctl struct {
 	Modelo      string `json:"model_name"`
@@ -23,7 +50,7 @@ type salidaSmartctl struct {
 	Temperatura struct {
 		Actual int `json:"current"`
 	} `json:"temperature"`
-	HorasEncendido int `json:"power_on_time"`
+	HorasEncendido horasSmartctl `json:"power_on_time"`
 	// ATA: la tabla de atributos clásica.
 	TablaATA struct {
 		Atributos []struct {
@@ -38,6 +65,7 @@ type salidaSmartctl struct {
 	SaludNVMe struct {
 		PctUsado      int `json:"percentage_used"`
 		RepuestosDisp int `json:"available_spare"`
+		PowerOnHours  int `json:"power_on_hours"`
 	} `json:"nvme_smart_health_information_log"`
 }
 
@@ -66,10 +94,18 @@ func LeerSMART(ctx context.Context, dispositivo string, sat bool) (contrato.Dato
 		d.ErrorDisponible = fmt.Sprintf("smartctl falló: %v", err)
 		return d, nil
 	}
+	decodificarSMART(salida, &d)
+	return d, nil
+}
+
+// decodificarSMART vuelca la salida JSON de smartctl en los datos
+// de la instantánea. Vive separada de la llamada para poder
+// probarla contra salidas reales capturadas de los discos (R-4).
+func decodificarSMART(salida []byte, d *contrato.DatosSMART) {
 	var s salidaSmartctl
 	if err := json.Unmarshal(salida, &s); err != nil {
 		d.ErrorDisponible = "respuesta de smartctl ilegible"
-		return d, nil
+		return
 	}
 	d.Modelo = s.Modelo
 	if d.Modelo == "" {
@@ -81,7 +117,12 @@ func LeerSMART(ctx context.Context, dispositivo string, sat bool) (contrato.Dato
 		d.Salud = "FAILED"
 	}
 	d.TemperaturaC = s.Temperatura.Actual
-	d.HorasEncendido = s.HorasEncendido
+	d.HorasEncendido = s.HorasEncendido.Horas
+	if d.HorasEncendido == 0 {
+		// NVMe sin power_on_time arriba: su registro de salud
+		// trae las horas como número pelado.
+		d.HorasEncendido = s.SaludNVMe.PowerOnHours
+	}
 	for _, a := range s.TablaATA.Atributos {
 		switch a.ID {
 		case 5: // Reallocated_Sector_Ct
@@ -90,7 +131,6 @@ func LeerSMART(ctx context.Context, dispositivo string, sat bool) (contrato.Dato
 			d.SectoresPendientes = a.Crudo.Valor
 		}
 	}
-	return d, nil
 }
 
 // DiscosDelSistema lista los dispositivos de bloque presentes,

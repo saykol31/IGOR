@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"igor/internal/brain"
@@ -73,6 +74,8 @@ func Arrancar(dirBase string) (*Igor, error) {
 		DestinoSSH:      os.Getenv("IGOR_SSH_DESTINO"),
 		DirInstantaneas: getenv("IGOR_INSTANTANEAS_DIR", "/Igor/instantaneas"),
 		Local:           os.Getenv("IGOR_INSTANTANEAS_LOCAL") == "1",
+		HuellaSSH:       os.Getenv("IGOR_SSH_HUELLA"),
+		ArchivoHosts:    getenv("IGOR_SSH_KNOWN_HOSTS", filepath.Join(cfg.BaseDir, "data", "known_hosts")),
 	}
 	brazo.Registrar(registro)
 
@@ -85,9 +88,10 @@ func Arrancar(dirBase string) (*Igor, error) {
 		Reserva:      cfg.Presupuesto.Techo("respuesta_reserva_intocable"),
 		Regiones:     cfg.Presupuesto.Regiones,
 	}
+	arrend := NuevoArrendamiento()
 	coordinador := NuevoCoordinador(cfg, log, mem, cerebro,
 		planner.NuevoPlanificador(cerebro, registro, arena, ""), // la identidad la fija el coordinador abajo
-		planner.NuevoEjecutor(registro, puerta, mem, log), brazo)
+		planner.NuevoEjecutor(registro, puerta, mem, log), brazo, arrend)
 	// El planificador comparte la identidad que el coordinador leyó.
 	planificador := planner.NuevoPlanificador(cerebro, registro, arena, coordinador.Identidad())
 	coordinador.planificador = planificador
@@ -96,7 +100,7 @@ func Arrancar(dirBase string) (*Igor, error) {
 	ctx, cancelar := context.WithCancel(context.Background())
 	ig := &Igor{
 		Cfg: cfg, Log: log, Memoria: mem,
-		Cerebro: cerebro, ClienteQwen: cliente, Arrendamiento: NuevoArrendamiento(),
+		Cerebro: cerebro, ClienteQwen: cliente, Arrendamiento: arrend,
 		Registro: registro, Brazo: brazo, Puerta: puerta, Aprobaciones: aprobaciones,
 		Planificador: planificador, Ejecutor: coordinador.ejecutor,
 		Cola: cola, Coordinador: coordinador,

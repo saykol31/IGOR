@@ -3,6 +3,8 @@ package jobs
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"sync"
 
 	"igor/internal/memory"
@@ -11,14 +13,15 @@ import (
 
 // Cola registra los trabajos en la memoria y los sirve a los
 // trabajadores. El registro en la base es la fuente de verdad de
-// los estados; el plan completo viaja en un registro del proceso
-// mientras el proceso vive.
+// los estados Y del plan (R-5): el plan viaja persistido con la
+// tarea; el mapa del proceso es solo la vía rápida para los
+// trabajos nacidos en esta vida.
 type Cola struct {
 	memoria *memory.Almacen
 	aviso   chan struct{}
 
 	mu     sync.Mutex
-	planes map[int64]Trabajo // planes en vuelo, por id de tarea
+	planes map[int64]Trabajo // vía rápida: nacidos en este proceso, por id de tarea
 }
 
 // NuevaCola crea la cola sobre la memoria.
@@ -29,7 +32,11 @@ func NuevaCola(m *memory.Almacen) *Cola {
 // EncolarTrabajo registra el plan como tarea pendiente, guarda el
 // plan para su reclamo y despierta a los trabajadores.
 func (c *Cola) EncolarTrabajo(ctx context.Context, t Trabajo) (int64, error) {
-	id, err := c.memoria.CrearTarea(ctx, t.Plan.Titulo, t.Plan.Objetivo)
+	sobre, err := json.Marshal(sobreTrabajo{Plan: t.Plan, Peticion: t.Peticion})
+	if err != nil {
+		return 0, fmt.Errorf("persistir el plan: %w", err)
+	}
+	id, err := c.memoria.CrearTareaConPlan(ctx, t.Plan.Titulo, t.Plan.Objetivo, string(sobre))
 	if err != nil {
 		return 0, err
 	}
@@ -48,10 +55,11 @@ func (c *Cola) EncolarTrabajo(ctx context.Context, t Trabajo) (int64, error) {
 func (c *Cola) Aviso() <-chan struct{} { return c.aviso }
 
 // Reclamar busca la próxima tarea pendiente y la reclama de forma
-// atómica. Si la tarea nació en un proceso anterior (su plan ya no
-// está en este proceso), no se ejecuta a ciegas: pasa a en_espera,
-// a fallo de Esequiel — la recuperación pasa por Verificar, no
-// por Ejecutar (la ley del §11.3).
+// atómica. Si la tarea nació en un proceso anterior, su plan se
+// levanta de la base con su diario (R-5): no se ejecuta a ciegas
+// — los pasos del diario no se repiten y cada paso restante pasa
+// su puerta y su verificación. Solo la tarea sin plan persistido
+// (anterior a la R-5) pasa a en_espera, a fallo de Esequiel.
 func (c *Cola) Reclamar(ctx context.Context) (Trabajo, bool, error) {
 	candidatas, err := c.memoria.TareasPorEstado(ctx, memory.TareaPendiente, 20)
 	if err != nil {
@@ -72,15 +80,40 @@ func (c *Cola) Reclamar(ctx context.Context) (Trabajo, bool, error) {
 		}
 		c.mu.Unlock()
 		if !existe {
-			_, _ = c.memoria.CambiarEstadoTarea(ctx, cand.ID,
-				memory.TareaReclamada, memory.TareaEnEspera,
-				"tarea huérfana de un proceso anterior: a fallo de Esequiel")
-			continue
+			// Recuperación (R-5): el plan se levanta de la base.
+			// Sin plan persistido (tareas anteriores a la R-5) la
+			// huérfana va a fallo de Esequiel, como siempre.
+			var sobre sobreTrabajo
+			if cand.Plan == "" || json.Unmarshal([]byte(cand.Plan), &sobre) != nil {
+				_, _ = c.memoria.CambiarEstadoTarea(ctx, cand.ID,
+					memory.TareaReclamada, memory.TareaEnEspera,
+					"tarea huérfana sin plan persistido: a fallo de Esequiel")
+				continue
+			}
+			t = Trabajo{Plan: sobre.Plan, Peticion: sobre.Peticion}
+			// La aprobación no sobrevive al proceso que la vio
+			// nacer: lo recuperado vuelve sin ella, y lo
+			// destructivo pedirá aprobación expresa nueva.
+			t.Peticion.ConAprobacion = false
 		}
 		t.Plan.ID = cand.ID
+		t.PasosHechos = cand.PasosHechos
 		return t, true, nil
 	}
 	return Trabajo{}, false, nil
+}
+
+// Recuperar devuelve a la cola las tareas que un proceso
+// muerto dejó reclamadas (R-5): se llama al arrancar el
+// trabajador, antes de atender.
+func (c *Cola) Recuperar(ctx context.Context) (int64, error) {
+	return c.memoria.RecuperarReclamadas(ctx)
+}
+
+// AnotarPaso escribe en el diario de la tarea cuántos pasos ya
+// terminaron (R-5).
+func (c *Cola) AnotarPaso(ctx context.Context, id int64, hechos int) error {
+	return c.memoria.RegistrarPasoTarea(ctx, id, hechos)
 }
 
 // PlanDesdeTitulo resuelve los planes cerrados conocidos por su

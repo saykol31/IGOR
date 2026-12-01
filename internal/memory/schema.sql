@@ -27,12 +27,14 @@ CREATE TABLE IF NOT EXISTS facts (
 );
 
 CREATE TABLE IF NOT EXISTS tasks (
-    id         INTEGER PRIMARY KEY,
-    title      TEXT NOT NULL,
-    status     TEXT NOT NULL DEFAULT 'pendiente',
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    detail     TEXT
+    id           INTEGER PRIMARY KEY,
+    title        TEXT NOT NULL,
+    status       TEXT NOT NULL DEFAULT 'pendiente',
+    created_at   TEXT NOT NULL,
+    updated_at   TEXT NOT NULL,
+    detail       TEXT,
+    plan         TEXT,
+    pasos_hechos INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS operations (

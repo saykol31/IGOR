@@ -34,8 +34,25 @@ func NuevoEjecutor(r *tools.Registro, puerta *security.Puerta, m *memory.Almacen
 
 // Ejecutar corre el plan dentro de la petición dada.
 func (e *Ejecutor) Ejecutar(ctx context.Context, pet contrato.Peticion, plan TareaPlan) Informe {
+	return e.EjecutarConDiario(ctx, pet, plan, 0, nil)
+}
+
+// EjecutarConDiario corre el plan sabiendo cuántos pasos ya
+// terminaron (el diario de la tarea, R-5): esos pasos NO se
+// repiten — constan en el informe como hechos — y cada paso que
+// termina se anota en el diario en el acto, para que un corte a
+// mitad de plan no pierda lo ya hecho.
+func (e *Ejecutor) EjecutarConDiario(ctx context.Context, pet contrato.Peticion, plan TareaPlan, yaHechos int, diario func(hechos int)) Informe {
 	inf := Informe{Tarea: plan.Titulo}
 	for i, paso := range plan.Pasos {
+		if i < yaHechos {
+			inf.Pasos = append(inf.Pasos, ResultadoPaso{
+				Paso:       paso,
+				Resultado:  tools.Resultado{Texto: "ya hecho según el diario: no se repite"},
+				Verificado: true,
+			})
+			continue
+		}
 		rp := ResultadoPaso{Paso: paso}
 		h, ok := e.registro.Obtener(paso.Herramienta)
 		if !ok {
@@ -92,6 +109,9 @@ func (e *Ejecutor) Ejecutar(ctx context.Context, pet contrato.Peticion, plan Tar
 			inf.DetenidoEn = i
 			inf.Motivo = "el paso «" + paso.Herramienta + "» no quedó verificado"
 			return inf
+		}
+		if diario != nil {
+			diario(i + 1)
 		}
 	}
 	inf.Completo = true

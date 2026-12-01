@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"igor/internal/brain"
 	"igor/internal/memory"
@@ -33,12 +34,17 @@ type Coordinador struct {
 	mu             sync.Mutex
 	conversaciones map[string]int64 // canal → conversación en curso
 	ultimaInst     *Instantanea     // última instantánea procesada (para diferencias)
+
+	// El arrendamiento del cerebro (R-5): qué extremo de Qwen es
+	// el cerebro con autoridad y con qué época escribe.
+	arrend *Arrendamiento
+	epoca  uint64
 }
 
 // NuevoCoordinador crea el coordinador y lee la identidad de la
 // memoria: Igor no recuerda quién es, lo relee en cada arranque.
 func NuevoCoordinador(cfg *Config, log *Bitacora, m *memory.Almacen, cerebro brain.Cerebro,
-	pl *planner.Planificador, ej *planner.Ejecutor, brazo *remote.Brazo) *Coordinador {
+	pl *planner.Planificador, ej *planner.Ejecutor, brazo *remote.Brazo, arrend *Arrendamiento) *Coordinador {
 	arena := brain.Presupuesto{
 		VentanaTotal: cfg.Presupuesto.VentanaTotal,
 		Reserva:      cfg.Presupuesto.Techo("respuesta_reserva_intocable"),
@@ -52,7 +58,7 @@ func NuevoCoordinador(cfg *Config, log *Bitacora, m *memory.Almacen, cerebro bra
 	}
 	return &Coordinador{
 		cfg: cfg, log: log, memoria: m, cerebro: cerebro,
-		planificador: pl, ejecutor: ej, brazo: brazo,
+		planificador: pl, ejecutor: ej, brazo: brazo, arrend: arrend,
 		arena: arena, identidad: leerIdentidad(cfg.DirMemoria()),
 		conversaciones: map[string]int64{},
 	}
@@ -127,7 +133,15 @@ func (c *Coordinador) Atender(ctx context.Context, pet Peticion, texto string) (
 		return "", err
 	}
 	if convID != 0 {
-		_, _ = c.memoria.AnotarMensaje(ctx, convID, "igor", respuesta)
+		if c.epoca != 0 {
+			// Las palabras del cerebro escriben con su época
+			// (R-5): si ya fue relevado, la memoria las rechaza.
+			if _, err := c.memoria.AnotarMensajeConEpoca(ctx, c.epoca, convID, "igor", respuesta); err != nil {
+				c.log.Aviso("coordinador: respuesta no anotada: %v", err)
+			}
+		} else {
+			_, _ = c.memoria.AnotarMensaje(ctx, convID, "igor", respuesta)
+		}
 	}
 	return respuesta, nil
 }
@@ -186,7 +200,32 @@ func (c *Coordinador) pensarRespuesta(ctx context.Context, convID int64, texto s
 	if err != nil {
 		return "", fmt.Errorf("el cerebro no respondió: %w", err)
 	}
+	c.asegurarCerebro(resp.Extremo)
 	return resp.Texto, nil
+}
+
+// ttlArrendamiento es la ventana del arrendamiento del cerebro:
+// cada pensamiento que acierta lo renueva con su latido.
+const ttlArrendamiento = 10 * time.Minute
+
+// asegurarCerebro registra qué extremo respondió como cerebro
+// con autoridad (R-5): si cambió el titular, el arrendamiento
+// sube la época y la memoria levanta el cercado a esa época —
+// las palabras del cerebro relevado ya no escriben.
+func (c *Coordinador) asegurarCerebro(maquina string) {
+	if c.arrend == nil || maquina == "" {
+		return
+	}
+	titular, _ := c.arrend.Titular()
+	if titular == maquina && c.epoca != 0 {
+		if c.arrend.Latido(maquina, c.epoca, ttlArrendamiento) {
+			return
+		}
+	}
+	if epoca, ok := c.arrend.Reclamar(maquina, ttlArrendamiento); ok {
+		c.epoca = epoca
+		c.memoria.FijarEpocaMinima(epoca)
+	}
 }
 
 // ProcesarInstantanea corre el ciclo completo sobre una
@@ -222,6 +261,7 @@ func (c *Coordinador) ProcesarInstantanea(ctx context.Context, inst Instantanea)
 		})
 		resp, err := c.cerebro.Pensar(ctx, brain.Peticion{Sistema: sistema, Mensajes: mensajes, MaxTokens: c.arena.Reserva})
 		if err == nil {
+			c.asegurarCerebro(resp.Extremo)
 			informe = resp.Texto
 		}
 	}

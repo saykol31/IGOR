@@ -5,17 +5,77 @@ package remote
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 	"time"
 )
 
+// verificarHuella comprueba, antes de abrir ssh, que la llave
+// guardada en el known_hosts propio de Igor para la máquina
+// destino tiene EXACTAMENTE la huella fijada en la configuración
+// (la de HOUSE.md). La identidad de la máquina se verifica antes
+// de conectar, no en la primera visita (R-3): sin huella fijada,
+// sin archivo o sin casar, no hay SSH.
+func (b *Brazo) verificarHuella() error {
+	if b.HuellaSSH == "" {
+		return fmt.Errorf("sin huella SSH fijada (IGOR_SSH_HUELLA): no se sale sin identidad verificada")
+	}
+	if b.ArchivoHosts == "" {
+		return fmt.Errorf("sin known_hosts propio configurado (IGOR_SSH_KNOWN_HOSTS)")
+	}
+	crudo, err := os.ReadFile(b.ArchivoHosts)
+	if err != nil {
+		return fmt.Errorf("leer el known_hosts propio: %w", err)
+	}
+	maquina := b.DestinoSSH
+	if i := strings.LastIndex(maquina, "@"); i >= 0 {
+		maquina = maquina[i+1:]
+	}
+	esperada := strings.TrimRight(b.HuellaSSH, "=")
+	for _, linea := range strings.Split(string(crudo), "\n") {
+		linea = strings.TrimSpace(linea)
+		if linea == "" || strings.HasPrefix(linea, "#") || strings.HasPrefix(linea, "@") {
+			continue
+		}
+		campos := strings.Fields(linea)
+		if len(campos) < 3 {
+			continue
+		}
+		// campos[0]: las máquinas de la línea, separadas por
+		// comas; campos[2]: la llave pública en base64.
+		coincide := false
+		for _, m := range strings.Split(campos[0], ",") {
+			if m == maquina {
+				coincide = true
+			}
+		}
+		if !coincide {
+			continue
+		}
+		llave, err := base64.StdEncoding.DecodeString(campos[2])
+		if err != nil {
+			continue
+		}
+		suma := sha256.Sum256(llave)
+		huella := strings.TrimRight("SHA256:"+base64.StdEncoding.EncodeToString(suma[:]), "=")
+		if huella == esperada {
+			return nil
+		}
+	}
+	return fmt.Errorf("la llave de %s en el known_hosts propio no tiene la huella fijada: conexión rechazada", maquina)
+}
+
 // EjecutarSSH corre un comando en la máquina destino con la llave
 // del sistema (BatchMode: nunca pide contraseña por el camino;
-// si la llave no entra, falla y se anota). Esta función es la
-// mano; quién la deja moverse es la puerta de seguridad, un piso
-// más arriba.
+// si la llave no entra, falla y se anota). Antes de conectar
+// verifica la huella de la máquina contra la fijada (R-3) y ssh
+// comprueba en modo estricto contra el known_hosts propio. Esta
+// función es la mano; quién la deja moverse es la puerta de
+// seguridad, un piso más arriba.
 func (b *Brazo) EjecutarSSH(ctx context.Context, comando string) (string, error) {
 	if b.DestinoSSH == "" {
 		return "", fmt.Errorf("sin destino SSH configurado")
@@ -23,12 +83,17 @@ func (b *Brazo) EjecutarSSH(ctx context.Context, comando string) (string, error)
 	if strings.TrimSpace(comando) == "" {
 		return "", fmt.Errorf("comando vacío")
 	}
+	if err := b.verificarHuella(); err != nil {
+		return "", err
+	}
 	ctx2, cancelar := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancelar()
 	cmd := exec.CommandContext(ctx2, "ssh",
 		"-o", "BatchMode=yes",
 		"-o", "ConnectTimeout=10",
-		"-o", "StrictHostKeyChecking=accept-new",
+		"-o", "StrictHostKeyChecking=yes",
+		"-o", "UserKnownHostsFile="+b.ArchivoHosts,
+		"-o", "GlobalKnownHostsFile=/dev/null",
 		b.DestinoSSH, comando)
 	salida, err := cmd.CombinedOutput()
 	if err != nil {

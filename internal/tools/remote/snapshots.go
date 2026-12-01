@@ -30,6 +30,31 @@ func NombreInstantanea(fecha string) string {
 	return prefijoInstantanea + limpia + ".json"
 }
 
+// NombreInstantaneaValido dice si el nombre es EXACTAMENTE el
+// que genera la casa: instantanea-AAAAMMDD-HHMMSS.json, con
+// dígitos y un solo guion en su sitio (R-3). El nombre entra en
+// un comando remoto: la lista blanca es la única puerta, y
+// ningún texto libre llega al intérprete de la Legion.
+func NombreInstantaneaValido(nombre string) bool {
+	const sufijo = ".json"
+	if !strings.HasPrefix(nombre, prefijoInstantanea) || !strings.HasSuffix(nombre, sufijo) {
+		return false
+	}
+	cuerpo := strings.TrimSuffix(strings.TrimPrefix(nombre, prefijoInstantanea), sufijo)
+	if len(cuerpo) != 15 || cuerpo[8] != '-' {
+		return false
+	}
+	for i := 0; i < len(cuerpo); i++ {
+		if i == 8 {
+			continue
+		}
+		if cuerpo[i] < '0' || cuerpo[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 // ListarInstantaneas devuelve los nombres disponibles, de la más
 // vieja a la más nueva.
 func (b *Brazo) ListarInstantaneas(ctx context.Context) ([]string, error) {
@@ -40,7 +65,7 @@ func (b *Brazo) ListarInstantaneas(ctx context.Context) ([]string, error) {
 			return nil, err
 		}
 		for _, e := range entradas {
-			if strings.HasPrefix(e.Name(), prefijoInstantanea) && strings.HasSuffix(e.Name(), ".json") {
+			if NombreInstantaneaValido(e.Name()) {
 				nombres = append(nombres, e.Name())
 			}
 		}
@@ -51,7 +76,7 @@ func (b *Brazo) ListarInstantaneas(ctx context.Context) ([]string, error) {
 		}
 		for _, linea := range strings.Split(salida, "\n") {
 			linea = strings.TrimSpace(linea)
-			if strings.HasPrefix(linea, prefijoInstantanea) && strings.HasSuffix(linea, ".json") {
+			if NombreInstantaneaValido(linea) {
 				nombres = append(nombres, linea)
 			}
 		}
@@ -62,7 +87,7 @@ func (b *Brazo) ListarInstantaneas(ctx context.Context) ([]string, error) {
 
 // LeerInstantanea lee y decodifica una instantánea por su nombre.
 func (b *Brazo) LeerInstantanea(ctx context.Context, nombre string) (contrato.Instantanea, error) {
-	if filepath.Base(nombre) != nombre || !strings.HasPrefix(nombre, prefijoInstantanea) {
+	if !NombreInstantaneaValido(nombre) {
 		return contrato.Instantanea{}, fmt.Errorf("nombre de instantánea no válido: %s", nombre)
 	}
 	var crudo []byte

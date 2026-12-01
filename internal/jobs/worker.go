@@ -3,6 +3,7 @@ package jobs
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"igor/internal/planner"
@@ -32,6 +33,15 @@ func NuevoTrabajador(c *Cola, e *planner.Ejecutor, b Registro) *Trabajador {
 // Servir atiende la cola hasta que el contexto se cancela. Cuando
 // no hay aviso, despierta cada cierto tiempo por si algo quedó.
 func (t *Trabajador) Servir(ctx context.Context) {
+	// Recuperación al arrancar (R-5): lo que un proceso muerto
+	// dejó reclamado vuelve a la cola con su plan y su diario.
+	if n, err := t.cola.Recuperar(ctx); err != nil {
+		if t.bitacora != nil {
+			t.bitacora.Error("trabajador: recuperar reclamadas: %v", err)
+		}
+	} else if n > 0 && t.bitacora != nil {
+		t.bitacora.Evento("trabajo", fmt.Sprintf("%d tarea(s) recuperada(s) de un proceso anterior", n))
+	}
 	for {
 		hubo, err := t.atenderUno(ctx)
 		if err != nil && t.bitacora != nil {
@@ -59,7 +69,8 @@ func (t *Trabajador) atenderUno(ctx context.Context) (bool, error) {
 	if t.bitacora != nil {
 		t.bitacora.Evento("trabajo", "empieza «"+trabajo.Plan.Titulo+"»")
 	}
-	inf := t.ejecutor.Ejecutar(ctx, trabajo.Peticion, trabajo.Plan)
+	inf := t.ejecutor.EjecutarConDiario(ctx, trabajo.Peticion, trabajo.Plan, trabajo.PasosHechos,
+		func(hechos int) { _ = t.cola.AnotarPaso(ctx, id, hechos) })
 	if inf.Completo {
 		_, _ = t.cola.MarcarEjecutada(ctx, id, inf.Texto())
 		_, _ = t.cola.MarcarVerificada(ctx, id, "plan completo y verificado paso a paso")

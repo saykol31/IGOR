@@ -7,7 +7,7 @@ Wants=network-online.target
 Type=simple
 User=igor
 WorkingDirectory=/Igor/app
-ExecStart=/Igor/app/bin/igor
+ExecStart=/Igor/app/bin/igor -base /Igor
 Restart=on-failure
 RestartSec=5
 

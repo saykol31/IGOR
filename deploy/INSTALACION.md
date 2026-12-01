@@ -56,8 +56,19 @@ override de la unidad (`sudo systemctl edit igor`):
 
 USUARIO es su usuario en la Legion; la huella es la de la llave
 SSH de la Legion, la misma que guarda HOUSE.md. Sin huella no hay
-SSH: Igor la verifica antes de conectar y guarda la llave en su
-known_hosts propio (`/Igor/data/known_hosts`).
+SSH: Igor la verifica antes de conectar contra su known_hosts
+propio (`/Igor/data/known_hosts`).
+
+La llave pública de la Legion se siembra una vez en ese archivo,
+a mano:
+
+    ssh-keyscan -t ed25519 omv 2>/dev/null > /Igor/data/known_hosts
+
+Sembrar no es confiar: la línea es solo el transporte de una
+llave pública. Antes de cada conexión, Igor calcula la huella
+de esa llave y la compara con `IGOR_SSH_HUELLA`; si no casa, no
+hay SSH. El nombre con el que se escanea debe ser el mismo que
+va tras la `@` en `IGOR_SSH_DESTINO`.
 
 ## 4. El cerebro en la Legion
 

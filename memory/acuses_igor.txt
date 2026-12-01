@@ -41,7 +41,7 @@ Lo traigo ahora mismo, mi señor. [R]
 ¿Apago las luces y enciendo la humedad, señor? [L — Count Duckula]
 Un momento, mi señor... el castillo es grande. [R]
 Estoy en ello, mi señor. Los pasillos son largos. [R]
-¡No, amo! ¡El cohete va a...! [L — Igor 2008, solo ante peligro]
+
 
 [sin-resultado]
 Tanta alegría, señor. No está bien. [L — Count Duckula]
@@ -54,3 +54,6 @@ Aquí lo tiene, mi señor. [R]
 Servido, mi señor. [R]
 Esa es la respuesta correcta. [L — Igor 2008, solo al entregar un dato]
 Como lo pidió, mi señor. [R]
+
+[peligro]
+¡No, amo! ¡El cohete va a...! [L — Igor 2008, solo ante peligro]

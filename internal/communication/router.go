@@ -15,6 +15,7 @@ import (
 type Enrutador struct {
 	coordinador *core.Coordinador
 	difusor     *Difusor
+	banco       *BancoAcuses
 }
 
 // NuevoEnrutador crea el enrutador sobre el coordinador.
@@ -22,9 +23,21 @@ func NuevoEnrutador(c *core.Coordinador, d *Difusor) *Enrutador {
 	return &Enrutador{coordinador: c, difusor: d}
 }
 
+// FijarBanco carga el banco de acuses del patrón de los dos
+// carriles. Sin banco, Atender no acusa: responde como siempre.
+func (e *Enrutador) FijarBanco(b *BancoAcuses) { e.banco = b }
+
 // Atender mueve una petición por el flujo completo y devuelve la
 // respuesta para el canal.
 func (e *Enrutador) Atender(ctx context.Context, p PeticionEntrante) RespuestaSaliente {
+	// Carril 1 del patrón de los dos carriles: el acuse de
+	// recibo sale al instante por el difusor, desde el banco,
+	// sin modelo. Carril 2: la respuesta, por el cauce de
+	// siempre. El cliente que escucha eventos oye a Igor
+	// acusar recibo antes de que la respuesta exista.
+	if frase := e.banco.Decir("recibo"); frase != "" {
+		e.difusor.Publicar(Evento{Tipo: "acuse", Titulo: frase, Detalle: "recibo"})
+	}
 	texto, err := e.coordinador.Atender(ctx, p.ComoPeticion(), p.Texto)
 	if err != nil {
 		return RespuestaSaliente{ID: p.ID, Error: err.Error()}

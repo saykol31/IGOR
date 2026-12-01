@@ -12,7 +12,7 @@ import (
 // terminado, una instantánea procesada. El flujo 2 no espera a
 // que pregunten: Igor llama.
 type Evento struct {
-	Tipo    string    `json:"tipo"` // alerta | trabajo | instantanea | sistema
+	Tipo    string    `json:"tipo"` // alerta | trabajo | instantanea | sistema | acuse
 	Titulo  string    `json:"titulo"`
 	Detalle string    `json:"detalle"`
 	Nivel   int       `json:"nivel,omitempty"`

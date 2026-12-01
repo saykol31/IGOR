@@ -20,7 +20,7 @@ El disco de Igor se monta fijo en `/Igor` (ext4, por UUID en
     /Igor/
       config.json          la configuración (del repo)
       config.local.json    las llaves de la API (fuera del repo)
-      memory/              el libro de la casa (IDENTITY, PERSONALITY, HOUSE…)
+      memory/              el libro de la casa (IDENTITY, PERSONALITY, HOUSE, acuses_igor…)
       models/              la configuración del cerebro y el adaptador
       data/                la base SQLite y el known_hosts propio
       app/                 el repo, con el binario en app/bin/igor

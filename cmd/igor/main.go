@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 
 	"igor/internal/api"
@@ -42,6 +43,16 @@ func correr(base string) error {
 	ig.Monitor.FijarAvisador(difusor)
 	ig.Coordinador.FijarAvisador(difusor)
 	enrutador := communication.NuevoEnrutador(ig.Coordinador, difusor)
+	// El banco de acuses (patrón de los dos carriles): si
+	// memory/acuses_igor.txt está en la base, el enrutador acusa
+	// recibo al instante por el difusor, sin pasar por el
+	// modelo. Sin archivo no hay acuses, y el arranque lo dice.
+	if banco := communication.CargarBancoAcuses(filepath.Join(ig.Cfg.DirMemoria(), "acuses_igor.txt")); banco != nil {
+		enrutador.FijarBanco(banco)
+		ig.Log.Info("banco de acuses cargado: %d frases", banco.Total())
+	} else {
+		ig.Log.Aviso("sin banco de acuses en memory/: los dos carriles quedan apagados")
+	}
 	servidor := api.NuevoServidor(ig, enrutador, difusor)
 
 	ctx, parar := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)

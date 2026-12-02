@@ -30,9 +30,6 @@ if b"101" not in head.split(b"\r\n")[0]:
     print("El servidor no aceptó el WebSocket:")
     print(head.decode(errors="replace"))
     sys.exit(1)
-# La espera de eventos no tiene reloj: el timeout era solo para
-# conectar. Sin esto, la escucha moría a los 10 segundos.
-s.settimeout(None)
 print("Escuchando eventos de Igor (Ctrl+C para salir)...")
 
 

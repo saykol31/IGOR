@@ -196,6 +196,17 @@ func (s *Servidor) manejarProcesarIngresos(w http.ResponseWriter, r *http.Reques
 	escribirJSON(w, http.StatusOK, map[string]any{"procesados": n})
 }
 
+// manejarProcesarCensos recoge los censos de red del brazo
+// y presenta su informe: memoria y difusor.
+func (s *Servidor) manejarProcesarCensos(w http.ResponseWriter, r *http.Request) {
+	n, err := s.igor.Coordinador.ProcesarCensos(r.Context())
+	if err != nil {
+		escribirError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	escribirJSON(w, http.StatusOK, map[string]any{"procesados": n})
+}
+
 // manejarEjecutarIngreso recibe la orden de Esequiel: Igor
 // manda al brazo lanzar la mano en la Legion y vigila el
 // ciclo. La respuesta es el acuse; la cuenta y la

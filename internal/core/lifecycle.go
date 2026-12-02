@@ -73,6 +73,7 @@ func Arrancar(dirBase string) (*Igor, error) {
 	brazo := &remote.Brazo{
 		DestinoSSH:      os.Getenv("IGOR_SSH_DESTINO"),
 		DirInstantaneas: getenv("IGOR_INSTANTANEAS_DIR", "/Igor/instantaneas"),
+		Biblioteca:      os.Getenv("IGOR_BIBLIOTECA_IMMICH"),
 		Local:           os.Getenv("IGOR_INSTANTANEAS_LOCAL") == "1",
 		HuellaSSH:       os.Getenv("IGOR_SSH_HUELLA"),
 		ArchivoHosts:    getenv("IGOR_SSH_KNOWN_HOSTS", filepath.Join(cfg.BaseDir, "data", "known_hosts")),

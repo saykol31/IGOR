@@ -2,6 +2,7 @@
 package api
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -193,4 +194,21 @@ func (s *Servidor) manejarProcesarIngresos(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	escribirJSON(w, http.StatusOK, map[string]any{"procesados": n})
+}
+
+// manejarEjecutarIngreso recibe la orden de Esequiel: Igor
+// manda al brazo lanzar la mano en la Legion y vigila el
+// ciclo. La respuesta es el acuse; la cuenta y la
+// comprobación llegan por el difusor al cerrar el ciclo.
+func (s *Servidor) manejarEjecutarIngreso(w http.ResponseWriter, r *http.Request) {
+	err := s.igor.Coordinador.EjecutarIngreso(r.Context())
+	if errors.Is(err, core.ErrCorridaEnCurso) {
+		escribirError(w, http.StatusConflict, err.Error())
+		return
+	}
+	if err != nil {
+		escribirError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	escribirJSON(w, http.StatusAccepted, map[string]any{"estado": "lanzada"})
 }

@@ -36,6 +36,7 @@ type Coordinador struct {
 	mu             sync.Mutex
 	conversaciones map[string]int64 // canal → conversación en curso
 	ultimaInst     *Instantanea     // última instantánea procesada (para diferencias)
+	corridaFotos   bool             // una corrida de ingreso en marcha (ruta de ejecución)
 
 	// El arrendamiento del cerebro (R-5): qué extremo de Qwen es
 	// el cerebro con autoridad y con qué época escribe.

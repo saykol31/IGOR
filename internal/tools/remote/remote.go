@@ -18,6 +18,10 @@ type Brazo struct {
 	DestinoSSH string
 	// DirInstantaneas es el directorio de instantáneas en la Legion.
 	DirInstantaneas string
+	// Biblioteca es la carpeta library/ de Immich en la Legion:
+	// la que las manos de fotos miran y a la que pasan las
+	// únicas. Sin ella no se puede lanzar ninguna corrida.
+	Biblioteca string
 	// Local indica que las instantáneas se leen del disco local
 	// (cuando Igor corre en la misma máquina que el recolector).
 	Local bool

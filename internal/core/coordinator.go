@@ -319,6 +319,42 @@ func (c *Coordinador) ProcesarPendientes(ctx context.Context) (int, error) {
 	return procesadas, nil
 }
 
+// ProcesarInventarios recoge los inventarios de fotos del
+// brazo y deja su informe en la memoria y en el difusor: la
+// tarea de las fotos se presenta sola cuando la mano la ha
+// mirado. El inventario no mueve nada: el informe es lo que
+// Esequiel falla antes de que una sola foto cambie de sitio.
+func (c *Coordinador) ProcesarInventarios(ctx context.Context) (int, error) {
+	if c.brazo == nil {
+		return 0, fmt.Errorf("sin brazo configurado")
+	}
+	nombres, err := c.brazo.ListarInventarios(ctx)
+	if err != nil {
+		return 0, err
+	}
+	procesados := 0
+	for _, nombre := range nombres {
+		inv, err := c.brazo.LeerInventario(ctx, nombre)
+		if err != nil {
+			c.log.Aviso("coordinador: inventario %s ilegible: %v", nombre, err)
+			continue
+		}
+		resumen := remote.ResumenInventario(inv)
+		_ = c.memoria.Aprender(ctx, "inventarios", resumen, "inventario")
+		if c.avisador != nil {
+			c.avisador.Avisar(monitor.Alerta{
+				Nivel:  monitor.NivelInfo,
+				Titulo: "Inventario de fotos listo",
+				Detalle: fmt.Sprintf("%d registradas, %d huérfanas: %d ya en Immich, %d únicas, %d raras",
+					inv.Registradas, inv.Huerfanas, inv.Duplicadas, inv.Unicas, inv.Raras),
+			})
+		}
+		c.log.Evento("inventario", "procesado el del "+inv.Fecha)
+		procesados++
+	}
+	return procesados, nil
+}
+
 // Identidad devuelve la identidad cargada en el arranque.
 func (c *Coordinador) Identidad() string { return c.identidad }
 

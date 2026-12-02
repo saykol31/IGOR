@@ -23,12 +23,29 @@ import (
 //
 //	recolector -salida /Igor/instantaneas [-larga] [-discos /dev/sda,/dev/nvme0n1]
 //	           [-jellyfin http://127.0.0.1:8096]
+//	recolector -fotos -biblioteca /ruta/a/immich-library/library
+//	           -salida /Igor/instantaneas
 func main() {
 	salida := flag.String("salida", getenv("RECOLECTOR_DIR", "instantaneas"), "directorio donde dejar la instantánea")
 	larga := flag.Bool("larga", false, "corrida larga (ventana de diario de 30 días)")
 	discosTxt := flag.String("discos", os.Getenv("RECOLECTOR_DISCOS"), "discos a mirar, separados por comas (vacío = descubrir)")
 	urlJellyfin := flag.String("jellyfin", getenv("IGOR_JELLYFIN_URL", "http://127.0.0.1:8096"), "dirección de Jellyfin")
+	modoFotos := flag.Bool("fotos", false, "inventariar la biblioteca de Immich en vez de tomar la instantánea")
+	biblioteca := flag.String("biblioteca", os.Getenv("RECOLECTOR_BIBLIOTECA"), "carpeta library/ de Immich en este disco (modo fotos)")
+	contenedor := flag.String("contenedor", "immich_postgres", "contenedor de la base de Immich (modo fotos)")
 	flag.Parse()
+
+	if *modoFotos {
+		if *biblioteca == "" {
+			fmt.Fprintln(os.Stderr, "recolector: el modo fotos pide -biblioteca con la carpeta library/ de Immich")
+			os.Exit(1)
+		}
+		if err := correrInventario(*salida, *biblioteca, *contenedor); err != nil {
+			fmt.Fprintln(os.Stderr, "recolector:", err)
+			os.Exit(1)
+		}
+		return
+	}
 
 	var discos []string
 	if *discosTxt != "" {

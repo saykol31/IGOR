@@ -172,3 +172,14 @@ func (s *Servidor) manejarProcesarInstantaneas(w http.ResponseWriter, r *http.Re
 	}
 	escribirJSON(w, http.StatusOK, map[string]any{"procesadas": n})
 }
+
+// manejarProcesarInventarios recoge los inventarios de fotos
+// del brazo y presenta su informe: memoria y difusor.
+func (s *Servidor) manejarProcesarInventarios(w http.ResponseWriter, r *http.Request) {
+	n, err := s.igor.Coordinador.ProcesarInventarios(r.Context())
+	if err != nil {
+		escribirError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	escribirJSON(w, http.StatusOK, map[string]any{"procesados": n})
+}

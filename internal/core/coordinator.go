@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"igor/internal/brain"
+	"igor/internal/contrato"
+	"igor/internal/fotos"
 	"igor/internal/memory"
 	"igor/internal/monitor"
 	"igor/internal/planner"
@@ -324,6 +326,8 @@ func (c *Coordinador) ProcesarPendientes(ctx context.Context) (int, error) {
 // tarea de las fotos se presenta sola cuando la mano la ha
 // mirado. El inventario no mueve nada: el informe es lo que
 // Esequiel falla antes de que una sola foto cambie de sitio.
+// Si entre el inventario anterior y este hubo un ingreso, el
+// informe trae la comprobación: las cuentas cuadran o no.
 func (c *Coordinador) ProcesarInventarios(ctx context.Context) (int, error) {
 	if c.brazo == nil {
 		return 0, fmt.Errorf("sin brazo configurado")
@@ -332,7 +336,16 @@ func (c *Coordinador) ProcesarInventarios(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	var ingresos []contrato.IngresoFotos
+	if nombresIng, err := c.brazo.ListarIngresos(ctx); err == nil {
+		for _, nombreIng := range nombresIng {
+			if ing, err := c.brazo.LeerIngreso(ctx, nombreIng); err == nil {
+				ingresos = append(ingresos, ing)
+			}
+		}
+	}
 	procesados := 0
+	var anterior *contrato.InventarioFotos
 	for _, nombre := range nombres {
 		inv, err := c.brazo.LeerInventario(ctx, nombre)
 		if err != nil {
@@ -340,6 +353,16 @@ func (c *Coordinador) ProcesarInventarios(ctx context.Context) (int, error) {
 			continue
 		}
 		resumen := remote.ResumenInventario(inv)
+		if anterior != nil {
+			for _, ing := range ingresos {
+				if anterior.Fecha < ing.Fecha && ing.Fecha <= inv.Fecha {
+					resumen += "\nComprobación del ingreso del " + ing.Fecha + ":"
+					for _, linea := range fotos.Comprobar(*anterior, inv, ing) {
+						resumen += "\n- " + linea
+					}
+				}
+			}
+		}
 		_ = c.memoria.Aprender(ctx, "inventarios", resumen, "inventario")
 		if c.avisador != nil {
 			c.avisador.Avisar(monitor.Alerta{
@@ -350,6 +373,41 @@ func (c *Coordinador) ProcesarInventarios(ctx context.Context) (int, error) {
 			})
 		}
 		c.log.Evento("inventario", "procesado el del "+inv.Fecha)
+		copia := inv
+		anterior = &copia
+		procesados++
+	}
+	return procesados, nil
+}
+
+// ProcesarIngresos recoge los ingresos de fotos del brazo y
+// deja su cuenta en la memoria y en el difusor: lo que entró
+// en Immich por la puerta, dicho por la mano que lo subió.
+func (c *Coordinador) ProcesarIngresos(ctx context.Context) (int, error) {
+	if c.brazo == nil {
+		return 0, fmt.Errorf("sin brazo configurado")
+	}
+	nombres, err := c.brazo.ListarIngresos(ctx)
+	if err != nil {
+		return 0, err
+	}
+	procesados := 0
+	for _, nombre := range nombres {
+		ing, err := c.brazo.LeerIngreso(ctx, nombre)
+		if err != nil {
+			c.log.Aviso("coordinador: ingreso %s ilegible: %v", nombre, err)
+			continue
+		}
+		_ = c.memoria.Aprender(ctx, "inventarios", remote.ResumenIngreso(ing), "ingreso")
+		if c.avisador != nil {
+			c.avisador.Avisar(monitor.Alerta{
+				Nivel:  monitor.NivelInfo,
+				Titulo: "Ingreso de fotos terminado",
+				Detalle: fmt.Sprintf("%d subidas, %d ya estaban, %d fallidas",
+					ing.Subidas, ing.YaEstaban, ing.Fallidas),
+			})
+		}
+		c.log.Evento("ingreso", "procesado el del "+ing.Fecha)
 		procesados++
 	}
 	return procesados, nil

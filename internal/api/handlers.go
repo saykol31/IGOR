@@ -183,3 +183,14 @@ func (s *Servidor) manejarProcesarInventarios(w http.ResponseWriter, r *http.Req
 	}
 	escribirJSON(w, http.StatusOK, map[string]any{"procesados": n})
 }
+
+// manejarProcesarIngresos recoge los ingresos de fotos del
+// brazo y presenta su cuenta: memoria y difusor.
+func (s *Servidor) manejarProcesarIngresos(w http.ResponseWriter, r *http.Request) {
+	n, err := s.igor.Coordinador.ProcesarIngresos(r.Context())
+	if err != nil {
+		escribirError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	escribirJSON(w, http.StatusOK, map[string]any{"procesados": n})
+}

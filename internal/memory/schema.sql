@@ -55,6 +55,22 @@ CREATE TABLE IF NOT EXISTS processed (
     PRIMARY KEY (kind, name)
 );
 
+-- El diario por paso de cada tarea (S-05 completo): cada
+-- operación deja su huella idempotente, su inicio ANTES de
+-- tocar el mundo y su cierre solo tras quedar verificada. Un
+-- paso que un corte deja en «iniciado» se reconcilia por su
+-- verificación antes de repetirse — o no se repite.
+CREATE TABLE IF NOT EXISTS task_steps (
+    task_id    INTEGER NOT NULL,
+    idx        INTEGER NOT NULL,
+    huella     TEXT NOT NULL,
+    estado     TEXT NOT NULL,
+    verificado INTEGER NOT NULL DEFAULT 0,
+    iniciado   TEXT NOT NULL,
+    terminado  TEXT,
+    PRIMARY KEY (task_id, idx)
+);
+
 -- El buscador de la casa: texto completo sobre mensajes, hechos y documentos.
 CREATE VIRTUAL TABLE IF NOT EXISTS search_index USING fts5(
     kind,        -- 'mensaje' | 'hecho' | 'documento'

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"igor/internal/memory"
 	"igor/internal/planner"
 )
 
@@ -59,6 +60,26 @@ func (t *Trabajador) Servir(ctx context.Context) {
 	}
 }
 
+// diarioDeTarea ata el diario por paso del ejecutor a la
+// tarea concreta que el trabajador está corriendo (S-05
+// completo): cada inicio y cada cierre van a su registro.
+type diarioDeTarea struct {
+	cola *Cola
+	id   int64
+}
+
+func (d diarioDeTarea) Registrados(ctx context.Context) (map[int]memory.PasoRegistrado, error) {
+	return d.cola.PasosRegistrados(ctx, d.id)
+}
+
+func (d diarioDeTarea) AnotarInicio(ctx context.Context, indice int, huella string) error {
+	return d.cola.AnotarInicioPaso(ctx, d.id, indice, huella)
+}
+
+func (d diarioDeTarea) AnotarCierre(ctx context.Context, indice int, verificado bool) error {
+	return d.cola.AnotarCierrePaso(ctx, d.id, indice, verificado)
+}
+
 // atenderUno reclama y ejecuta un trabajo, si lo hay.
 func (t *Trabajador) atenderUno(ctx context.Context) (bool, error) {
 	trabajo, ok, err := t.cola.Reclamar(ctx)
@@ -69,8 +90,8 @@ func (t *Trabajador) atenderUno(ctx context.Context) (bool, error) {
 	if t.bitacora != nil {
 		t.bitacora.Evento("trabajo", "empieza «"+trabajo.Plan.Titulo+"»")
 	}
-	inf := t.ejecutor.EjecutarConDiario(ctx, trabajo.Peticion, trabajo.Plan, trabajo.PasosHechos,
-		func(hechos int) error { return t.cola.AnotarPaso(ctx, id, hechos) })
+	inf := t.ejecutor.EjecutarConDiario(ctx, trabajo.Peticion, trabajo.Plan,
+		diarioDeTarea{cola: t.cola, id: id})
 	if inf.Completo {
 		// El cierre es UNA escritura (C-08): reclamada →
 		// verificada, sin estado intermedio que un corte

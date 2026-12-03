@@ -118,6 +118,26 @@ func (c *Cola) AnotarPaso(ctx context.Context, id int64, hechos int) error {
 	return c.memoria.RegistrarPasoTarea(ctx, id, hechos)
 }
 
+// El diario por paso (S-05 completo): la cola lo ata a la
+// tarea en curso y el ejecutor lo consume por su interfaz.
+
+// PasosRegistrados levanta los pasos que el diario guarda de
+// la tarea.
+func (c *Cola) PasosRegistrados(ctx context.Context, id int64) (map[int]memory.PasoRegistrado, error) {
+	return c.memoria.PasosDeTarea(ctx, id)
+}
+
+// AnotarInicioPaso registra el inicio de un paso antes de que
+// toque el mundo.
+func (c *Cola) AnotarInicioPaso(ctx context.Context, id int64, indice int, huella string) error {
+	return c.memoria.IniciarPasoTarea(ctx, id, indice, huella)
+}
+
+// AnotarCierrePaso registra el cierre verificado de un paso.
+func (c *Cola) AnotarCierrePaso(ctx context.Context, id int64, indice int, verificado bool) error {
+	return c.memoria.CerrarPasoTarea(ctx, id, indice, verificado)
+}
+
 // PlanDesdeTitulo resuelve los planes cerrados conocidos por su
 // título (lo cerrado va a regla, no al modelo).
 func PlanDesdeTitulo(titulo string) (planner.TareaPlan, bool) {

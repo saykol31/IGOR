@@ -3,6 +3,9 @@ package planner
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -35,25 +38,122 @@ func NuevoEjecutor(r *tools.Registro, puerta *security.Puerta, m *memory.Almacen
 
 // Ejecutar corre el plan dentro de la petición dada.
 func (e *Ejecutor) Ejecutar(ctx context.Context, pet contrato.Peticion, plan TareaPlan) Informe {
-	return e.EjecutarConDiario(ctx, pet, plan, 0, nil)
+	return e.EjecutarConDiario(ctx, pet, plan, nil)
 }
 
-// EjecutarConDiario corre el plan sabiendo cuántos pasos ya
-// terminaron (el diario de la tarea, R-5): esos pasos NO se
-// repiten — constan en el informe como hechos — y cada paso que
-// termina se anota en el diario en el acto, para que un corte a
-// mitad de plan no pierda lo ya hecho.
-func (e *Ejecutor) EjecutarConDiario(ctx context.Context, pet contrato.Peticion, plan TareaPlan, yaHechos int, diario func(hechos int) error) Informe {
+// DiarioPasos es el diario por paso de una tarea (S-05
+// completo): el registro persistente que hace a cada
+// operación idempotente y reconciliable. Registrados levanta
+// lo que un proceso anterior dejó anotado; AnotarInicio deja
+// constancia ANTES de que el paso toque el mundo, y
+// AnotarCierre solo cuando el efecto quedó verificado. Sin
+// diario (nil) el plan corre como siempre, sin red de
+// recuperación: es el camino de los planes de conversación.
+type DiarioPasos interface {
+	Registrados(ctx context.Context) (map[int]memory.PasoRegistrado, error)
+	AnotarInicio(ctx context.Context, indice int, huella string) error
+	AnotarCierre(ctx context.Context, indice int, verificado bool) error
+}
+
+// HuellaPaso es el identificador idempotente de una operación
+// (S-05): la huella canónica de la llamada — herramienta,
+// clave real (S-02) y argumentos en su forma canónica (el
+// JSON de un mapa ordena sus claves), más la verificación
+// declarada. Dos llamadas con la misma huella son la misma
+// operación; una huella distinta en el mismo índice dice que
+// el plan cambió tras el corte.
+func HuellaPaso(paso Paso) string {
+	clave, _ := claveReal(paso)
+	return huellaDe(paso, clave)
+}
+
+func huellaDe(paso Paso, clave string) string {
+	h := sha256.New()
+	for _, parte := range []string{paso.Herramienta, clave, paso.VerificarCon, paso.VerificarEspera} {
+		h.Write([]byte(parte))
+		h.Write([]byte{0})
+	}
+	args, _ := json.Marshal(paso.Argumentos)
+	h.Write(args)
+	h.Write([]byte{0})
+	vargs, _ := json.Marshal(paso.VerificarArgs)
+	h.Write(vargs)
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// Los tres desenlaces de una verificación: el efecto se
+// confirma, el efecto está ausente, o no se puede saber. La
+// distinción manda en la reconciliación (S-05): ausente se
+// puede ejecutar; incierto detiene el plan.
+type resultadoVerificacion int
+
+const (
+	verifConfirmada resultadoVerificacion = iota
+	verifAusente
+	verifIncierta
+)
+
+// verificar corre la comprobación declarada de un paso que
+// escribe o destruye y dice si el efecto esperado está.
+// Verificación (S-01): un paso que escribe o destruye solo
+// queda verificado si declara su comprobación Y el efecto
+// esperado, y la salida de la comprobación lo contiene: que
+// la herramienta de lectura haya corrido no prueba que el
+// efecto ocurriera. La comprobación pasa por la puerta como
+// cualquier llamada y solo puede ser de LECTURA, comprobado
+// aquí y no en un comentario (R-2): una «verificación» que
+// escriba o destruya no verifica, ejecuta por la puerta de
+// atrás.
+func (e *Ejecutor) verificar(ctx context.Context, pet contrato.Peticion, paso Paso) (resultadoVerificacion, string) {
+	switch {
+	case paso.VerificarCon == "":
+		return verifIncierta, "paso sin verificación declarada: el efecto no queda comprobado"
+	case paso.VerificarEspera == "":
+		return verifIncierta, "la verificación no declara el efecto esperado (verificar_espera): correr la comprobación no prueba el efecto"
+	}
+	verif, vok := e.registro.Obtener(paso.VerificarCon)
+	switch {
+	case !vok:
+		return verifIncierta, "verificación desconocida: " + paso.VerificarCon
+	case verif.Permiso() != tools.PermisoLectura:
+		return verifIncierta, "la verificación «" + paso.VerificarCon + "» no es de lectura: no pasa como comprobación"
+	}
+	if v := e.puerta.Autorizar(pet, verif, ""); !v.Permitido {
+		return verifIncierta, "la verificación no pasó la puerta: " + v.Motivo
+	}
+	vres, verr := verif.Ejecutar(ctx, paso.VerificarArgs)
+	if verr != nil {
+		return verifIncierta, "la verificación falló: " + verr.Error()
+	}
+	if !strings.Contains(vres.Texto, paso.VerificarEspera) {
+		return verifAusente, "la verificación no confirma el efecto: su salida no contiene «" + paso.VerificarEspera + "»"
+	}
+	return verifConfirmada, ""
+}
+
+// EjecutarConDiario corre el plan con el diario por paso de
+// su tarea (S-05 completo): ningún efecto se repite a ciegas.
+// Un paso registrado como hecho no se repite; uno que quedó
+// iniciado en un corte se RECONCILIA antes de decidir — su
+// verificación dice si el efecto ya ocurrió (se cierra, no se
+// repite), si no ocurrió (se ejecuta) o si no se puede saber
+// (el plan se detiene, a fallo de Esequiel) —; y cada paso
+// nuevo anota su inicio antes de tocar el mundo y su cierre
+// solo tras quedar verificado. Si el diario no puede anotar,
+// el plan se detiene: un efecto sin registro no es
+// recuperable.
+func (e *Ejecutor) EjecutarConDiario(ctx context.Context, pet contrato.Peticion, plan TareaPlan, diario DiarioPasos) Informe {
 	inf := Informe{Tarea: plan.Titulo}
-	for i, paso := range plan.Pasos {
-		if i < yaHechos {
-			inf.Pasos = append(inf.Pasos, ResultadoPaso{
-				Paso:       paso,
-				Resultado:  tools.Resultado{Texto: "ya hecho según el diario: no se repite"},
-				Verificado: true,
-			})
-			continue
+	var previos map[int]memory.PasoRegistrado
+	if diario != nil {
+		p, err := diario.Registrados(ctx)
+		if err != nil {
+			inf.Motivo = "el diario de pasos no se pudo leer (" + err.Error() + "): sin diario no se ejecuta a ciegas"
+			return inf
 		}
+		previos = p
+	}
+	for i, paso := range plan.Pasos {
 		rp := ResultadoPaso{Paso: paso}
 		h, ok := e.registro.Obtener(paso.Herramienta)
 		if !ok {
@@ -77,6 +177,54 @@ func (e *Ejecutor) EjecutarConDiario(ctx context.Context, pet contrato.Peticion,
 			e.anotar(ctx, paso, pet, false, rp.Error)
 			return inf
 		}
+		huella := huellaDe(paso, clave)
+		if reg, existe := previos[i]; existe {
+			if reg.Huella != huella {
+				rp.Error = "el paso registrado no es este paso (huella distinta)"
+				inf.Pasos = append(inf.Pasos, rp)
+				inf.DetenidoEn = i
+				inf.Motivo = "el paso " + itoa(i+1) + " del plan no es el paso registrado en el diario: el plan cambió tras el corte y no se continúa a ciegas"
+				return inf
+			}
+			if reg.Estado == memory.PasoHecho {
+				inf.Pasos = append(inf.Pasos, ResultadoPaso{
+					Paso:       paso,
+					Resultado:  tools.Resultado{Texto: "ya hecho y registrado en el diario: no se repite"},
+					Verificado: reg.Verificado,
+				})
+				continue
+			}
+			// Quedó iniciado en un corte: reconciliar antes de
+			// decidir. Una lectura no deja efecto — repetirla
+			// ES su reconciliación —; lo que escribe o destruye
+			// se juzga por su verificación.
+			if h.Permiso() != tools.PermisoLectura {
+				estado, detalle := e.verificar(ctx, pet, paso)
+				switch estado {
+				case verifConfirmada:
+					if err := diario.AnotarCierre(ctx, i, true); err != nil {
+						inf.DetenidoEn = i
+						inf.Motivo = "el diario no pudo anotar el cierre del paso " + itoa(i+1) + " reconciliado (" + err.Error() + ")"
+						return inf
+					}
+					inf.Pasos = append(inf.Pasos, ResultadoPaso{
+						Paso:       paso,
+						Resultado:  tools.Resultado{Texto: "el efecto ya estaba aplicado al recuperar: reconciliado por su verificación, no se repite"},
+						Verificado: true,
+					})
+					continue
+				case verifAusente:
+					// El efecto no ocurrió: el paso se ejecuta
+					// abajo como si nunca hubiera empezado.
+				default:
+					rp.Error = detalle
+					inf.Pasos = append(inf.Pasos, rp)
+					inf.DetenidoEn = i
+					inf.Motivo = "el paso " + itoa(i+1) + " quedó iniciado en un corte y su efecto no se puede reconciliar (" + detalle + "): el plan se detiene, a fallo de Esequiel"
+					return inf
+				}
+			}
+		}
 		if v := e.puerta.Autorizar(pet, h, clave); !v.Permitido {
 			rp.Error = v.Motivo
 			inf.Pasos = append(inf.Pasos, rp)
@@ -84,6 +232,15 @@ func (e *Ejecutor) EjecutarConDiario(ctx context.Context, pet contrato.Peticion,
 			inf.Motivo = v.Motivo
 			e.anotar(ctx, paso, pet, false, rp.Error)
 			return inf
+		}
+		if diario != nil {
+			if err := diario.AnotarInicio(ctx, i, huella); err != nil {
+				rp.Error = err.Error()
+				inf.Pasos = append(inf.Pasos, rp)
+				inf.DetenidoEn = i
+				inf.Motivo = "el diario no pudo anotar el inicio del paso " + itoa(i+1) + " (" + err.Error() + "): sin registro de inicio no se ejecuta — su efecto no sería reconciliable"
+				return inf
+			}
 		}
 		res, err := h.Ejecutar(ctx, paso.Argumentos)
 		if err != nil {
@@ -95,42 +252,17 @@ func (e *Ejecutor) EjecutarConDiario(ctx context.Context, pet contrato.Peticion,
 			return inf
 		}
 		rp.Resultado = res
-		// Verificación (S-01): un paso de lectura se prueba con
-		// su propio resultado. Un paso que escribe o destruye
-		// solo queda verificado si declara su comprobación Y el
-		// efecto esperado, y la salida de la comprobación lo
-		// contiene: que la herramienta de lectura haya corrido
-		// no prueba que el efecto ocurriera. La comprobación
-		// pasa por la puerta como cualquier llamada y solo
-		// puede ser de LECTURA, comprobado aquí y no en un
-		// comentario (R-2): una «verificación» que escriba o
-		// destruya no verifica, ejecuta por la puerta de atrás.
+		// Un paso de lectura se prueba con su propio resultado;
+		// el que escribe o destruye, con su verificación (S-01).
+		// Si no queda verificado, su registro queda «iniciado»:
+		// al recuperar se reconciliará, no se repetirá.
 		rp.Verificado = false
-		switch {
-		case h.Permiso() == tools.PermisoLectura:
+		if h.Permiso() == tools.PermisoLectura {
 			rp.Verificado = true
-		case paso.VerificarCon == "":
-			rp.Error = "paso sin verificación declarada: el efecto no queda comprobado"
-		case paso.VerificarEspera == "":
-			rp.Error = "la verificación no declara el efecto esperado (verificar_espera): correr la comprobación no prueba el efecto"
-		default:
-			verif, vok := e.registro.Obtener(paso.VerificarCon)
-			switch {
-			case !vok:
-				rp.Error = "verificación desconocida: " + paso.VerificarCon
-			case verif.Permiso() != tools.PermisoLectura:
-				rp.Error = "la verificación «" + paso.VerificarCon + "» no es de lectura: no pasa como comprobación"
-			default:
-				if v := e.puerta.Autorizar(pet, verif, ""); !v.Permitido {
-					rp.Error = "la verificación no pasó la puerta: " + v.Motivo
-				} else if vres, verr := verif.Ejecutar(ctx, paso.VerificarArgs); verr != nil {
-					rp.Error = "la verificación falló: " + verr.Error()
-				} else if !strings.Contains(vres.Texto, paso.VerificarEspera) {
-					rp.Error = "la verificación no confirma el efecto: su salida no contiene «" + paso.VerificarEspera + "»"
-				} else {
-					rp.Verificado = true
-				}
-			}
+		} else if estado, detalle := e.verificar(ctx, pet, paso); estado == verifConfirmada {
+			rp.Verificado = true
+		} else {
+			rp.Error = detalle
 		}
 		inf.Pasos = append(inf.Pasos, rp)
 		e.anotar(ctx, paso, pet, true, res.Texto)
@@ -140,14 +272,9 @@ func (e *Ejecutor) EjecutarConDiario(ctx context.Context, pet contrato.Peticion,
 			return inf
 		}
 		if diario != nil {
-			// Si el diario no puede anotar, el plan se detiene
-			// en el acto (S-05): seguir dejaría un efecto hecho
-			// y no anotado, y al recuperar ese paso se
-			// repetiría. La tarea queda fallida y visible,
-			// no repetida en silencio.
-			if err := diario(i + 1); err != nil {
+			if err := diario.AnotarCierre(ctx, i, true); err != nil {
 				inf.DetenidoEn = i
-				inf.Motivo = "el diario no pudo anotar el paso " + itoa(i+1) + " (" + err.Error() + "): el plan se detiene para no repetir su efecto al recuperar"
+				inf.Motivo = "el diario no pudo anotar el cierre del paso " + itoa(i+1) + " (" + err.Error() + "): el plan se detiene para no repetir su efecto al recuperar"
 				return inf
 			}
 		}

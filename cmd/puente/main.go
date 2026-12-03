@@ -40,9 +40,13 @@ func main() {
 	direccion := flag.String("direccion", getenv("PUENTE_DIRECCION", "127.0.0.1:8642"), "dirección local donde escucha status-backend")
 	clave := flag.String("clave", getenv("PUENTE_CLAVE", "/Igor/puente/clave.txt"), "archivo con la clave de la cuenta de Igor")
 	nombre := flag.String("nombre", "Igor Penabarro", "nombre visible de la cuenta al crearla (status-go exige de 5 a 24 caracteres)")
+	par := flag.String("par", "", "clave publica del otro puente, para hablar con el")
+	peticion := flag.String("peticion", "", "texto de la peticion de contacto para el par")
+	mensaje := flag.String("mensaje", "", "mensaje a enviar al par tras abrir el chat")
+	aceptar := flag.Bool("aceptar", false, "aceptar solo las peticiones de contacto del par")
 	flag.Parse()
 
-	if err := correr(*datos, *backend, *direccion, *clave, *nombre); err != nil {
+	if err := correr(*datos, *backend, *direccion, *clave, *nombre, *par, *peticion, *mensaje, *aceptar); err != nil {
 		fmt.Fprintln(os.Stderr, "puente:", err)
 		os.Exit(1)
 	}
@@ -74,7 +78,7 @@ func leerClave(ruta string) (string, error) {
 	return clave, nil
 }
 
-func correr(datos, backend, direccion, rutaClave, nombre string) error {
+func correr(datos, backend, direccion, rutaClave, nombre, par, peticion, mensaje string, aceptar bool) error {
 	clave, err := leerClave(rutaClave)
 	if err != nil {
 		return err
@@ -166,6 +170,15 @@ func correr(datos, backend, direccion, rutaClave, nombre string) error {
 	}
 	abs, _ := filepath.Abs(datos)
 	fmt.Println("puente: datos en    ", abs)
+
+	// La conversación: escuchar siempre; hablar si hay par y algo que decir.
+	go consumirSenales(senales, cli, par, aceptar)
+	if par != "" && (peticion != "" || mensaje != "") {
+		if err := presentarseYEnviar(cli, par, peticion, mensaje); err != nil {
+			_ = hijo.Process.Kill()
+			return err
+		}
+	}
 
 	// Supervisión: vivir mientras viva el hijo; si llega una señal de
 	// apagado, bajar al hijo con la casa en orden.

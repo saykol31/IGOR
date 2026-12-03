@@ -37,6 +37,11 @@ func (c *Coordinador) EjecutarIngreso(ctx context.Context) error {
 		return ErrCorridaEnCurso
 	}
 	c.corridaFotos = true
+	// La corrida nace con su freno (C-03): un contexto propio
+	// que CancelarIngreso puede cancelar. Ya no cuelga de un
+	// Background sin dueño hasta que un plazo la cierre.
+	ctxCorrida, cancelar := context.WithCancel(context.Background())
+	c.cancelarCorrida = cancelar
 	c.mu.Unlock()
 
 	// La mano pudo lanzarse por otra vía (a mano, por
@@ -55,23 +60,51 @@ func (c *Coordinador) EjecutarIngreso(ctx context.Context) error {
 		Detalle: "La mano está pasando las únicas a Immich; la cuenta y la comprobación llegan al cerrar el ciclo.",
 	})
 	c.log.Evento("ingreso", "corrida lanzada por la ruta de ejecución")
-	go c.cicloIngreso()
+	go c.cicloIngreso(ctxCorrida)
 	return nil
 }
 
 func (c *Coordinador) finCorrida() {
 	c.mu.Lock()
 	c.corridaFotos = false
+	c.cancelarCorrida = nil
 	c.mu.Unlock()
+}
+
+// CancelarIngreso detiene la corrida de fotos en curso
+// (C-03): cancela su contexto y la vigilia sale en segundos.
+// Devuelve false si no había corrida que cancelar.
+func (c *Coordinador) CancelarIngreso() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.corridaFotos || c.cancelarCorrida == nil {
+		return false
+	}
+	c.cancelarCorrida()
+	return true
+}
+
+// avisarCancelada deja constancia de una corrida cancelada a
+// orden de Esequiel (C-03): no es un fallo, es un freno.
+func (c *Coordinador) avisarCancelada() {
+	c.avisar(monitor.Alerta{
+		Nivel:   monitor.NivelInfo,
+		Titulo:  "Corrida de ingreso cancelada",
+		Detalle: "La vigilia se detuvo por orden de Esequiel; la mano puede seguir en la Legion y su cuenta llegará en el ingreso que deje escrito.",
+	})
+	c.log.Evento("ingreso", "corrida cancelada por orden de Esequiel")
 }
 
 // cicloIngreso vigila la corrida hasta que la mano para,
 // pide el inventario posterior, procesa ambos informes y
 // presenta la cuenta con la comprobación.
-func (c *Coordinador) cicloIngreso() {
+func (c *Coordinador) cicloIngreso(ctx context.Context) {
 	defer c.finCorrida()
-	ctx := context.Background()
 	if !c.esperarMano(ctx, true, 3*time.Hour) {
+		if ctx.Err() != nil {
+			c.avisarCancelada()
+			return
+		}
 		c.avisarFalloCiclo("El ingreso no cerró en 3 horas; la mano puede seguir en la Legion y su cuenta llegará en el ingreso que deje escrito.")
 		return
 	}
@@ -80,6 +113,10 @@ func (c *Coordinador) cicloIngreso() {
 		return
 	}
 	if !c.esperarMano(ctx, false, 45*time.Minute) {
+		if ctx.Err() != nil {
+			c.avisarCancelada()
+			return
+		}
 		c.avisarFalloCiclo("El inventario posterior al ingreso no cerró en 45 minutos.")
 		return
 	}
@@ -92,14 +129,25 @@ func (c *Coordinador) cicloIngreso() {
 // plazo. Un fallo de SSH no mata la vigilia: se sigue
 // preguntando hasta el plazo.
 func (c *Coordinador) esperarMano(ctx context.Context, ingresar bool, plazo time.Duration) bool {
-	time.Sleep(10 * time.Second) // la mano tarda un respiro en existir
+	// La mano tarda un respiro en existir; la espera mira el
+	// contexto (C-03): una cancelación la corta en el acto,
+	// no al vencimiento del plazo ni al final del sueño.
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(10 * time.Second):
+	}
 	limite := time.Now().Add(plazo)
 	for time.Now().Before(limite) {
 		corriendo, err := c.brazo.RecolectorCorriendo(ctx, ingresar)
 		if err == nil && !corriendo {
 			return true
 		}
-		time.Sleep(30 * time.Second)
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(30 * time.Second):
+		}
 	}
 	return false
 }

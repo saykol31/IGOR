@@ -46,6 +46,15 @@ CREATE TABLE IF NOT EXISTS operations (
     created_at TEXT NOT NULL
 );
 
+-- Lo que el brazo dejó y ya tuvo su ciclo (C-01): sin esta
+-- marca, cada llamada a procesar repetía la historia entera.
+CREATE TABLE IF NOT EXISTS processed (
+    kind         TEXT NOT NULL,
+    name         TEXT NOT NULL,
+    processed_at TEXT NOT NULL,
+    PRIMARY KEY (kind, name)
+);
+
 -- El buscador de la casa: texto completo sobre mensajes, hechos y documentos.
 CREATE VIRTUAL TABLE IF NOT EXISTS search_index USING fts5(
     kind,        -- 'mensaje' | 'hecho' | 'documento'

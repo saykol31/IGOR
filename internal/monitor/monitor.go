@@ -26,7 +26,21 @@ type Monitor struct {
 	avisador Avisador
 	mu       sync.RWMutex
 	periodo  time.Duration
+	// La memoria de las alertas (C-04): fallos consecutivos por
+	// servicio y cuándo se avisó de él por última vez. Viven en
+	// la goroutine de la vigilia: solo unaPasada los toca.
+	fallos    map[string]int
+	avisadoEn map[string]time.Time
 }
+
+// fallosParaAvisar es cuántos chequeos seguidos deben fallar
+// antes de avisar de un servicio caído (C-04), y
+// enfriamientoAviso cuánto espera la misma caída antes de
+// volver a avisar: una caída de una hora no son doce alertas.
+const (
+	fallosParaAvisar  = 2
+	enfriamientoAviso = time.Hour
+)
 
 // NuevoMonitor crea el vigilante. El periodo por defecto es de
 // cinco minutos: vigilar no es atosigar.
@@ -34,7 +48,8 @@ func NuevoMonitor(b Registro, chequeo ChequeoSalud, avisador Avisador, periodo t
 	if periodo <= 0 {
 		periodo = 5 * time.Minute
 	}
-	return &Monitor{bitacora: b, chequeo: chequeo, avisador: avisador, periodo: periodo}
+	return &Monitor{bitacora: b, chequeo: chequeo, avisador: avisador, periodo: periodo,
+		fallos: map[string]int{}, avisadoEn: map[string]time.Time{}}
 }
 
 // FijarAvisador conecta el canal de avisos (el flujo 2) una vez
@@ -74,8 +89,29 @@ func (m *Monitor) unaPasada(ctx context.Context) {
 	m.mu.RLock()
 	avisador := m.avisador
 	m.mu.RUnlock()
+	// Una alerta no nace de un solo chequeo (C-04): hacen
+	// falta dos fallos seguidos del mismo servicio — un
+	// tropiezo no es una caída, y la falsa «Servicio caído»
+	// de Jellyfin del 2026-12-01 nació de uno solo — y,
+	// avisada una vez, la misma caída no se repite hasta
+	// pasado el enfriamiento. La recuperación limpia la
+	// cuenta: la próxima caída vuelve a contar desde cero.
+	ahora := time.Now()
 	for _, s := range salud.Servicios {
-		if s.Estado == "caido" && avisador != nil {
+		if s.Estado != "caido" {
+			delete(m.fallos, s.Nombre)
+			delete(m.avisadoEn, s.Nombre)
+			continue
+		}
+		m.fallos[s.Nombre]++
+		if m.fallos[s.Nombre] < fallosParaAvisar {
+			continue
+		}
+		if ultimo, ok := m.avisadoEn[s.Nombre]; ok && ahora.Sub(ultimo) < enfriamientoAviso {
+			continue
+		}
+		m.avisadoEn[s.Nombre] = ahora
+		if avisador != nil {
 			avisador.Avisar(Alerta{Nivel: NivelVigilar,
 				Titulo:  "Servicio caído: " + s.Nombre,
 				Detalle: s.Detalle})

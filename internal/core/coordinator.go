@@ -33,10 +33,11 @@ type Coordinador struct {
 	arena        brain.Presupuesto
 	identidad    string
 
-	mu             sync.Mutex
-	conversaciones map[string]int64 // canal → conversación en curso
-	ultimaInst     *Instantanea     // última instantánea procesada (para diferencias)
-	corridaFotos   bool             // una corrida de ingreso en marcha (ruta de ejecución)
+	mu              sync.Mutex
+	conversaciones  map[string]int64   // canal → conversación en curso
+	ultimaInst      *Instantanea       // última instantánea procesada (para diferencias)
+	corridaFotos    bool               // una corrida de ingreso en marcha (ruta de ejecución)
+	cancelarCorrida context.CancelFunc // el freno de esa corrida (C-03): lo guarda quien la lanza
 
 	// El arrendamiento del cerebro (R-5): qué extremo de Qwen es
 	// el cerebro con autoridad y con qué época escribe.
@@ -339,6 +340,12 @@ func (c *Coordinador) ProcesarPendientes(ctx context.Context) (int, error) {
 	}
 	procesadas := 0
 	for _, nombre := range nombres {
+		// Lo ya procesado no se reprocesa (C-01): ni cerebro,
+		// ni alertas, ni informe otra vez. La marca vive en
+		// la memoria y sobrevive al proceso.
+		if ya, err := c.memoria.YaProcesado(ctx, "instantanea", nombre); err == nil && ya {
+			continue
+		}
 		inst, err := c.brazo.LeerInstantanea(ctx, nombre)
 		if err != nil {
 			c.log.Aviso("coordinador: instantánea %s ilegible: %v", nombre, err)
@@ -347,6 +354,7 @@ func (c *Coordinador) ProcesarPendientes(ctx context.Context) (int, error) {
 		if _, err := c.ProcesarInstantanea(ctx, inst); err != nil {
 			return procesadas, err
 		}
+		_ = c.memoria.MarcarProcesado(ctx, "instantanea", nombre)
 		procesadas++
 	}
 	return procesadas, nil
@@ -394,17 +402,24 @@ func (c *Coordinador) ProcesarInventarios(ctx context.Context) (int, error) {
 				}
 			}
 		}
-		_ = c.memoria.Aprender(ctx, "inventarios", resumen, "inventario")
-		c.avisar(monitor.Alerta{
-			Nivel:  monitor.NivelInfo,
-			Titulo: "Inventario de fotos listo",
-			Detalle: fmt.Sprintf("%d registradas, %d huérfanas: %d ya en Immich, %d únicas, %d raras",
-				inv.Registradas, inv.Huerfanas, inv.Duplicadas, inv.Unicas, inv.Raras),
-		})
-		c.log.Evento("inventario", "procesado el del "+inv.Fecha)
+		// El informe solo se presenta la primera vez (C-01);
+		// la cadena del «anterior» se mantiene siempre, para
+		// que la comprobación del próximo inventario nuevo
+		// tenga contra qué cruzar.
+		if ya, _ := c.memoria.YaProcesado(ctx, "inventario", nombre); !ya {
+			_ = c.memoria.Aprender(ctx, "inventarios", resumen, "inventario")
+			c.avisar(monitor.Alerta{
+				Nivel:  monitor.NivelInfo,
+				Titulo: "Inventario de fotos listo",
+				Detalle: fmt.Sprintf("%d registradas, %d huérfanas: %d ya en Immich, %d únicas, %d raras",
+					inv.Registradas, inv.Huerfanas, inv.Duplicadas, inv.Unicas, inv.Raras),
+			})
+			c.log.Evento("inventario", "procesado el del "+inv.Fecha)
+			_ = c.memoria.MarcarProcesado(ctx, "inventario", nombre)
+			procesados++
+		}
 		copia := inv
 		anterior = &copia
-		procesados++
 	}
 	return procesados, nil
 }
@@ -422,6 +437,10 @@ func (c *Coordinador) ProcesarIngresos(ctx context.Context) (int, error) {
 	}
 	procesados := 0
 	for _, nombre := range nombres {
+		// Lo ya procesado no se vuelve a presentar (C-01).
+		if ya, err := c.memoria.YaProcesado(ctx, "ingreso", nombre); err == nil && ya {
+			continue
+		}
 		ing, err := c.brazo.LeerIngreso(ctx, nombre)
 		if err != nil {
 			c.log.Aviso("coordinador: ingreso %s ilegible: %v", nombre, err)
@@ -435,6 +454,7 @@ func (c *Coordinador) ProcesarIngresos(ctx context.Context) (int, error) {
 				ing.Subidas, ing.YaEstaban, ing.Fallidas),
 		})
 		c.log.Evento("ingreso", "procesado el del "+ing.Fecha)
+		_ = c.memoria.MarcarProcesado(ctx, "ingreso", nombre)
 		procesados++
 	}
 	return procesados, nil

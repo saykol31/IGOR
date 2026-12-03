@@ -257,3 +257,19 @@ func (s *Servidor) manejarEjecutarIngreso(w http.ResponseWriter, r *http.Request
 	s.igor.Aprobaciones.Consumir(accionIngresos, claveEjecutarIngreso)
 	escribirJSON(w, http.StatusAccepted, map[string]any{"estado": "lanzada"})
 }
+
+// manejarCancelarIngreso es el freno de la corrida de fotos
+// (C-03): solo Esequiel lo pisa, y no pide aprobación expresa
+// — un freno no espera permiso —. La vigilia confirma la
+// parada por el difusor al salir del ciclo.
+func (s *Servidor) manejarCancelarIngreso(w http.ResponseWriter, r *http.Request) {
+	if identidadDe(r) != core.QuienEsequiel {
+		escribirError(w, http.StatusForbidden, "solo Esequiel cancela el ingreso de fotos")
+		return
+	}
+	if !s.igor.Coordinador.CancelarIngreso() {
+		escribirError(w, http.StatusConflict, "no hay corrida de ingreso en curso")
+		return
+	}
+	escribirJSON(w, http.StatusOK, map[string]any{"estado": "cancelando"})
+}

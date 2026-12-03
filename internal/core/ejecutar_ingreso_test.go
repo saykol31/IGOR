@@ -25,3 +25,11 @@ func TestEjecutarIngresoSinBrazo(t *testing.T) {
 		t.Fatal("sin brazo debía fallar")
 	}
 }
+
+// C-03: sin corrida en curso no hay nada que cancelar.
+func TestCancelarIngresoSinCorrida(t *testing.T) {
+	c := &Coordinador{}
+	if c.CancelarIngreso() {
+		t.Fatal("sin corrida, cancelar debe decir que no")
+	}
+}

@@ -35,12 +35,27 @@ func TestComprobarCuadra(t *testing.T) {
 	ing := contrato.IngresoFotos{Intentadas: 4466, Subidas: 4466}
 	despues := contrato.InventarioFotos{Registradas: 10666, EnDisco: 10905, Duplicadas: 4696, Unicas: 0}
 	lineas := Comprobar(antes, despues, ing)
-	if len(lineas) != 4 {
-		t.Fatalf("4 líneas de comprobación: %d", len(lineas))
+	if len(lineas) != 6 {
+		t.Fatalf("6 líneas de comprobación: %d", len(lineas))
 	}
 	for _, l := range lineas {
 		if !strings.Contains(l, "cuadra") || strings.Contains(l, "NO cuadra") {
 			t.Errorf("debía cuadrar: %q", l)
+		}
+	}
+}
+
+// C-02: la biblioteca se movió por otras manos entre los dos
+// inventarios (el teléfono subió 500, se borraron 2.000 copias
+// duplicadas, llegaron 3 únicas nuevas) y el ingreso fue
+// perfecto: ninguna línea puede decir «NO cuadra».
+func TestComprobarToleraMovimientoAjeno(t *testing.T) {
+	antes := contrato.InventarioFotos{Registradas: 6200, EnDisco: 10905, Duplicadas: 230, Unicas: 4466}
+	ing := contrato.IngresoFotos{Intentadas: 4466, Subidas: 4466}
+	despues := contrato.InventarioFotos{Registradas: 11166, EnDisco: 8905, Duplicadas: 2696, Unicas: 3}
+	for _, l := range Comprobar(antes, despues, ing) {
+		if strings.Contains(l, "NO cuadra") {
+			t.Errorf("el movimiento ajeno no es descuadre del ingreso: %q", l)
 		}
 	}
 }

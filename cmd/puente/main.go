@@ -1,0 +1,238 @@
+// El puente de Igor: su presencia en la red de la casa.
+//
+// Programa que lanza y supervisa a status-backend (el ejecutable de
+// status-go que expone su API por HTTP) y habla con él: crea la cuenta
+// de Igor en la red, hace login, arranca el mensajero e imprime su
+// identidad pública. Es una mano más: no piensa, conecta.
+//
+// Igor no importa status-go: el backend es un proceso hijo fijado por
+// commit (ver scripts/status_backend.sh), con la misma versión de
+// protocolo que lleva la app de la casa.
+//
+// Uso:
+//
+//	puente [-datos /Igor/puente/datos] [-backend /Igor/puente/status-backend]
+//	       [-direccion 127.0.0.1:8642] [-clave /Igor/puente/clave.txt]
+//	       [-nombre Igor]
+//
+// La clave sale de un archivo local (600) que nunca pasa por el chat;
+// status-go la recibe como hash SHA-256, que es su convención.
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+)
+
+func main() {
+	datos := flag.String("datos", getenv("PUENTE_DATOS", "/Igor/puente/datos"), "directorio de datos de la cuenta de Igor")
+	backend := flag.String("backend", getenv("PUENTE_BACKEND", "/Igor/puente/status-backend"), "ruta del ejecutable status-backend")
+	direccion := flag.String("direccion", getenv("PUENTE_DIRECCION", "127.0.0.1:8642"), "dirección local donde escucha status-backend")
+	clave := flag.String("clave", getenv("PUENTE_CLAVE", "/Igor/puente/clave.txt"), "archivo con la clave de la cuenta de Igor")
+	nombre := flag.String("nombre", "Igor Penabarro", "nombre visible de la cuenta al crearla (status-go exige de 5 a 24 caracteres)")
+	flag.Parse()
+
+	if err := correr(*datos, *backend, *direccion, *clave, *nombre); err != nil {
+		fmt.Fprintln(os.Stderr, "puente:", err)
+		os.Exit(1)
+	}
+}
+
+func getenv(clave, defecto string) string {
+	if v := os.Getenv(clave); v != "" {
+		return v
+	}
+	return defecto
+}
+
+// hashClave aplica la convención de status-go: la clave viaja como
+// SHA-256 en hex con prefijo 0x, nunca en claro.
+func hashClave(clave string) string {
+	suma := sha256.Sum256([]byte(clave))
+	return "0x" + hex.EncodeToString(suma[:])
+}
+
+func leerClave(ruta string) (string, error) {
+	b, err := os.ReadFile(ruta)
+	if err != nil {
+		return "", fmt.Errorf("leyendo la clave: %w", err)
+	}
+	clave := strings.TrimSpace(string(b))
+	if clave == "" {
+		return "", fmt.Errorf("el archivo de clave %s está vacío", ruta)
+	}
+	return clave, nil
+}
+
+func correr(datos, backend, direccion, rutaClave, nombre string) error {
+	clave, err := leerClave(rutaClave)
+	if err != nil {
+		return err
+	}
+	hash := hashClave(clave)
+
+	if err := os.MkdirAll(datos, 0o700); err != nil {
+		return fmt.Errorf("creando el directorio de datos: %w", err)
+	}
+
+	// El hijo: status-backend con dirección fijada por el puente.
+	hijo := exec.Command(backend, "-address", direccion)
+	// status-backend enlaza bibliotecas que viajan en su misma carpeta
+	// (libsds.so): el hijo las busca ahi via LD_LIBRARY_PATH.
+	carpetaBackend, _ := filepath.Abs(filepath.Dir(backend))
+	hijo.Env = append(os.Environ(), "LD_LIBRARY_PATH="+carpetaBackend+":"+os.Getenv("LD_LIBRARY_PATH"))
+	hijo.Stdout = os.Stdout
+	hijo.Stderr = os.Stderr
+	if err := hijo.Start(); err != nil {
+		return fmt.Errorf("lanzando status-backend: %w", err)
+	}
+	fmt.Println("puente: status-backend lanzado (pid", hijo.Process.Pid, ") en", direccion)
+
+	// Si el hijo muere, el puente se entera y sale con él.
+	muerte := make(chan error, 1)
+	go func() { muerte <- hijo.Wait() }()
+
+	cli := nuevoCliente("http://" + direccion)
+
+	if err := cli.esperarSalud(60 * time.Second); err != nil {
+		_ = hijo.Process.Kill()
+		return err
+	}
+	fmt.Println("puente: status-backend responde")
+
+	// Las señales se conectan ANTES de cualquier llamada: el resultado
+	// del login llega por ahí, no por la respuesta HTTP.
+	senales, err := conectarSenales("ws://" + direccion + "/signals")
+	if err != nil {
+		_ = hijo.Process.Kill()
+		return err
+	}
+	defer senales.Close()
+
+	cuentas, err := cli.inicializar(datos)
+	if err != nil {
+		_ = hijo.Process.Kill()
+		return err
+	}
+
+	var keyUID string
+	if len(cuentas) == 0 {
+		fmt.Println("puente: sin cuentas en", datos, "— creando la de", nombre)
+		if err := cli.crearCuenta(datos, nombre, hash); err != nil {
+			_ = hijo.Process.Kill()
+			return err
+		}
+	} else {
+		keyUID = cuentas[0].KeyUID
+		fmt.Println("puente: cuenta existente", keyUID, "— entrando")
+		if err := cli.entrar(keyUID, hash); err != nil {
+			_ = hijo.Process.Kill()
+			return err
+		}
+	}
+
+	login, err := esperarLogin(senales, 120*time.Second)
+	if err != nil {
+		_ = hijo.Process.Kill()
+		return err
+	}
+	if login.Error != "" && login.Error != "node is already running" {
+		_ = hijo.Process.Kill()
+		return fmt.Errorf("login rechazado: %s", login.Error)
+	}
+	if keyUID == "" {
+		keyUID = login.Account.KeyUID
+	}
+
+	if err := cli.llamarRPC("wakuext_startMessenger", []any{}); err != nil {
+		_ = hijo.Process.Kill()
+		return fmt.Errorf("arrancando el mensajero: %w", err)
+	}
+
+	fmt.Println("puente: Igor está en la red")
+	fmt.Println("puente: keyUID      ", keyUID)
+	if login.Settings.PublicKey != "" {
+		fmt.Println("puente: clave pública", login.Settings.PublicKey)
+	}
+	abs, _ := filepath.Abs(datos)
+	fmt.Println("puente: datos en    ", abs)
+
+	// Supervisión: vivir mientras viva el hijo; si llega una señal de
+	// apagado, bajar al hijo con la casa en orden.
+	avisos := make(chan os.Signal, 2)
+	signal.Notify(avisos, syscall.SIGINT, syscall.SIGTERM)
+	select {
+	case err := <-muerte:
+		if err != nil {
+			return fmt.Errorf("status-backend terminó: %w", err)
+		}
+		return nil
+	case <-avisos:
+		fmt.Println("puente: apagando")
+		_ = hijo.Process.Signal(syscall.SIGTERM)
+		select {
+		case <-muerte:
+		case <-time.After(10 * time.Second):
+			_ = hijo.Process.Kill()
+			<-muerte
+		}
+		return nil
+	}
+}
+
+// --- Las piezas del intercambio con status-backend ---
+
+type cuenta struct {
+	KeyUID string `json:"key-uid"`
+	Name   string `json:"name"`
+}
+
+type eventoLogin struct {
+	Error   string `json:"error"`
+	Account struct {
+		KeyUID string `json:"key-uid"`
+	} `json:"account"`
+	Settings struct {
+		PublicKey string `json:"public-key"`
+	} `json:"settings"`
+}
+
+// esperarLogin consume señales hasta que llega node.login o vence el plazo.
+func esperarLogin(senales *conexionSenales, plazo time.Duration) (eventoLogin, error) {
+	var login eventoLogin
+	tope := time.After(plazo)
+	for {
+		select {
+		case crudo, ok := <-senales.mensajes:
+			if !ok {
+				return login, fmt.Errorf("el canal de señales se cerró esperando el login")
+			}
+			var s struct {
+				Type  string          `json:"type"`
+				Event json.RawMessage `json:"event"`
+			}
+			if err := json.Unmarshal(crudo, &s); err != nil {
+				continue
+			}
+			if s.Type != "node.login" {
+				continue
+			}
+			if err := json.Unmarshal(s.Event, &login); err != nil {
+				return login, fmt.Errorf("leyendo el evento de login: %w", err)
+			}
+			return login, nil
+		case <-tope:
+			return login, fmt.Errorf("sin señal node.login en %s", plazo)
+		}
+	}
+}

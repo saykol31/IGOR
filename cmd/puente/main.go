@@ -43,7 +43,7 @@ func main() {
 	par := flag.String("par", "", "clave publica del otro puente, para hablar con el")
 	peticion := flag.String("peticion", "", "texto de la peticion de contacto para el par")
 	mensaje := flag.String("mensaje", "", "mensaje a enviar al par tras abrir el chat")
-	aceptar := flag.Bool("aceptar", false, "aceptar solo las peticiones de contacto del par")
+	aceptar := flag.Bool("aceptar", false, "aceptar las peticiones de contacto (del par si se señala; si no, de quien escriba)")
 	flag.Parse()
 
 	if err := correr(*datos, *backend, *direccion, *clave, *nombre, *par, *peticion, *mensaje, *aceptar); err != nil {
@@ -178,6 +178,12 @@ func correr(datos, backend, direccion, rutaClave, nombre, par, peticion, mensaje
 			_ = hijo.Process.Kill()
 			return err
 		}
+	}
+
+	// Las peticiones que ya esperaban en el centro de actividad se
+	// aceptan al arrancar: por las señales no vuelven a pasar.
+	if aceptar {
+		barrerPeticiones(cli, par)
 	}
 
 	// Supervisión: vivir mientras viva el hijo; si llega una señal de

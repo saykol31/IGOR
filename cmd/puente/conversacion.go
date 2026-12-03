@@ -3,7 +3,8 @@
 // Con -par puesto, el puente puede presentarse (petición de contacto),
 // abrir el chat 1:1 — cuyo id ES la clave pública del otro — y enviar un
 // mensaje. Y siempre escucha: cada mensaje que llega se imprime, y con
-// -aceptar las peticiones de contacto del par se aceptan solas.
+// -aceptar las peticiones de contacto se aceptan solas — las del par
+// señalado con -par, o las de quien escriba si no se señaló ninguno.
 //
 // Es la rebanada 2: el circuito puente a puente, sin app y sin familia.
 package main
@@ -67,9 +68,16 @@ func presentarseYEnviar(cli *cliente, par, peticion, mensaje string) error {
 
 // consumirSenales escucha las señales tras el login hasta que el canal
 // se cierra: imprime los mensajes recibidos y los sobres enviados, y
-// acepta las peticiones de contacto del par si aceptar está activo.
-// La aceptación se intenta con el id de los primeros mensajes del par:
-// la petición viaja como mensaje y su id es el que la aceptación pide.
+// acepta peticiones de contacto si aceptar está activo.
+//
+// A quién aceptar: al par señalado con -par; si no se señaló ninguno,
+// a quien escriba — el puente que escucha aprende a su par del primer
+// mensaje que le llega. La aceptación se intenta con el id de los
+// mensajes del candidato (la petición viaja como mensaje y su id es el
+// que la aceptación pide), y cada intento fallido se imprime: en la
+// rebanada 2 los intentos ni siquiera corrieron — la terminal que
+// escuchaba no llevaba -par y la condición lo exigía — y el silencio
+// lo disfrazó de fallo de la aceptación.
 func consumirSenales(senales *conexionSenales, cli *cliente, par string, aceptar bool) {
 	aceptado := false
 	intentos := 0
@@ -84,16 +92,19 @@ func consumirSenales(senales *conexionSenales, cli *cliente, par string, aceptar
 		case "envelope.sent":
 			fmt.Println("puente: sobre enviado — entregado al menos a un par de la red")
 		case "messages.new":
-			for _, m := range mensajesDeSenal(crudo) {
+			candidatos := mensajesDeSenal(crudo)
+			candidatos = append(candidatos, peticionesDeSenal(crudo)...)
+			for _, m := range candidatos {
 				if m.Texto != "" {
 					fmt.Printf("puente: mensaje de %s: %s\n", corto(m.De), m.Texto)
 				}
-				if aceptar && !aceptado && intentos < 3 && par != "" && m.De == par {
+				if aceptar && !aceptado && intentos < 6 && m.De != "" && (par == "" || m.De == par) {
 					intentos++
-					err := cli.llamarRPC("wakuext_acceptContactRequest", []any{map[string]any{"id": m.ID, "contactId": m.De}})
-					if err == nil {
+					if err := cli.llamarRPC("wakuext_acceptContactRequest", []any{map[string]any{"id": m.ID, "contactId": m.De}}); err == nil {
 						aceptado = true
-						fmt.Println("puente: petición de contacto de", corto(par), "aceptada")
+						fmt.Println("puente: petición de contacto de", corto(m.De), "aceptada")
+					} else {
+						fmt.Println("puente: aceptación no lograda con un mensaje de", corto(m.De), "—", err)
 					}
 				}
 			}

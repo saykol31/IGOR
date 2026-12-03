@@ -101,9 +101,9 @@ func (c *cliente) entrar(keyUID, hash string) error {
 	return err
 }
 
-// llamarRPC pasa por la puerta JSON-RPC (wakuext_* y demás servicios).
-// El id es obligatorio: sin él las respuestas llegan vacías o rotas.
-func (c *cliente) llamarRPC(metodo string, params []any) error {
+// llamarRPCResultado pasa por la puerta JSON-RPC (wakuext_* y demás
+// servicios) y devuelve el resultado crudo para quien lo necesite.
+func (c *cliente) llamarRPCResultado(metodo string, params []any) (json.RawMessage, error) {
 	c.ultimo++
 	b, err := json.Marshal(map[string]any{
 		"jsonrpc": "2.0",
@@ -112,28 +112,36 @@ func (c *cliente) llamarRPC(metodo string, params []any) error {
 		"params":  params,
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	resp, err := c.http.Post(c.base+"/statusgo/CallRPC", "application/json", bytes.NewReader(b))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer resp.Body.Close()
 	crudo, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var r struct {
-		Error *struct {
+		Result json.RawMessage `json:"result"`
+		Error  *struct {
 			Code    int    `json:"code"`
 			Message string `json:"message"`
 		} `json:"error"`
 	}
 	if err := json.Unmarshal(crudo, &r); err != nil {
-		return fmt.Errorf("CallRPC %s devolvió algo ilegible: %w", metodo, err)
+		return nil, fmt.Errorf("CallRPC %s devolvió algo ilegible: %w", metodo, err)
 	}
 	if r.Error != nil {
-		return fmt.Errorf("CallRPC %s: [%d] %s", metodo, r.Error.Code, r.Error.Message)
+		return nil, fmt.Errorf("CallRPC %s: [%d] %s", metodo, r.Error.Code, r.Error.Message)
 	}
-	return nil
+	return r.Result, nil
+}
+
+// llamarRPC es llamarRPCResultado sin quedarse con el resultado.
+// El id es obligatorio: sin él las respuestas llegan vacías o rotas.
+func (c *cliente) llamarRPC(metodo string, params []any) error {
+	_, err := c.llamarRPCResultado(metodo, params)
+	return err
 }

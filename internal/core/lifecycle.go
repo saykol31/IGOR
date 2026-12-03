@@ -58,6 +58,19 @@ func Arrancar(dirBase string) (*Igor, error) {
 	}
 	ingerirConocimiento(context.Background(), mem, filepath.Join(cfg.BaseDir, "knowledge"), log)
 
+	// El dataset de ejemplos (la pieza del dataset): el
+	// archivo donde lo que Esequiel marca como bueno se
+	// guarda para el adaptador del futuro. Abrirlo relee lo
+	// ya guardado: la deduplicación sobrevive a los
+	// reinicios, y su cuenta se rinde al arrancar.
+	ds, err := memory.AbrirDataset(filepath.Join(cfg.DirDatos(), "dataset.jsonl"))
+	if err != nil {
+		return nil, fmt.Errorf("abrir el dataset: %w", err)
+	}
+	if ds.Total() > 0 {
+		log.Info("dataset: %d ejemplos guardados", ds.Total())
+	}
+
 	// El cerebro: el mismo Qwen en las dos cajas, tras el cauce
 	// serial. Si su configuración falta, Igor vive en modo script.
 	var cliente *brain.ClienteQwen
@@ -122,7 +135,7 @@ func Arrancar(dirBase string) (*Igor, error) {
 	cola := jobs.NuevaCola(mem)
 	ctx, cancelar := context.WithCancel(context.Background())
 	ig := &Igor{
-		Cfg: cfg, Log: log, Memoria: mem,
+		Cfg: cfg, Log: log, Memoria: mem, Dataset: ds,
 		Cerebro: cerebro, ClienteQwen: cliente, Arrendamiento: arrend,
 		URLJellyfin: urlJellyfin,
 		Registro:    registro, Brazo: brazo, Puerta: puerta, Aprobaciones: aprobaciones,
@@ -130,6 +143,7 @@ func Arrancar(dirBase string) (*Igor, error) {
 		Cola: cola, Coordinador: coordinador,
 		cancelar: cancelar,
 	}
+	coordinador.FijarDataset(ds)
 	ig.Monitor = monitor.NuevoMonitor(log, ig.Salud, nil, 0)
 
 	// Los procesos de fondo: trabajador, vigilias y monitor.

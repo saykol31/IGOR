@@ -170,6 +170,82 @@ func (s *Servidor) manejarConceder(w http.ResponseWriter, r *http.Request) {
 	escribirJSON(w, http.StatusCreated, sol)
 }
 
+// manejarDataset dice cuántos ejemplos buenos lleva el
+// dataset: la leña juntada para el adaptador del futuro.
+func (s *Servidor) manejarDataset(w http.ResponseWriter, r *http.Request) {
+	total := 0
+	if s.igor.Dataset != nil {
+		total = s.igor.Dataset.Total()
+	}
+	escribirJSON(w, http.StatusOK, map[string]any{"total": total})
+}
+
+// manejarMarcarDataset guarda el último intercambio de la
+// conversación de Esequiel como ejemplo bueno. Solo
+// Esequiel marca: el criterio de «buena» es suyo, y sin su
+// marca el dataset aprendería también de las malas.
+func (s *Servidor) manejarMarcarDataset(w http.ResponseWriter, r *http.Request) {
+	if identidadDe(r) != core.QuienEsequiel {
+		escribirError(w, http.StatusForbidden, "solo Esequiel marca ejemplos para el dataset")
+		return
+	}
+	_, agregado, err := s.igor.Coordinador.MarcarParaDataset(r.Context(), "api", identidadDe(r))
+	if err != nil {
+		escribirError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	if !agregado {
+		escribirError(w, http.StatusConflict, "ese intercambio ya está en el dataset")
+		return
+	}
+	s.igor.Log.Evento("dataset", fmt.Sprintf("ejemplo marcado; total %d", s.igor.Dataset.Total()))
+	escribirJSON(w, http.StatusCreated, map[string]any{"agregado": true, "total": s.igor.Dataset.Total()})
+}
+
+// manejarAgregarDataset guarda un ejemplo dictado por
+// Esequiel: la petición y la respuesta BUENA tal como él la
+// dicta (una corrección suya, no lo que Igor contestó). Solo
+// Esequiel agrega, por la misma ley que el marcar.
+func (s *Servidor) manejarAgregarDataset(w http.ResponseWriter, r *http.Request) {
+	if identidadDe(r) != core.QuienEsequiel {
+		escribirError(w, http.StatusForbidden, "solo Esequiel agrega ejemplos al dataset")
+		return
+	}
+	if s.igor.Dataset == nil {
+		escribirError(w, http.StatusInternalServerError, "el dataset no está conectado")
+		return
+	}
+	var entrada struct {
+		Peticion  string `json:"peticion"`
+		Contexto  string `json:"contexto"`
+		Respuesta string `json:"respuesta"`
+	}
+	if err := decodificar(r, &entrada); err != nil {
+		escribirError(w, http.StatusBadRequest, "cuerpo ilegible")
+		return
+	}
+	if entrada.Peticion == "" || entrada.Respuesta == "" {
+		escribirError(w, http.StatusBadRequest, "un ejemplo necesita petición y respuesta")
+		return
+	}
+	e := memory.Ejemplo{
+		Quien: identidadDe(r), Canal: "api", Origen: "correccion",
+		Sistema: s.igor.Coordinador.Identidad(), Peticion: entrada.Peticion,
+		Contexto: entrada.Contexto, Respuesta: entrada.Respuesta,
+	}
+	agregado, err := s.igor.Dataset.Agregar(e)
+	if err != nil {
+		escribirError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if !agregado {
+		escribirError(w, http.StatusConflict, "ese ejemplo ya está en el dataset")
+		return
+	}
+	s.igor.Log.Evento("dataset", fmt.Sprintf("ejemplo dictado; total %d", s.igor.Dataset.Total()))
+	escribirJSON(w, http.StatusCreated, map[string]any{"agregado": true, "total": s.igor.Dataset.Total()})
+}
+
 // manejarBuscar consulta el índice de la memoria.
 func (s *Servidor) manejarBuscar(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query().Get("q")

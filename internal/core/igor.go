@@ -23,6 +23,9 @@ type Igor struct {
 	Cfg     *Config
 	Log     *Bitacora
 	Memoria *memory.Almacen
+	// Dataset es el archivo de ejemplos buenos (la pieza
+	// del dataset): la leña del adaptador del futuro.
+	Dataset *memory.Dataset
 	// URLJellyfin es la dirección del Jellyfin de la casa para
 	// el pulso de salud (R-6).
 	URLJellyfin string

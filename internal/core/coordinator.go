@@ -50,6 +50,12 @@ type Coordinador struct {
 	// después del arranque, con los servicios ya corriendo.
 	avisador   monitor.Avisador
 	muAvisador sync.RWMutex
+
+	// El dataset de ejemplos (la pieza del dataset): lo que
+	// Esequiel marca como bueno queda guardado para el
+	// adaptador del futuro. Se conecta al arrancar
+	// (FijarDataset); sin él, marcar devuelve error.
+	dataset *memory.Dataset
 }
 
 // NuevoCoordinador crea el coordinador y lee la identidad de la
@@ -243,6 +249,62 @@ func (c *Coordinador) FijarAvisador(a monitor.Avisador) {
 	c.muAvisador.Lock()
 	defer c.muAvisador.Unlock()
 	c.avisador = a
+}
+
+// FijarDataset conecta el dataset de ejemplos al
+// coordinador: desde ahí, marcar un intercambio lo guarda.
+func (c *Coordinador) FijarDataset(d *memory.Dataset) {
+	c.dataset = d
+}
+
+// Dataset devuelve el dataset conectado (o nil).
+func (c *Coordinador) Dataset() *memory.Dataset {
+	return c.dataset
+}
+
+// MarcarParaDataset guarda en el dataset el último
+// intercambio completo de la conversación de quien pide
+// (la última petición y la respuesta que la cerró): es el
+// gesto de Esequiel diciendo «esta respuesta es de las
+// buenas». Devuelve el ejemplo y si de verdad se agregó
+// (marcar dos veces el mismo intercambio no lo duplica).
+func (c *Coordinador) MarcarParaDataset(ctx context.Context, canal, quien string) (memory.Ejemplo, bool, error) {
+	if c.dataset == nil {
+		return memory.Ejemplo{}, false, fmt.Errorf("el dataset no está conectado")
+	}
+	clave := canal + "|" + quien
+	c.mu.Lock()
+	convID, ok := c.conversaciones[clave]
+	c.mu.Unlock()
+	if !ok || convID == 0 {
+		return memory.Ejemplo{}, false, fmt.Errorf("no hay conversación de %s en el canal %s que marcar", quien, canal)
+	}
+	msgs, err := c.memoria.UltimosMensajes(ctx, convID, 20)
+	if err != nil {
+		return memory.Ejemplo{}, false, err
+	}
+	// El último par usuario→igor, leído del final hacia atrás.
+	var peticion, respuesta string
+	for i := len(msgs) - 1; i >= 0; i-- {
+		switch {
+		case msgs[i].Papel == "igor" && respuesta == "":
+			respuesta = msgs[i].Contenido
+		case msgs[i].Papel == "usuario" && respuesta != "":
+			peticion = msgs[i].Contenido
+		}
+		if peticion != "" {
+			break
+		}
+	}
+	if peticion == "" || respuesta == "" {
+		return memory.Ejemplo{}, false, fmt.Errorf("la conversación no tiene un intercambio completo que marcar")
+	}
+	e := memory.Ejemplo{
+		Quien: quien, Canal: canal, Origen: "marcada",
+		Sistema: c.identidad, Peticion: peticion, Respuesta: respuesta,
+	}
+	agregado, err := c.dataset.Agregar(e)
+	return e, agregado, err
 }
 
 // avisar entrega una alerta al difusor si está conectado: es

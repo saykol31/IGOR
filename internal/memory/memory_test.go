@@ -73,4 +73,37 @@ func TestCercadoDeEpoca(t *testing.T) {
 	if err := a.ComprobarEpoca(3); err != nil {
 		t.Fatalf("la época vigente debe pasar: %v", err)
 	}
+	// C-06: con el cercado levantado, «sin época» no es un pase.
+	if err := a.ComprobarEpoca(0); err == nil {
+		t.Fatal("con cercado, la época 0 debe ser rechazada")
+	}
+}
+
+// C-08: una tarea que un corte dejó en «ejecutada» no se queda
+// sin salida: la recuperación la pasa a en_espera, a fallo de
+// Esequiel, sin devolverla a la cola (sus efectos pueden haber
+// ocurrido ya).
+func TestRecuperarEjecutadaNoQuedaHuerfana(t *testing.T) {
+	a := abrirPrueba(t)
+	ctx := context.Background()
+	id, err := a.CrearTareaConPlan(ctx, "Cortada", "objetivo", `{"titulo":"Cortada"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ReclamarTarea(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.CambiarEstadoTarea(ctx, id, TareaReclamada, TareaEjecutada, "hecha, sin verificar"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.RecuperarReclamadas(ctx); err != nil {
+		t.Fatal(err)
+	}
+	tarea, err := a.ObtenerTarea(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tarea.Estado != TareaEnEspera {
+		t.Fatalf("la ejecutada huérfana debe quedar en espera, no en %q", tarea.Estado)
+	}
 }

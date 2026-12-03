@@ -2,6 +2,7 @@ package planner
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"igor/internal/contrato"
@@ -29,7 +30,7 @@ func TestEjecutarConDiarioNoRepite(t *testing.T) {
 	}}
 	var diario []int
 	inf := ej.EjecutarConDiario(context.Background(), contrato.Peticion{Quien: contrato.QuienSistema}, plan, 1,
-		func(hechos int) { diario = append(diario, hechos) })
+		func(hechos int) error { diario = append(diario, hechos); return nil })
 	if !inf.Completo {
 		t.Fatalf("el plan debe completarse: %+v", inf)
 	}
@@ -131,5 +132,25 @@ func TestRemotoComandoClaveEsElComando(t *testing.T) {
 	}})
 	if !real.Completo {
 		t.Fatalf("el comando aprobado, declarado tal cual, debe ejecutarse: %+v", real)
+	}
+}
+
+// S-05: si el diario no puede anotar un paso hecho, el plan se
+// detiene en ese paso: seguir dejaría un efecto sin anotar que
+// se repetiría al recuperar.
+func TestDiarioQueFallaDetieneElPlan(t *testing.T) {
+	registro, ap := bancoFrente1("ok")
+	ej := NuevoEjecutor(registro, security.NuevaPuerta(security.PoliticaDeLaCasa(), ap), nil, nil)
+	plan := TareaPlan{Titulo: "dos lecturas", Pasos: []Paso{
+		{Herramienta: "prueba.leer"},
+		{Herramienta: "prueba.leer"},
+	}}
+	inf := ej.EjecutarConDiario(context.Background(), contrato.Peticion{Quien: contrato.QuienSistema}, plan, 0,
+		func(hechos int) error { return fmt.Errorf("la base no responde") })
+	if inf.Completo {
+		t.Fatal("con el diario caído, el plan no debe completarse")
+	}
+	if inf.DetenidoEn != 0 {
+		t.Fatalf("el plan debe detenerse en el primer paso sin anotar: %+v", inf)
 	}
 }

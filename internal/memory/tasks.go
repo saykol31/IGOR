@@ -146,8 +146,11 @@ func (a *Almacen) RegistrarPasoTarea(ctx context.Context, id int64, hechos int) 
 
 // RecuperarReclamadas devuelve a pendiente las tareas que un
 // proceso muerto dejó reclamadas (R-5): su plan persistido y su
-// diario las hacen recuperables sin repetir pasos. Devuelve
-// cuántas se recuperaron.
+// diario las hacen recuperables sin repetir pasos. Y rescata
+// las que un corte dejó en «ejecutada» (C-08): no vuelven a la
+// cola — sus efectos pueden haber ocurrido —, pasan a
+// en_espera, a fallo de Esequiel. Ningún estado queda sin
+// salida. Devuelve cuántas se movieron en total.
 func (a *Almacen) RecuperarReclamadas(ctx context.Context) (int64, error) {
 	var n int64
 	err := a.escribir(ctx, func(db *sql.DB) error {
@@ -158,6 +161,17 @@ func (a *Almacen) RecuperarReclamadas(ctx context.Context) (int64, error) {
 			return err
 		}
 		n, err = res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		res, err = db.ExecContext(ctx,
+			`UPDATE tasks SET status = ?, updated_at = ? WHERE status = ?`,
+			TareaEnEspera, ahora(), TareaEjecutada)
+		if err != nil {
+			return err
+		}
+		huerfanas, err := res.RowsAffected()
+		n += huerfanas
 		return err
 	})
 	return n, err

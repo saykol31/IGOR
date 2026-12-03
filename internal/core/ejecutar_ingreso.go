@@ -49,13 +49,11 @@ func (c *Coordinador) EjecutarIngreso(ctx context.Context) error {
 		c.finCorrida()
 		return err
 	}
-	if c.avisador != nil {
-		c.avisador.Avisar(monitor.Alerta{
-			Nivel:   monitor.NivelInfo,
-			Titulo:  "Ingreso de fotos lanzado",
-			Detalle: "La mano está pasando las únicas a Immich; la cuenta y la comprobación llegan al cerrar el ciclo.",
-		})
-	}
+	c.avisar(monitor.Alerta{
+		Nivel:   monitor.NivelInfo,
+		Titulo:  "Ingreso de fotos lanzado",
+		Detalle: "La mano está pasando las únicas a Immich; la cuenta y la comprobación llegan al cerrar el ciclo.",
+	})
 	c.log.Evento("ingreso", "corrida lanzada por la ruta de ejecución")
 	go c.cicloIngreso()
 	return nil
@@ -107,13 +105,11 @@ func (c *Coordinador) esperarMano(ctx context.Context, ingresar bool, plazo time
 }
 
 func (c *Coordinador) avisarFalloCiclo(detalle string) {
-	if c.avisador != nil {
-		c.avisador.Avisar(monitor.Alerta{
-			Nivel:   monitor.NivelActuar,
-			Titulo:  "Ciclo de ingreso de fotos incompleto",
-			Detalle: detalle,
-		})
-	}
+	c.avisar(monitor.Alerta{
+		Nivel:   monitor.NivelActuar,
+		Titulo:  "Ciclo de ingreso de fotos incompleto",
+		Detalle: detalle,
+	})
 	c.log.Aviso("coordinador: %s", detalle)
 }
 
@@ -173,8 +169,6 @@ func (c *Coordinador) presentarCuenta(ing contrato.IngresoFotos, detalle string,
 		nivel = monitor.NivelActuar
 		titulo = "Ingreso de fotos: la cuenta NO cuadra"
 	}
-	if c.avisador != nil {
-		c.avisador.Avisar(monitor.Alerta{Nivel: nivel, Titulo: titulo, Detalle: detalle})
-	}
+	c.avisar(monitor.Alerta{Nivel: nivel, Titulo: titulo, Detalle: detalle})
 	c.log.Evento("ingreso", titulo+": "+detalle)
 }

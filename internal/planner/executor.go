@@ -43,7 +43,7 @@ func (e *Ejecutor) Ejecutar(ctx context.Context, pet contrato.Peticion, plan Tar
 // repiten — constan en el informe como hechos — y cada paso que
 // termina se anota en el diario en el acto, para que un corte a
 // mitad de plan no pierda lo ya hecho.
-func (e *Ejecutor) EjecutarConDiario(ctx context.Context, pet contrato.Peticion, plan TareaPlan, yaHechos int, diario func(hechos int)) Informe {
+func (e *Ejecutor) EjecutarConDiario(ctx context.Context, pet contrato.Peticion, plan TareaPlan, yaHechos int, diario func(hechos int) error) Informe {
 	inf := Informe{Tarea: plan.Titulo}
 	for i, paso := range plan.Pasos {
 		if i < yaHechos {
@@ -140,7 +140,16 @@ func (e *Ejecutor) EjecutarConDiario(ctx context.Context, pet contrato.Peticion,
 			return inf
 		}
 		if diario != nil {
-			diario(i + 1)
+			// Si el diario no puede anotar, el plan se detiene
+			// en el acto (S-05): seguir dejaría un efecto hecho
+			// y no anotado, y al recuperar ese paso se
+			// repetiría. La tarea queda fallida y visible,
+			// no repetida en silencio.
+			if err := diario(i + 1); err != nil {
+				inf.DetenidoEn = i
+				inf.Motivo = "el diario no pudo anotar el paso " + itoa(i+1) + " (" + err.Error() + "): el plan se detiene para no repetir su efecto al recuperar"
+				return inf
+			}
 		}
 	}
 	inf.Completo = true

@@ -102,9 +102,15 @@ func (a *Almacen) FijarEpocaMinima(epoca uint64) {
 }
 
 // ComprobarEpoca valida el token de cercado de una escritura.
+// Con el cercado levantado (época mínima > 0), la época 0 ya
+// no es un pase libre (C-06): «sin época» no es un token, y una
+// escritura de pensamiento sin época se rechaza igual que una
+// vieja. Sin cercado (mínima 0: Igor en modo script, sin cerebro
+// al que relevar), la época 0 sigue valiendo.
 func (a *Almacen) ComprobarEpoca(epoca uint64) error {
-	if epoca != 0 && epoca < a.epocaMinima.Load() {
-		return fmt.Errorf("escritura rechazada: época %d vieja (mínima %d)", epoca, a.epocaMinima.Load())
+	minima := a.epocaMinima.Load()
+	if epoca < minima {
+		return fmt.Errorf("escritura rechazada: época %d vieja (mínima %d)", epoca, minima)
 	}
 	return nil
 }

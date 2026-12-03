@@ -44,8 +44,11 @@ type Coordinador struct {
 	epoca  uint64
 
 	// avisador es el difusor del flujo 2 (R-6): por él salen las
-	// alertas de las instantáneas, como las del monitor.
-	avisador monitor.Avisador
+	// alertas de las instantáneas, como las del monitor. Se lee
+	// y se fija bajo muAvisador (C-07): el difusor se conecta
+	// después del arranque, con los servicios ya corriendo.
+	avisador   monitor.Avisador
+	muAvisador sync.RWMutex
 }
 
 // NuevoCoordinador crea el coordinador y lee la identidad de la
@@ -140,14 +143,26 @@ func (c *Coordinador) Atender(ctx context.Context, pet Peticion, texto string) (
 		return "", err
 	}
 	if convID != 0 {
-		if c.epoca != 0 {
+		switch {
+		case c.epoca == 0:
+			// Sin cerebro que haya hablado (modo script), no
+			// hay época que cercar: la respuesta es de la casa.
+			_, _ = c.memoria.AnotarMensaje(ctx, convID, "igor", respuesta)
+		case c.arrend != nil && !c.arrend.Vigente(c.epoca):
+			// La época ya no está vigente (C-06): el
+			// arrendamiento caducó o el titular cambió. La
+			// memoria no puede consultar el arrendamiento
+			// sin un ciclo de paquetes, así que igualdad y
+			// caducidad se comprueban aquí, en el punto de
+			// escritura: las palabras de un cerebro relevado
+			// no se anotan por ninguna vía.
+			c.log.Aviso("coordinador: respuesta no anotada: la época %d ya no está vigente", c.epoca)
+		default:
 			// Las palabras del cerebro escriben con su época
 			// (R-5): si ya fue relevado, la memoria las rechaza.
 			if _, err := c.memoria.AnotarMensajeConEpoca(ctx, c.epoca, convID, "igor", respuesta); err != nil {
 				c.log.Aviso("coordinador: respuesta no anotada: %v", err)
 			}
-		} else {
-			_, _ = c.memoria.AnotarMensaje(ctx, convID, "igor", respuesta)
 		}
 	}
 	return respuesta, nil
@@ -213,8 +228,25 @@ func (c *Coordinador) pensarRespuesta(ctx context.Context, convID int64, texto s
 
 // FijarAvisador conecta el difusor (el flujo 2): las alertas
 // de las instantáneas salen por él, igual que las del monitor
-// (R-6).
-func (c *Coordinador) FijarAvisador(a monitor.Avisador) { c.avisador = a }
+// (R-6). La fijación va bajo llave (C-07): llega después del
+// arranque, mientras los ciclos de fondo ya pueden avisar.
+func (c *Coordinador) FijarAvisador(a monitor.Avisador) {
+	c.muAvisador.Lock()
+	defer c.muAvisador.Unlock()
+	c.avisador = a
+}
+
+// avisar entrega una alerta al difusor si está conectado: es
+// el único camino de salida de las alertas del coordinador,
+// y lee el avisador bajo la misma llave que lo fija (C-07).
+func (c *Coordinador) avisar(a monitor.Alerta) {
+	c.muAvisador.RLock()
+	av := c.avisador
+	c.muAvisador.RUnlock()
+	if av != nil {
+		av.Avisar(a)
+	}
+}
 
 // ttlArrendamiento es la ventana del arrendamiento del cerebro:
 // cada pensamiento que acierta lo renueva con su latido.
@@ -261,10 +293,8 @@ func (c *Coordinador) ProcesarInstantanea(ctx context.Context, inst Instantanea)
 	}
 	// Las alertas salen también al difusor (R-6): el flujo 2 no
 	// espera a que pregunten; Igor llama.
-	if c.avisador != nil {
-		for _, a := range alertas {
-			c.avisador.Avisar(a)
-		}
+	for _, a := range alertas {
+		c.avisar(a)
 	}
 
 	var informe string
@@ -365,14 +395,12 @@ func (c *Coordinador) ProcesarInventarios(ctx context.Context) (int, error) {
 			}
 		}
 		_ = c.memoria.Aprender(ctx, "inventarios", resumen, "inventario")
-		if c.avisador != nil {
-			c.avisador.Avisar(monitor.Alerta{
-				Nivel:  monitor.NivelInfo,
-				Titulo: "Inventario de fotos listo",
-				Detalle: fmt.Sprintf("%d registradas, %d huérfanas: %d ya en Immich, %d únicas, %d raras",
-					inv.Registradas, inv.Huerfanas, inv.Duplicadas, inv.Unicas, inv.Raras),
-			})
-		}
+		c.avisar(monitor.Alerta{
+			Nivel:  monitor.NivelInfo,
+			Titulo: "Inventario de fotos listo",
+			Detalle: fmt.Sprintf("%d registradas, %d huérfanas: %d ya en Immich, %d únicas, %d raras",
+				inv.Registradas, inv.Huerfanas, inv.Duplicadas, inv.Unicas, inv.Raras),
+		})
 		c.log.Evento("inventario", "procesado el del "+inv.Fecha)
 		copia := inv
 		anterior = &copia
@@ -400,14 +428,12 @@ func (c *Coordinador) ProcesarIngresos(ctx context.Context) (int, error) {
 			continue
 		}
 		_ = c.memoria.Aprender(ctx, "inventarios", remote.ResumenIngreso(ing), "ingreso")
-		if c.avisador != nil {
-			c.avisador.Avisar(monitor.Alerta{
-				Nivel:  monitor.NivelInfo,
-				Titulo: "Ingreso de fotos terminado",
-				Detalle: fmt.Sprintf("%d subidas, %d ya estaban, %d fallidas",
-					ing.Subidas, ing.YaEstaban, ing.Fallidas),
-			})
-		}
+		c.avisar(monitor.Alerta{
+			Nivel:  monitor.NivelInfo,
+			Titulo: "Ingreso de fotos terminado",
+			Detalle: fmt.Sprintf("%d subidas, %d ya estaban, %d fallidas",
+				ing.Subidas, ing.YaEstaban, ing.Fallidas),
+		})
 		c.log.Evento("ingreso", "procesado el del "+ing.Fecha)
 		procesados++
 	}

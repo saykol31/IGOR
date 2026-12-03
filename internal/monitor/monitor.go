@@ -3,6 +3,7 @@ package monitor
 
 import (
 	"context"
+	"sync"
 	"time"
 )
 
@@ -20,7 +21,10 @@ type Registro interface {
 type Monitor struct {
 	bitacora Registro
 	chequeo  ChequeoSalud
+	// avisador se fija y se lee bajo mu (C-07): el difusor se
+	// conecta después del arranque, con la vigilia ya corriendo.
 	avisador Avisador
+	mu       sync.RWMutex
 	periodo  time.Duration
 }
 
@@ -35,8 +39,13 @@ func NuevoMonitor(b Registro, chequeo ChequeoSalud, avisador Avisador, periodo t
 
 // FijarAvisador conecta el canal de avisos (el flujo 2) una vez
 // creado el difusor: el monitor nace con el arranque y el difusor
-// llega con la capa de comunicación.
-func (m *Monitor) FijarAvisador(a Avisador) { m.avisador = a }
+// llega con la capa de comunicación. La fijación va bajo llave
+// (C-07): la vigilia puede estar avisando en el mismo instante.
+func (m *Monitor) FijarAvisador(a Avisador) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.avisador = a
+}
 
 // Vigilar corre el bucle hasta que el contexto se cancela.
 func (m *Monitor) Vigilar(ctx context.Context) {
@@ -62,9 +71,12 @@ func (m *Monitor) unaPasada(ctx context.Context) {
 	if !salud.MemoriaOK && m.bitacora != nil {
 		m.bitacora.Error("monitor: la memoria no responde")
 	}
+	m.mu.RLock()
+	avisador := m.avisador
+	m.mu.RUnlock()
 	for _, s := range salud.Servicios {
-		if s.Estado == "caido" && m.avisador != nil {
-			m.avisador.Avisar(Alerta{Nivel: NivelVigilar,
+		if s.Estado == "caido" && avisador != nil {
+			avisador.Avisar(Alerta{Nivel: NivelVigilar,
 				Titulo:  "Servicio caído: " + s.Nombre,
 				Detalle: s.Detalle})
 		}

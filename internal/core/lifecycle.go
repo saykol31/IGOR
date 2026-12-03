@@ -116,7 +116,8 @@ func Arrancar(dirBase string) (*Igor, error) {
 	go func() { defer ig.wg.Done(); trabajador.Servir(ctx) }()
 	go func() {
 		defer ig.wg.Done()
-		scheduler.NuevoPlanificador(cola, scheduler.VigiliasDeLaCasa(), log).Servir(ctx)
+		scheduler.NuevoPlanificadorConEstado(cola, scheduler.VigiliasDeLaCasa(), log,
+			filepath.Join(cfg.DirDatos(), "vigilias.json")).Servir(ctx)
 	}()
 	go func() { defer ig.wg.Done(); ig.Monitor.Vigilar(ctx) }()
 

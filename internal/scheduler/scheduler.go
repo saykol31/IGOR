@@ -3,6 +3,8 @@ package scheduler
 
 import (
 	"context"
+	"encoding/json"
+	"os"
 	"time"
 
 	"igor/internal/contrato"
@@ -21,6 +23,9 @@ type PlanificadorVigilias struct {
 	cola     *jobs.Cola
 	vigilias []Vigilia
 	bitacora Registro
+	// rutaEstado es dónde vive el calendario persistido de las
+	// vigilias (C-05); vacía = calendario solo en RAM.
+	rutaEstado string
 }
 
 // NuevoPlanificador crea el planificador de vigilias.
@@ -28,16 +33,34 @@ func NuevoPlanificador(c *jobs.Cola, v []Vigilia, b Registro) *PlanificadorVigil
 	return &PlanificadorVigilias{cola: c, vigilias: v, bitacora: b}
 }
 
+// NuevoPlanificadorConEstado crea el planificador con el
+// calendario persistido en la ruta dada (C-05): las próximas
+// corridas sobreviven al proceso.
+func NuevoPlanificadorConEstado(c *jobs.Cola, v []Vigilia, b Registro, rutaEstado string) *PlanificadorVigilias {
+	p := NuevoPlanificador(c, v, b)
+	p.rutaEstado = rutaEstado
+	return p
+}
+
 // Servir corre los relojes de todas las vigilias hasta cancelar.
-// Cada vigilia espera su periodo completo antes de la primera
-// corrida: Igor no nace atosigando; la primera revisión la pide
-// una persona o llega a su hora.
+// Igor no nace atosigando: la primera vez de la casa cada vigilia
+// espera su periodo completo; después manda el calendario
+// guardado (C-05) y un reinicio no retrasa ninguna vigilia.
 func (p *PlanificadorVigilias) Servir(ctx context.Context) {
 	proximas := make([]time.Time, len(p.vigilias))
 	ahora := time.Now()
+	// El calendario sobrevive al proceso (C-05): las próximas
+	// corridas se levantan del estado guardado. Una vigilia
+	// vencida durante el apagón se debe: corre al primer tic,
+	// no un periodo después. Solo sin estado (la primera vez
+	// de la casa) cada vigilia espera su periodo completo.
+	guardadas := p.cargarCalendario()
 	for i, v := range p.vigilias {
-		proximas[i] = ahora.Add(v.Periodo)
-		_ = v
+		if t, ok := guardadas[v.Nombre]; ok {
+			proximas[i] = t
+		} else {
+			proximas[i] = ahora.Add(v.Periodo)
+		}
 	}
 	reloj := time.NewTicker(time.Minute)
 	defer reloj.Stop()
@@ -51,9 +74,54 @@ func (p *PlanificadorVigilias) Servir(ctx context.Context) {
 					continue
 				}
 				proximas[i] = ahora.Add(v.Periodo)
+				p.guardarCalendario(proximas)
 				p.encolar(ctx, v)
 			}
 		}
+	}
+}
+
+// cargarCalendario lee las próximas corridas guardadas (nombre
+// → instante). Sin archivo o ilegible, devuelve el mapa vacío:
+// la casa arranca su calendario de cero, como la primera vez.
+func (p *PlanificadorVigilias) cargarCalendario() map[string]time.Time {
+	salida := map[string]time.Time{}
+	if p.rutaEstado == "" {
+		return salida
+	}
+	crudo, err := os.ReadFile(p.rutaEstado)
+	if err != nil {
+		return salida
+	}
+	var guardado map[string]string
+	if json.Unmarshal(crudo, &guardado) != nil {
+		return salida
+	}
+	for nombre, texto := range guardado {
+		if t, err := time.Parse(time.RFC3339, texto); err == nil {
+			salida[nombre] = t
+		}
+	}
+	return salida
+}
+
+// guardarCalendario persiste las próximas corridas. Un fallo al
+// guardar se anota y no detiene las vigilias: el calendario en
+// RAM sigue mandando hasta el próximo reinicio.
+func (p *PlanificadorVigilias) guardarCalendario(proximas []time.Time) {
+	if p.rutaEstado == "" {
+		return
+	}
+	guardado := map[string]string{}
+	for i, v := range p.vigilias {
+		guardado[v.Nombre] = proximas[i].UTC().Format(time.RFC3339)
+	}
+	crudo, err := json.Marshal(guardado)
+	if err == nil {
+		err = os.WriteFile(p.rutaEstado, crudo, 0o644)
+	}
+	if err != nil && p.bitacora != nil {
+		p.bitacora.Error("vigilias: guardar el calendario: %v", err)
 	}
 }
 

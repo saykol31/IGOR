@@ -70,10 +70,12 @@ func (t *Trabajador) atenderUno(ctx context.Context) (bool, error) {
 		t.bitacora.Evento("trabajo", "empieza «"+trabajo.Plan.Titulo+"»")
 	}
 	inf := t.ejecutor.EjecutarConDiario(ctx, trabajo.Peticion, trabajo.Plan, trabajo.PasosHechos,
-		func(hechos int) { _ = t.cola.AnotarPaso(ctx, id, hechos) })
+		func(hechos int) error { return t.cola.AnotarPaso(ctx, id, hechos) })
 	if inf.Completo {
-		_, _ = t.cola.MarcarEjecutada(ctx, id, inf.Texto())
-		_, _ = t.cola.MarcarVerificada(ctx, id, "plan completo y verificado paso a paso")
+		// El cierre es UNA escritura (C-08): reclamada →
+		// verificada, sin estado intermedio que un corte
+		// pudiera dejar huérfano.
+		_, _ = t.cola.MarcarCompleta(ctx, id, "plan completo y verificado paso a paso")
 		if t.bitacora != nil {
 			t.bitacora.Evento("trabajo", "verificado «"+trabajo.Plan.Titulo+"»")
 		}

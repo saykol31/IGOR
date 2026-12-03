@@ -28,6 +28,15 @@ func (c *Cola) MarcarVerificada(ctx context.Context, id int64, detalle string) (
 	return c.memoria.CambiarEstadoTarea(ctx, id, memory.TareaEjecutada, memory.TareaVerificada, detalle)
 }
 
+// MarcarCompleta cierra el ciclo en UNA escritura (C-08):
+// reclamada → verificada, sin pasar por «ejecutada». El estado
+// intermedio era una ventana: un corte entre las dos marcas
+// dejaba la tarea ejecutada para siempre, sin verificar y sin
+// que nadie la retomara.
+func (c *Cola) MarcarCompleta(ctx context.Context, id int64, detalle string) (bool, error) {
+	return c.memoria.CambiarEstadoTarea(ctx, id, memory.TareaReclamada, memory.TareaVerificada, detalle)
+}
+
 // MarcarFallida registra el fracaso con su motivo.
 func (c *Cola) MarcarFallida(ctx context.Context, id int64, detalle string) (bool, error) {
 	if ok, err := c.memoria.CambiarEstadoTarea(ctx, id, memory.TareaReclamada, memory.TareaFallida, detalle); ok || err != nil {

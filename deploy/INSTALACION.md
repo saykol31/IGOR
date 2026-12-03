@@ -29,6 +29,21 @@ Las plantillas de `memory/` del repo se copian a `/Igor/memory`:
 
     cp -a app/memory/. /Igor/memory/
 
+La configuración y los modelos del repo se copian a la base:
+
+    cp -a app/config.json /Igor/config.json
+    cp -a app/models/. /Igor/models/
+
+Sin `config.json` en la base, el servicio no arranca: el código lo
+lee de `/Igor` y falla si falta. Y las llaves viven en un archivo
+local que nace en la propia MSI, nunca en el repo:
+
+    /Igor/config.local.json
+    {"api_key_esequiel": "...", "api_key_claude": "..."}
+
+con las dos llaves generadas en la máquina (o por entorno, con
+`IGOR_API_KEY_ESEQUIEL` e `IGOR_API_KEY_CLAUDE`).
+
 ## 2. El usuario igor
 
     sudo useradd --system --home-dir /Igor --shell /usr/sbin/nologin igor
@@ -69,6 +84,16 @@ llave pública. Antes de cada conexión, Igor calcula la huella
 de esa llave y la compara con `IGOR_SSH_HUELLA`; si no casa, no
 hay SSH. El nombre con el que se escanea debe ser el mismo que
 va tras la `@` en `IGOR_SSH_DESTINO`.
+
+El acceso por la tailnet se abre con Tailscale Serve, que publica
+el 8471 local solo dentro de la tailnet, con HTTPS:
+
+    sudo tailscale serve --bg http://127.0.0.1:8471
+
+La API queda en `https://<nodo>.<tailnet>.ts.net` (el nombre del
+nodo y el de la tailnet los da `tailscale status` en la MSI). La
+escucha sigue en `127.0.0.1`: sin Serve no hay acceso desde
+ninguna máquina, y fuera de la tailnet la API no existe.
 
 ## 4. El cerebro en la Legion
 

@@ -39,6 +39,23 @@ func (a *Almacen) NuevaConversacion(ctx context.Context, canal string) (int64, e
 	return id, err
 }
 
+// UltimaConversacion devuelve la conversación más reciente
+// registrada con ese canal (la clave canal|persona), si la
+// hay. Es la resurrección del hilo tras un reinicio: el mapa
+// del coordinador nace vacío, pero los mensajes siguen aquí.
+func (a *Almacen) UltimaConversacion(ctx context.Context, canal string) (int64, bool, error) {
+	var id int64
+	err := a.db.QueryRowContext(ctx,
+		`SELECT id FROM conversations WHERE channel = ? ORDER BY id DESC LIMIT 1`, canal).Scan(&id)
+	if err == sql.ErrNoRows {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, err
+	}
+	return id, true, nil
+}
+
 // AnotarMensaje guarda un mensaje y lo indexa para buscarlo después.
 func (a *Almacen) AnotarMensaje(ctx context.Context, conversacionID int64, papel, contenido string) (int64, error) {
 	// Mensaje e índice son UN encargo de la cola (R-5).

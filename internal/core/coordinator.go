@@ -277,7 +277,18 @@ func (c *Coordinador) MarcarParaDataset(ctx context.Context, canal, quien string
 	convID, ok := c.conversaciones[clave]
 	c.mu.Unlock()
 	if !ok || convID == 0 {
-		return memory.Ejemplo{}, false, fmt.Errorf("no hay conversación de %s en el canal %s que marcar", quien, canal)
+		// El mapa nace vacío en cada arranque: si el hilo no
+		// está vivo, se resuelve desde la memoria — la
+		// conversación más reciente de esta clave, cuyos
+		// mensajes siguen en SQLite tras el reinicio.
+		id, hay, err := c.memoria.UltimaConversacion(ctx, clave)
+		if err != nil {
+			return memory.Ejemplo{}, false, err
+		}
+		if !hay {
+			return memory.Ejemplo{}, false, fmt.Errorf("no hay conversación de %s en el canal %s que marcar", quien, canal)
+		}
+		convID = id
 	}
 	msgs, err := c.memoria.UltimosMensajes(ctx, convID, 20)
 	if err != nil {

@@ -26,6 +26,7 @@ else
     echo "sin base de datos todavía en $DB"
 fi
 cp -a "$BASE/memory" "$DEST/" || echo "sin carpeta memory en $BASE"
+cp -a "$BASE/knowledge" "$DEST/" || echo "sin carpeta knowledge en $BASE"
 cp -a "$BASE/models/adapters" "$DEST/" 2>/dev/null || true
 # La configuración y las llaves (D-06): sin esto el respaldo
 # no deja a Igor renacer operativo — le faltan su
@@ -37,5 +38,6 @@ cp -a "$BASE/models/model-config.json" "$DEST/" 2>/dev/null || true
 mkdir -p "$DEST/data"
 cp -a "$BASE/data/known_hosts" "$DEST/data/" 2>/dev/null || true
 cp -a "$BASE/data/vigilias.json" "$DEST/data/" 2>/dev/null || true
+cp -a "$BASE/data/dataset.jsonl" "$DEST/data/" 2>/dev/null || true
 echo "Respaldo de identidad en $DEST"
 echo "ojo: el destino guarda también las llaves (config.local.json): trátalo como secreto"

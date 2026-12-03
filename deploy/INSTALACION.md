@@ -167,9 +167,12 @@ en `/Igor/instantaneas`, que es donde el brazo de Igor las lee.
 
 La base sale con `sqlite3 .backup` — una copia consistente aunque
 Igor esté escribiendo; nunca un `cp` del archivo vivo — junto al
-libro de la casa en Markdown, el adaptador, la configuración
+libro de la casa en Markdown, el conocimiento curado de
+`knowledge/`, el adaptador, la configuración
 (`config.json` y `config.local.json` con las llaves), la
-declaración del modelo y la identidad SSH de la Legion
-(`data/known_hosts`): todo lo que Igor necesita para renacer
-operativo. El destino del respaldo guarda las llaves: es un
+declaración del modelo, la identidad SSH de la Legion
+(`data/known_hosts`), el calendario de vigilias
+(`data/vigilias.json`) y el dataset de ejemplos
+(`data/dataset.jsonl`): todo lo que Igor necesita para
+renacer operativo, incluida la leña de su adaptador futuro. El destino del respaldo guarda las llaves: es un
 secreto más de la casa.

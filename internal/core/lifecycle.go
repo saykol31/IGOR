@@ -45,6 +45,19 @@ func Arrancar(dirBase string) (*Igor, error) {
 		return nil, fmt.Errorf("abrir la memoria: %w", err)
 	}
 
+	// La memoria Markdown y el conocimiento entran al arrancar
+	// (M-01, M-02): MEMORY.md se aprende como hechos de la
+	// casa, el diario DAILY/ reflejará lo que Igor aprenda, y
+	// los documentos de knowledge/ quedan indexados para la
+	// búsqueda. Lo que Esequiel escribe a mano, Igor lo sabe.
+	mem.FijarDiario(filepath.Join(cfg.DirMemoria(), "DAILY"))
+	if n, err := mem.ImportarMD(context.Background(), filepath.Join(cfg.DirMemoria(), "MEMORY.md")); err != nil {
+		log.Aviso("memoria: importar MEMORY.md: %v", err)
+	} else if n > 0 {
+		log.Info("memoria: %d líneas leídas de MEMORY.md", n)
+	}
+	ingerirConocimiento(context.Background(), mem, filepath.Join(cfg.BaseDir, "knowledge"), log)
+
 	// El cerebro: el mismo Qwen en las dos cajas, tras el cauce
 	// serial. Si su configuración falta, Igor vive en modo script.
 	var cliente *brain.ClienteQwen
@@ -55,6 +68,13 @@ func Arrancar(dirBase string) (*Igor, error) {
 		cauce = brain.NuevoCauceSerial(cliente)
 		cauce.Arrancar()
 		cerebro = cauce
+		// El adaptador declarado se rinde en el arranque (M-03):
+		// la declaración ya no es letra muerta que nadie lee.
+		if cfgModelos.AdaptadorArchivo != "" {
+			log.Info("adaptador LoRA: %s en %s (lo carga llama.cpp al arrancar con --lora)", cfgModelos.AdaptadorArchivo, cfgModelos.AdaptadorLoRA.Ruta)
+		} else {
+			log.Info("adaptador LoRA: declarado en %s, aún sin archivo; el modo de la casa vive en los archivos", cfgModelos.AdaptadorLoRA.Ruta)
+		}
 	} else {
 		log.Aviso("sin configuración de modelos: Igor nace en modo script (%v)", err)
 	}
@@ -128,6 +148,36 @@ func Arrancar(dirBase string) (*Igor, error) {
 
 	log.Info("Igor está en pie: %d herramientas registradas", len(registro.Lista()))
 	return ig, nil
+}
+
+// ingerirConocimiento mete los documentos de knowledge/ en el
+// índice de búsqueda (M-02): .md y .txt, solo la primera
+// planta. Sin carpeta o sin documentos, no pasa nada.
+func ingerirConocimiento(ctx context.Context, mem *memory.Almacen, dir string, log *Bitacora) {
+	entradas, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	n := 0
+	for _, e := range entradas {
+		if e.IsDir() {
+			continue
+		}
+		nombre := e.Name()
+		if !strings.HasSuffix(nombre, ".md") && !strings.HasSuffix(nombre, ".txt") {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(dir, nombre))
+		if err != nil {
+			continue
+		}
+		if err := mem.IndexarDocumento(ctx, nombre, string(b)); err == nil {
+			n++
+		}
+	}
+	if n > 0 {
+		log.Info("conocimiento: %d documentos indexados desde knowledge/", n)
+	}
 }
 
 // raicesArchivos decide dónde pueden mirar las herramientas de

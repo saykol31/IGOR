@@ -34,6 +34,10 @@ func (a *Almacen) Aprender(ctx context.Context, tema, hecho, fuente string) erro
 			if err := indexarEn(ctx, db, "hecho", fmt.Sprint(id), tema+": "+hecho); err != nil {
 				return fmt.Errorf("indexar el hecho: %w", err)
 			}
+			// El espejo Markdown (M-01): el hecho nuevo se
+			// anota también en el diario del día, legible sin
+			// la base. El espejo no manda sobre el hecho.
+			a.anotarEnDiario(tema, hecho, fuente)
 		}
 		return nil
 	})

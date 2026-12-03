@@ -7,6 +7,7 @@ import (
 	_ "embed"
 	"fmt"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -30,6 +31,15 @@ type Almacen struct {
 	// paquete, hecha realidad.
 	cola  chan peticionEscritura
 	listo chan struct{} // se cierra cuando la escritora termina
+	// El cierre ordenado (M-05): muCierre excluye a Cerrar de
+	// las escrituras en curso, cerrado dice «ya no» a las
+	// nuevas, y cerrarUnaVez hace el segundo Cerrar inocuo.
+	muCierre     sync.RWMutex
+	cerrado      atomic.Bool
+	cerrarUnaVez sync.Once
+	errCierre    error
+	// dirDiario es la carpeta del diario Markdown (M-01).
+	dirDiario string
 }
 
 // peticionEscritura es un encargo para la goroutine escritora:
@@ -66,6 +76,15 @@ func (a *Almacen) servirEscrituras() {
 // escribir manda una escritura a la cola única y espera su
 // resultado: quien llama no toca la base, pide por canal.
 func (a *Almacen) escribir(ctx context.Context, fn func(*sql.DB) error) error {
+	// El cierre y la escritura se excluyen (M-05): mientras una
+	// escritura corre, Cerrar espera a que termine; una vez
+	// cerrado, escribir devuelve error en vez de enviar sobre
+	// un canal cerrado, que era un panic.
+	a.muCierre.RLock()
+	defer a.muCierre.RUnlock()
+	if a.cerrado.Load() {
+		return fmt.Errorf("la memoria está cerrada")
+	}
 	p := peticionEscritura{fn: fn, hecho: make(chan error, 1)}
 	select {
 	case a.cola <- p:
@@ -80,11 +99,20 @@ func (a *Almacen) escribir(ctx context.Context, fn func(*sql.DB) error) error {
 	}
 }
 
-// Cerrar agota la cola de escritura y cierra la base.
+// Cerrar agota la cola de escritura y cierra la base. Es
+// seguro llamarlo dos veces y con escrituras en curso (M-05):
+// el segundo Cerrar no hace nada, y las escrituras que están
+// dentro terminan antes de que la cola se cierre.
 func (a *Almacen) Cerrar() error {
-	close(a.cola)
-	<-a.listo
-	return a.db.Close()
+	a.cerrarUnaVez.Do(func() {
+		a.muCierre.Lock()
+		a.cerrado.Store(true)
+		close(a.cola)
+		a.muCierre.Unlock()
+		<-a.listo
+		a.errCierre = a.db.Close()
+	})
+	return a.errCierre
 }
 
 // DB expone la conexión para los archivos hermanos del paquete.
@@ -126,6 +154,20 @@ type ResultadoBusqueda struct {
 func (a *Almacen) Indexar(ctx context.Context, clase, ref, texto string) error {
 	return a.escribir(ctx, func(db *sql.DB) error {
 		return indexarEn(ctx, db, clase, ref, texto)
+	})
+}
+
+// IndexarDocumento mete un documento de knowledge/ en el
+// índice (M-02), con renovación: si el documento ya estaba,
+// su texto viejo sale y entra el nuevo — reindexar al
+// arrancar refleja la edición, no la duplica.
+func (a *Almacen) IndexarDocumento(ctx context.Context, nombre, texto string) error {
+	return a.escribir(ctx, func(db *sql.DB) error {
+		if _, err := db.ExecContext(ctx,
+			`DELETE FROM search_index WHERE kind = 'documento' AND ref_id = ?`, nombre); err != nil {
+			return err
+		}
+		return indexarEn(ctx, db, "documento", nombre, texto)
 	})
 }
 

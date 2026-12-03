@@ -32,8 +32,21 @@ type ConfigModelos struct {
 		Principal Extremo `json:"principal"`
 		Suplente  Extremo `json:"suplente"`
 	} `json:"cerebros"`
-	ContextoTokens int    `json:"contexto_tokens"`
-	KVCache        string `json:"kv_cache"`
+	// AdaptadorLoRA es la declaración del adaptador de la
+	// casa (M-03): la carpeta donde vive y su nota. Igor la
+	// lee y la resuelve en cada arranque; quien lo aplica al
+	// servir es llama.cpp, que lo carga al arrancar con
+	// --lora — Igor no sirve el modelo, pregunta.
+	AdaptadorLoRA struct {
+		Ruta string `json:"ruta"`
+		Nota string `json:"nota"`
+	} `json:"adaptador_lora"`
+	// AdaptadorArchivo es el .gguf hallado en la carpeta
+	// declarada al cargar la configuración; vacío si la casa
+	// aún no tiene un adaptador entrenado que aplicar.
+	AdaptadorArchivo string `json:"-"`
+	ContextoTokens   int    `json:"contexto_tokens"`
+	KVCache          string `json:"kv_cache"`
 }
 
 // CargarConfigModelos lee models/model-config.json del directorio de Igor.
@@ -45,6 +58,19 @@ func CargarConfigModelos(dirBase string) (*ConfigModelos, error) {
 	var cfg ConfigModelos
 	if err := json.Unmarshal(crudo, &cfg); err != nil {
 		return nil, fmt.Errorf("interpretar model-config.json: %w", err)
+	}
+	// La declaración del adaptador se resuelve aquí (M-03): la
+	// carpeta declarada se mira en cada arranque y el primer
+	// .gguf que guarde es el adaptador de la casa. Sin archivo
+	// no hay adaptador que aplicar — y el arranque lo dice.
+	if cfg.AdaptadorLoRA.Ruta != "" {
+		entradas, _ := os.ReadDir(filepath.Join(dirBase, cfg.AdaptadorLoRA.Ruta))
+		for _, e := range entradas {
+			if !e.IsDir() && strings.HasSuffix(e.Name(), ".gguf") {
+				cfg.AdaptadorArchivo = e.Name()
+				break
+			}
+		}
 	}
 	return &cfg, nil
 }
@@ -66,6 +92,11 @@ func NuevoClienteQwen(cfg *ConfigModelos) *ClienteQwen {
 		orden: []Extremo{cfg.Cerebros.Principal, cfg.Cerebros.Suplente},
 	}
 }
+
+// Adaptador devuelve el nombre del adaptador LoRA resuelto
+// de la configuración (M-03), o "" si la casa aún no tiene
+// uno entrenado.
+func (c *ClienteQwen) Adaptador() string { return c.cfg.AdaptadorArchivo }
 
 // cuerpos de la API de llama.cpp (compatible con OpenAI)
 

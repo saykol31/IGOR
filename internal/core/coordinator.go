@@ -34,7 +34,7 @@ type Coordinador struct {
 	identidad    string
 
 	mu              sync.Mutex
-	conversaciones  map[string]int64   // canal → conversación en curso
+	conversaciones  map[string]int64   // canal|persona → conversación en curso (M-04)
 	ultimaInst      *Instantanea       // última instantánea procesada (para diferencias)
 	corridaFotos    bool               // una corrida de ingreso en marcha (ruta de ejecución)
 	cancelarCorrida context.CancelFunc // el freno de esa corrida (C-03): lo guarda quien la lanza
@@ -115,19 +115,24 @@ func extractoPersonalidad(perfil string) string {
 	return strings.Join(fuera, "\n")
 }
 
-// conversacionDe devuelve (o abre) la conversación de un canal.
-func (c *Coordinador) conversacionDe(ctx context.Context, canal string) int64 {
+// conversacionDe devuelve (o abre) la conversación de un
+// interlocutor en un canal (M-04): la clave es canal y
+// persona. Por «api» entran Esequiel y Muse, y compartir la
+// conversación mezclaba el historial reciente de uno en el
+// contexto del otro; cada quien tiene la suya.
+func (c *Coordinador) conversacionDe(ctx context.Context, pet Peticion) int64 {
+	clave := pet.Canal + "|" + pet.Quien
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if id, ok := c.conversaciones[canal]; ok {
+	if id, ok := c.conversaciones[clave]; ok {
 		return id
 	}
-	id, err := c.memoria.NuevaConversacion(ctx, canal)
+	id, err := c.memoria.NuevaConversacion(ctx, clave)
 	if err != nil {
 		c.log.Error("coordinador: abrir conversación: %v", err)
 		return 0
 	}
-	c.conversaciones[canal] = id
+	c.conversaciones[clave] = id
 	return id
 }
 
@@ -135,7 +140,7 @@ func (c *Coordinador) conversacionDe(ctx context.Context, canal string) int64 {
 // completo: la petición ya viene autenticada; aquí se interpreta,
 // se pasa por la puerta si actúa, se registra y se responde.
 func (c *Coordinador) Atender(ctx context.Context, pet Peticion, texto string) (string, error) {
-	convID := c.conversacionDe(ctx, pet.Canal)
+	convID := c.conversacionDe(ctx, pet)
 	if convID != 0 {
 		_, _ = c.memoria.AnotarMensaje(ctx, convID, "usuario", texto)
 	}

@@ -2,8 +2,11 @@ package memory
 
 import (
 	"context"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 func abrirPrueba(t *testing.T) *Almacen {
@@ -105,5 +108,113 @@ func TestRecuperarEjecutadaNoQuedaHuerfana(t *testing.T) {
 	}
 	if tarea.Estado != TareaEnEspera {
 		t.Fatalf("la ejecutada huérfana debe quedar en espera, no en %q", tarea.Estado)
+	}
+}
+
+// M-05: cerrar dos veces no es un panic, y escribir con la
+// memoria cerrada es un error, no un envío a un canal muerto.
+// (abrirPrueba cierra otra vez en su Cleanup: tercer Cerrar.)
+func TestCerrarSeguro(t *testing.T) {
+	a := abrirPrueba(t)
+	ctx := context.Background()
+	if err := a.Aprender(ctx, "cierre", "un hecho antes de cerrar", "prueba"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Cerrar(); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Cerrar(); err != nil {
+		t.Fatalf("el segundo cierre debe ser inocuo: %v", err)
+	}
+	if err := a.Aprender(ctx, "cierre", "tras cerrar", "prueba"); err == nil {
+		t.Fatal("escribir tras cerrar debe devolver error")
+	}
+}
+
+// M-01 (entrada): las líneas-viñeta de MEMORY.md se aprenden
+// como hechos de la casa, una sola vez aunque se reimporten.
+func TestImportarMDAprendeLasLineas(t *testing.T) {
+	a := abrirPrueba(t)
+	ctx := context.Background()
+	ruta := filepath.Join(t.TempDir(), "MEMORY.md")
+	contenido := "# Memoria de la casa\n\nTexto suelto que no es un hecho.\n\n- la Legion vive en 192.168.1.72\n- el puerto de Jellyfin es 8096\n"
+	if err := os.WriteFile(ruta, []byte(contenido), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	n, err := a.ImportarMD(ctx, ruta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 2 {
+		t.Fatalf("debían leerse 2 líneas: %d", n)
+	}
+	if _, err := a.ImportarMD(ctx, ruta); err != nil {
+		t.Fatal(err)
+	}
+	hechos, err := a.HechosPorTema(ctx, "casa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hechos) != 2 {
+		t.Fatalf("la reimportación no debe duplicar: %d hechos", len(hechos))
+	}
+	if n, err := a.ImportarMD(ctx, filepath.Join(t.TempDir(), "no-esta.md")); n != 0 || err != nil {
+		t.Fatalf("un MEMORY.md ausente no es error: %d, %v", n, err)
+	}
+}
+
+// M-01 (salida): el hecho nuevo aparece en el diario del día,
+// una sola vez aunque se aprenda dos veces.
+func TestDiarioReflejaLoAprendido(t *testing.T) {
+	a := abrirPrueba(t)
+	dir := filepath.Join(t.TempDir(), "DAILY")
+	a.FijarDiario(dir)
+	ctx := context.Background()
+	for i := 0; i < 2; i++ {
+		if err := a.Aprender(ctx, "casa", "el diario guarda este hecho", "prueba"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ruta := filepath.Join(dir, time.Now().UTC().Format("2006-01-02")+".md")
+	crudo, err := os.ReadFile(ruta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(crudo), "el diario guarda este hecho"); n != 1 {
+		t.Fatalf("el hecho debe aparecer una sola vez en el diario: %d\n%s", n, crudo)
+	}
+}
+
+// M-02: un documento indexado se encuentra, y al reindexarlo
+// el texto viejo deja de salir.
+func TestIndexarDocumentoSeEncuentraYSeRenueva(t *testing.T) {
+	a := abrirPrueba(t)
+	ctx := context.Background()
+	if err := a.IndexarDocumento(ctx, "guia.md", "el zorro marrón salta la cerca"); err != nil {
+		t.Fatal(err)
+	}
+	res, err := a.Buscar(ctx, "zorro", 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res) != 1 || res[0].Clase != "documento" || res[0].Ref != "guia.md" {
+		t.Fatalf("el documento debía encontrarse: %+v", res)
+	}
+	if err := a.IndexarDocumento(ctx, "guia.md", "manual de la caldera y sus válvulas"); err != nil {
+		t.Fatal(err)
+	}
+	res, err = a.Buscar(ctx, "zorro", 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res) != 0 {
+		t.Fatalf("el texto viejo no debe seguir saliendo: %+v", res)
+	}
+	res, err = a.Buscar(ctx, "caldera", 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res) != 1 {
+		t.Fatalf("el texto nuevo debía encontrarse: %+v", res)
 	}
 }

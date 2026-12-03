@@ -17,6 +17,7 @@ func Registrar(r *tools.Registro) {
 		NombreH:      "discos.espacio",
 		DescripcionH: "Espacio total, libre y usado de una ruta montada (argumento: ruta).",
 		PermisoH:     tools.PermisoLectura,
+		ArgumentosH:  []tools.ArgumentoSpec{{Nombre: "ruta", Tipo: tools.ArgTexto}},
 		Funcion: func(_ context.Context, args tools.Argumentos) (tools.Resultado, error) {
 			v, err := Espacio(args.Texto("ruta"))
 			if err != nil {
@@ -48,6 +49,10 @@ func Registrar(r *tools.Registro) {
 		NombreH:      "discos.smart",
 		DescripcionH: "Salud SMART de un disco (argumentos: disco, p. ej. /dev/sda; sat: true si va tras puente USB/SATA).",
 		PermisoH:     tools.PermisoLectura,
+		ArgumentosH: []tools.ArgumentoSpec{
+			{Nombre: "disco", Tipo: tools.ArgTexto},
+			{Nombre: "sat", Tipo: tools.ArgLogico, Opcional: true},
+		},
 		Funcion: func(ctx context.Context, args tools.Argumentos) (tools.Resultado, error) {
 			d, err := LeerSMART(ctx, args.Texto("disco"), args.Logico("sat"))
 			if err != nil {

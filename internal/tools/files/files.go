@@ -14,22 +14,56 @@ import (
 // pueden mirar. Nada fuera de ellas: la jaula de los sentidos.
 type Raices []string
 
-// Permitida dice si una ruta cae dentro de alguna raíz permitida.
+// Permitida dice si una ruta cae dentro de alguna raíz
+// permitida, resolviendo los enlaces simbólicos (S-07): la
+// comparación se hace sobre la ruta REAL de los dos lados, no
+// sobre su escritura. Un enlace plantado dentro de la raíz y
+// apuntando fuera ya no pasa la jaula, ni él ni lo que cuelga
+// de él.
 func (r Raices) Permitida(ruta string) bool {
-	limpia, err := filepath.Abs(ruta)
+	real, err := resolverReal(ruta)
 	if err != nil {
 		return false
 	}
 	for _, raiz := range r {
-		raizLimpia, err := filepath.Abs(raiz)
+		raizReal, err := resolverReal(raiz)
 		if err != nil {
 			continue
 		}
-		if limpia == raizLimpia || strings.HasPrefix(limpia, raizLimpia+string(filepath.Separator)) {
+		if real == raizReal || strings.HasPrefix(real, raizReal+string(filepath.Separator)) {
 			return true
 		}
 	}
 	return false
+}
+
+// resolverReal devuelve la ruta absoluta con los enlaces
+// resueltos. Si la ruta aún no existe (una escritura nueva),
+// se resuelve el ancestro existente más cercano y se
+// reengancha el resto: el destino se juzga por dónde cae de
+// verdad, no por cómo se escribe.
+func resolverReal(ruta string) (string, error) {
+	abs, err := filepath.Abs(ruta)
+	if err != nil {
+		return "", err
+	}
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		return real, nil
+	}
+	actual := abs
+	var resto []string
+	for {
+		padre := filepath.Dir(actual)
+		if padre == actual {
+			return abs, nil
+		}
+		resto = append([]string{filepath.Base(actual)}, resto...)
+		actual = padre
+		if real, err := filepath.EvalSymlinks(actual); err == nil {
+			partes := append([]string{real}, resto...)
+			return filepath.Join(partes...), nil
+		}
+	}
 }
 
 // Registrar añade las herramientas de archivos, atadas a sus raíces.
@@ -38,6 +72,7 @@ func Registrar(r *tools.Registro, raices Raices) {
 		NombreH:      "archivos.metadatos",
 		DescripcionH: "Metadatos de un archivo o directorio (argumento: ruta).",
 		PermisoH:     tools.PermisoLectura,
+		ArgumentosH:  []tools.ArgumentoSpec{{Nombre: "ruta", Tipo: tools.ArgTexto}},
 		Funcion: func(_ context.Context, args tools.Argumentos) (tools.Resultado, error) {
 			ruta := args.Texto("ruta")
 			if !raices.Permitida(ruta) {
@@ -54,6 +89,10 @@ func Registrar(r *tools.Registro, raices Raices) {
 		NombreH:      "archivos.buscar",
 		DescripcionH: "Busca archivos por nombre bajo una raíz (argumentos: raiz, patron).",
 		PermisoH:     tools.PermisoLectura,
+		ArgumentosH: []tools.ArgumentoSpec{
+			{Nombre: "raiz", Tipo: tools.ArgTexto},
+			{Nombre: "patron", Tipo: tools.ArgTexto},
+		},
 		Funcion: func(_ context.Context, args tools.Argumentos) (tools.Resultado, error) {
 			raiz := args.Texto("raiz")
 			if !raices.Permitida(raiz) {
@@ -73,6 +112,7 @@ func Registrar(r *tools.Registro, raices Raices) {
 		NombreH:      "archivos.duplicados",
 		DescripcionH: "Informe de archivos duplicados bajo una raíz (argumento: raiz). Solo informa: borrar es otra decisión.",
 		PermisoH:     tools.PermisoLectura,
+		ArgumentosH:  []tools.ArgumentoSpec{{Nombre: "raiz", Tipo: tools.ArgTexto}},
 		Funcion: func(_ context.Context, args tools.Argumentos) (tools.Resultado, error) {
 			raiz := args.Texto("raiz")
 			if !raices.Permitida(raiz) {

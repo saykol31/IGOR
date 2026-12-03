@@ -55,6 +55,7 @@ func Registrar(r *tools.Registro, urlJellyfin string) {
 		NombreH:      "servicios.unidad",
 		DescripcionH: "Estado de una unidad de systemd (argumento: unidad).",
 		PermisoH:     tools.PermisoLectura,
+		ArgumentosH:  []tools.ArgumentoSpec{{Nombre: "unidad", Tipo: tools.ArgTexto}},
 		Funcion: func(ctx context.Context, args tools.Argumentos) (tools.Resultado, error) {
 			estado := EstadoUnidad(ctx, args.Texto("unidad"))
 			return tools.Resultado{

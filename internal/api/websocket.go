@@ -12,15 +12,21 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"time"
 
 	"igor/internal/communication"
 )
 
-// WebSocket mínimo (RFC 6455) para el flujo 2: Igor empuja sus
-// eventos al cliente conectado y acepta peticiones por el mismo
-// cauce. Solo tramas de texto, sin fragmentación: lo que Igor
-// dice cabe en una trama, y lo que no cabe no es un evento.
+// WebSocket (RFC 6455) para el flujo 2: Igor empuja sus
+// eventos al cliente conectado y acepta peticiones por el
+// mismo cauce. El protocolo va completo (T-03): los mensajes
+// fragmentados se reensamblan, el ping se contesta con pong,
+// el cierre se contesta con cierre, un ping de mantenimiento
+// sale cada minuto y hay un plazo de lectura: una conexión
+// sin ni una trama en tres minutos se da por muerta.
 const guiaWS = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+
+const plazoLecturaWS = 3 * time.Minute
 
 // manejarEventos acepta la conexión abierta.
 func (s *Servidor) manejarEventos(w http.ResponseWriter, r *http.Request) {
@@ -59,17 +65,23 @@ func (s *Servidor) servirEventos(r *http.Request, conn net.Conn, lector *bufio.R
 	canal := s.difusor.Suscribir()
 	defer s.difusor.Desuscribir(canal)
 
-	// Escritor único: los eventos salen por una goroutine y las
-	// respuestas de petición por otra vía — ambas pasan por este
-	// canal de salida para no pisarse las tramas.
-	salida := make(chan []byte, 32)
+	// Escritor único: todo lo que sale — eventos, respuestas,
+	// pongs, cierres y el ping de mantenimiento — pasa por
+	// este canal para no pisarse las tramas.
+	salida := make(chan tramaWS, 32)
 	done := make(chan struct{})
 	defer close(done)
 	go func() {
+		pulso := time.NewTicker(time.Minute)
+		defer pulso.Stop()
 		for {
 			select {
-			case b := <-salida:
-				if err := escribirTrama(conn, b); err != nil {
+			case t := <-salida:
+				if err := escribirTramaOp(conn, t.op, t.datos); err != nil {
+					return
+				}
+			case <-pulso.C:
+				if err := escribirTramaOp(conn, 0x9, nil); err != nil {
 					return
 				}
 			case <-done:
@@ -81,16 +93,27 @@ func (s *Servidor) servirEventos(r *http.Request, conn net.Conn, lector *bufio.R
 		for ev := range canal {
 			b, _ := json.Marshal(ev)
 			select {
-			case salida <- b:
+			case salida <- tramaWS{op: 0x1, datos: b}:
 			case <-done:
 				return
 			}
 		}
 	}()
 
-	// Lectura: peticiones del cliente en tramas de texto.
+	// Las respuestas de control (pong, cierre) salen por el
+	// mismo escritor único que todo lo demás.
+	responder := func(op byte, datos []byte) {
+		select {
+		case salida <- tramaWS{op: op, datos: datos}:
+		case <-done:
+		}
+	}
+
+	// Lectura: peticiones del cliente en mensajes de texto.
+	// Cada mensaje renueva el plazo de lectura.
 	for {
-		texto, err := leerTrama(lector)
+		_ = conn.SetReadDeadline(time.Now().Add(plazoLecturaWS))
+		texto, err := leerMensaje(lector, responder)
 		if err != nil {
 			return
 		}
@@ -105,24 +128,33 @@ func (s *Servidor) servirEventos(r *http.Request, conn net.Conn, lector *bufio.R
 		})
 		b, _ := json.Marshal(resp)
 		select {
-		case salida <- b:
+		case salida <- tramaWS{op: 0x1, datos: b}:
 		case <-done:
 			return
 		}
 	}
 }
 
-// escribirTrama escribe una trama de texto sin enmascarar (servidor).
-func escribirTrama(conn net.Conn, datos []byte) error {
+// tramaWS es una trama lista para salir: su código de
+// operación (texto, ping, pong, cierre) y su cuerpo.
+type tramaWS struct {
+	op    byte
+	datos []byte
+}
+
+// escribirTramaOp escribe una trama sin enmascarar (servidor)
+// con el código de operación dado.
+func escribirTramaOp(conn net.Conn, op byte, datos []byte) error {
+	primero := 0x80 | op
 	var cabecera []byte
 	switch {
 	case len(datos) < 126:
-		cabecera = []byte{0x81, byte(len(datos))}
+		cabecera = []byte{primero, byte(len(datos))}
 	case len(datos) < 65536:
-		cabecera = []byte{0x81, 126, byte(len(datos) >> 8), byte(len(datos))}
+		cabecera = []byte{primero, 126, byte(len(datos) >> 8), byte(len(datos))}
 	default:
 		cabecera = make([]byte, 10)
-		cabecera[0] = 0x81
+		cabecera[0] = primero
 		cabecera[1] = 127
 		binary.BigEndian.PutUint64(cabecera[2:], uint64(len(datos)))
 	}
@@ -133,62 +165,102 @@ func escribirTrama(conn net.Conn, datos []byte) error {
 	return err
 }
 
-// leerTrama lee una trama del cliente (siempre enmascarada) y
-// devuelve su texto. Las tramas de control se atienden en sitio.
-func leerTrama(lector *bufio.Reader) ([]byte, error) {
+// leerUnaTrama lee UNA trama física del cliente (siempre
+// enmascarada): devuelve si es la última de su mensaje, su
+// código de operación y su cuerpo ya desenmascarado.
+func leerUnaTrama(lector *bufio.Reader) (bool, byte, []byte, error) {
+	cab, err := lector.ReadByte()
+	if err != nil {
+		return false, 0, nil, err
+	}
+	fin := cab&0x80 != 0
+	op := cab & 0x0f
+	b2, err := lector.ReadByte()
+	if err != nil {
+		return false, 0, nil, err
+	}
+	enmascarada := b2&0x80 != 0
+	longitud := uint64(b2 & 0x7f)
+	switch longitud {
+	case 126:
+		var ext [2]byte
+		if _, err := io.ReadFull(lector, ext[:]); err != nil {
+			return false, 0, nil, err
+		}
+		longitud = uint64(binary.BigEndian.Uint16(ext[:]))
+	case 127:
+		var ext [8]byte
+		if _, err := io.ReadFull(lector, ext[:]); err != nil {
+			return false, 0, nil, err
+		}
+		longitud = binary.BigEndian.Uint64(ext[:])
+	}
+	var mascara [4]byte
+	if enmascarada {
+		if _, err := io.ReadFull(lector, mascara[:]); err != nil {
+			return false, 0, nil, err
+		}
+	}
+	if longitud > 1<<20 {
+		return false, 0, nil, fmt.Errorf("trama demasiado grande")
+	}
+	datos := make([]byte, longitud)
+	if _, err := io.ReadFull(lector, datos); err != nil {
+		return false, 0, nil, err
+	}
+	if enmascarada {
+		for i := range datos {
+			datos[i] ^= mascara[i%4]
+		}
+	}
+	return fin, op, datos, nil
+}
+
+// leerMensaje lee un mensaje completo del cliente (T-03): las
+// tramas fragmentadas se reensamblan, el ping se contesta con
+// pong por el respondedor y el cierre se contesta con cierre
+// y termina la lectura. Un mensaje entero no pasa de 1 MiB.
+func leerMensaje(lector *bufio.Reader, responder func(op byte, datos []byte)) ([]byte, error) {
+	var mensaje []byte
+	enCurso := false
 	for {
-		cab, err := lector.ReadByte()
+		fin, op, datos, err := leerUnaTrama(lector)
 		if err != nil {
 			return nil, err
-		}
-		op := cab & 0x0f
-		b2, err := lector.ReadByte()
-		if err != nil {
-			return nil, err
-		}
-		enmascarada := b2&0x80 != 0
-		longitud := uint64(b2 & 0x7f)
-		switch longitud {
-		case 126:
-			var ext [2]byte
-			if _, err := io.ReadFull(lector, ext[:]); err != nil {
-				return nil, err
-			}
-			longitud = uint64(binary.BigEndian.Uint16(ext[:]))
-		case 127:
-			var ext [8]byte
-			if _, err := io.ReadFull(lector, ext[:]); err != nil {
-				return nil, err
-			}
-			longitud = binary.BigEndian.Uint64(ext[:])
-		}
-		var mascara [4]byte
-		if enmascarada {
-			if _, err := io.ReadFull(lector, mascara[:]); err != nil {
-				return nil, err
-			}
-		}
-		if longitud > 1<<20 {
-			return nil, fmt.Errorf("trama demasiado grande")
-		}
-		datos := make([]byte, longitud)
-		if _, err := io.ReadFull(lector, datos); err != nil {
-			return nil, err
-		}
-		if enmascarada {
-			for i := range datos {
-				datos[i] ^= mascara[i%4]
-			}
 		}
 		switch op {
-		case 0x8: // cierre
+		case 0x8: // cierre: se contesta con cierre y se acaba
+			if responder != nil {
+				responder(0x8, datos)
+			}
 			return nil, io.EOF
-		case 0x9, 0xA: // ping / pong: se ignoran en esta capa mínima
-			continue
+		case 0x9: // ping: pong con el mismo cuerpo (RFC 6455)
+			if responder != nil {
+				responder(0xA, datos)
+			}
+		case 0xA: // pong: señal de vida; nada que hacer
 		case 0x1, 0x2: // texto / binario
-			return datos, nil
+			if enCurso {
+				return nil, fmt.Errorf("trama de datos dentro de un mensaje fragmentado")
+			}
+			if fin {
+				return datos, nil
+			}
+			enCurso = true
+			mensaje = append(mensaje[:0], datos...)
+		case 0x0: // continuación
+			if !enCurso {
+				return nil, fmt.Errorf("continuación sin mensaje en curso")
+			}
+			mensaje = append(mensaje, datos...)
+			if len(mensaje) > 1<<20 {
+				return nil, fmt.Errorf("mensaje demasiado grande")
+			}
+			if fin {
+				return mensaje, nil
+			}
 		default:
-			continue
+			// Códigos desconocidos: se ignoran.
 		}
 	}
 }

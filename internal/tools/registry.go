@@ -69,5 +69,15 @@ func (r *Registro) Ejecutar(ctx context.Context, nombre string, args Argumentos)
 	if !ok {
 		return Resultado{}, fmt.Errorf("herramienta desconocida: %s", nombre)
 	}
+	// La capa de validación (T-02): si la herramienta declara
+	// su esquema, los argumentos se comprueban antes de
+	// despachar. Un plan con argumentos ausentes o de otro
+	// tipo falla aquí, nombrando el argumento, en vez de
+	// degradar a ceros dentro de la herramienta.
+	if conEsquema, ok := h.(interface{ Esquema() []ArgumentoSpec }); ok {
+		if err := args.Validar(conEsquema.Esquema()); err != nil {
+			return Resultado{}, fmt.Errorf("%s: %w", nombre, err)
+		}
+	}
 	return h.Ejecutar(ctx, args)
 }

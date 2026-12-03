@@ -32,6 +32,11 @@ type Brazo struct {
 	// la Legion entra ahí una vez, verificada contra la huella, y
 	// ssh comprueba contra ese archivo en modo estricto.
 	ArchivoHosts string
+	// LlaveSSH es la llave privada DEDICADA de Igor (T-01):
+	// cuando está configurada (IGOR_SSH_LLAVE), ssh sale solo
+	// con ella (IdentitiesOnly), no con la identidad general
+	// del usuario del sistema.
+	LlaveSSH string
 }
 
 // Registrar añade las herramientas del brazo al registro.
@@ -55,6 +60,7 @@ func (b *Brazo) Registrar(r *tools.Registro) {
 		NombreH:      "remoto.leer_instantanea",
 		DescripcionH: "Lee una instantánea por su nombre de archivo (argumento: nombre).",
 		PermisoH:     tools.PermisoLectura,
+		ArgumentosH:  []tools.ArgumentoSpec{{Nombre: "nombre", Tipo: tools.ArgTexto}},
 		Funcion: func(ctx context.Context, args tools.Argumentos) (tools.Resultado, error) {
 			inst, err := b.LeerInstantanea(ctx, args.Texto("nombre"))
 			if err != nil {
@@ -67,6 +73,7 @@ func (b *Brazo) Registrar(r *tools.Registro) {
 		NombreH:      "remoto.comando",
 		DescripcionH: "Ejecuta un comando en la Legion por SSH (argumento: comando). Nivel destructivo: solo con aprobación expresa de Esequiel para ese comando.",
 		PermisoH:     tools.PermisoDestructivo,
+		ArgumentosH:  []tools.ArgumentoSpec{{Nombre: "comando", Tipo: tools.ArgTexto}},
 		Funcion: func(ctx context.Context, args tools.Argumentos) (tools.Resultado, error) {
 			salida, err := b.EjecutarSSH(ctx, args.Texto("comando"))
 			if err != nil {

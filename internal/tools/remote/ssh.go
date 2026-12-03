@@ -69,9 +69,11 @@ func (b *Brazo) verificarHuella() error {
 	return fmt.Errorf("la llave de %s en el known_hosts propio no tiene la huella fijada: conexión rechazada", maquina)
 }
 
-// EjecutarSSH corre un comando en la máquina destino con la llave
-// del sistema (BatchMode: nunca pide contraseña por el camino;
-// si la llave no entra, falla y se anota). Antes de conectar
+// EjecutarSSH corre un comando en la máquina destino (BatchMode:
+// nunca pide contraseña por el camino; si la llave no entra,
+// falla y se anota). El canal va cercado (T-01): sin reenvío
+// de agente ni de X11, sin túneles, y con la llave dedicada
+// de Igor cuando está configurada. Antes de conectar
 // verifica la huella de la máquina contra la fijada (R-3) y ssh
 // comprueba en modo estricto contra el known_hosts propio. Esta
 // función es la mano; quién la deja moverse es la puerta de
@@ -88,13 +90,21 @@ func (b *Brazo) EjecutarSSH(ctx context.Context, comando string) (string, error)
 	}
 	ctx2, cancelar := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancelar()
-	cmd := exec.CommandContext(ctx2, "ssh",
+	args := []string{
 		"-o", "BatchMode=yes",
 		"-o", "ConnectTimeout=10",
 		"-o", "StrictHostKeyChecking=yes",
-		"-o", "UserKnownHostsFile="+b.ArchivoHosts,
+		"-o", "UserKnownHostsFile=" + b.ArchivoHosts,
 		"-o", "GlobalKnownHostsFile=/dev/null",
-		b.DestinoSSH, comando)
+		"-o", "ForwardAgent=no",
+		"-o", "ForwardX11=no",
+		"-o", "ClearAllForwardings=yes",
+	}
+	if b.LlaveSSH != "" {
+		args = append(args, "-i", b.LlaveSSH, "-o", "IdentitiesOnly=yes")
+	}
+	args = append(args, b.DestinoSSH, comando)
+	cmd := exec.CommandContext(ctx2, "ssh", args...)
 	salida, err := cmd.CombinedOutput()
 	if err != nil {
 		return string(salida), fmt.Errorf("ssh a %s: %w", b.DestinoSSH, err)

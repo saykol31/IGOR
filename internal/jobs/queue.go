@@ -32,7 +32,7 @@ func NuevaCola(m *memory.Almacen) *Cola {
 // EncolarTrabajo registra el plan como tarea pendiente, guarda el
 // plan para su reclamo y despierta a los trabajadores.
 func (c *Cola) EncolarTrabajo(ctx context.Context, t Trabajo) (int64, error) {
-	sobre, err := json.Marshal(sobreTrabajo{Plan: t.Plan, Peticion: t.Peticion})
+	sobre, err := json.Marshal(sobreTrabajo{Plan: t.Plan, Peticion: t.Peticion, Ciclo: t.Ciclo, Vuelta: t.Vuelta})
 	if err != nil {
 		return 0, fmt.Errorf("persistir el plan: %w", err)
 	}
@@ -90,7 +90,7 @@ func (c *Cola) Reclamar(ctx context.Context) (Trabajo, bool, error) {
 					"tarea huérfana sin plan persistido: a fallo de Esequiel")
 				continue
 			}
-			t = Trabajo{Plan: sobre.Plan, Peticion: sobre.Peticion}
+			t = Trabajo{Plan: sobre.Plan, Peticion: sobre.Peticion, Ciclo: sobre.Ciclo, Vuelta: sobre.Vuelta}
 			// La aprobación no sobrevive al proceso que la vio
 			// nacer: lo recuperado vuelve sin ella. La vuelta
 			// existe (S-06): la puerta acepta la aprobación

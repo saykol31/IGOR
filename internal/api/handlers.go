@@ -121,8 +121,12 @@ func (s *Servidor) manejarCrearTrabajo(w http.ResponseWriter, r *http.Request) {
 	// pasan por la aprobación expresa del registro. El cliente
 	// no declara la aprobación en el cuerpo: jamás llega por
 	// la red (R-1).
+	// Los trabajos de plan abierto nacen dentro del ciclo
+	// (B-04): su informe volverá al planificador hasta que
+	// declare el objetivo cumplido o se alcance el tope de
+	// vueltas. Los planes cerrados corren de un tiro.
 	id, err := s.igor.Cola.EncolarTrabajo(ctx, jobs.Trabajo{
-		Plan: plan,
+		Plan: plan, Ciclo: !cerrado, Vuelta: 1,
 		Peticion: core.Peticion{
 			Quien: identidadDe(r), Canal: "api",
 			Objetivo:      plan.Objetivo,

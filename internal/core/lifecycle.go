@@ -148,6 +148,7 @@ func Arrancar(dirBase string) (*Igor, error) {
 
 	// Los procesos de fondo: trabajador, vigilias y monitor.
 	trabajador := jobs.NuevoTrabajador(cola, ig.Ejecutor, log)
+	trabajador.FijarCiclo(planificador)
 	ig.wg.Add(3)
 	go func() { defer ig.wg.Done(); trabajador.Servir(ctx) }()
 	go func() {

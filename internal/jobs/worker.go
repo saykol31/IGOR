@@ -24,12 +24,22 @@ type Trabajador struct {
 	cola     *Cola
 	ejecutor *planner.Ejecutor
 	bitacora Registro
+	// El ciclo abierto (B-04): el planificador al que el
+	// informe vuelve. Sin él, los trabajos corren de un
+	// tiro, como siempre.
+	planificador *planner.Planificador
 }
 
 // NuevoTrabajador crea el trabajador con sus piezas.
 func NuevoTrabajador(c *Cola, e *planner.Ejecutor, b Registro) *Trabajador {
 	return &Trabajador{cola: c, ejecutor: e, bitacora: b}
 }
+
+// FijarCiclo conecta el planificador del ciclo abierto
+// (B-04): los trabajos nacidos de un plan abierto vuelven
+// a él con su informe, hasta que declare el objetivo
+// cumplido o se alcance el tope de vueltas.
+func (t *Trabajador) FijarCiclo(p *planner.Planificador) { t.planificador = p }
 
 // Servir atiende la cola hasta que el contexto se cancela. Cuando
 // no hay aviso, despierta cada cierto tiempo por si algo quedó.
@@ -92,19 +102,77 @@ func (t *Trabajador) atenderUno(ctx context.Context) (bool, error) {
 	}
 	inf := t.ejecutor.EjecutarConDiario(ctx, trabajo.Peticion, trabajo.Plan,
 		diarioDeTarea{cola: t.cola, id: id})
+	// El resultado con el que este trabajo se cierra: el de
+	// siempre, o el del ciclo abierto si el trabajo nació
+	// en él (B-04) — seguirCiclo puede encolar la vuelta
+	// que sigue antes de devolverlo.
+	resultado := t.seguirCiclo(ctx, trabajo, inf)
 	if inf.Completo {
 		// El cierre es UNA escritura (C-08): reclamada →
 		// verificada, sin estado intermedio que un corte
 		// pudiera dejar huérfano.
-		_, _ = t.cola.MarcarCompleta(ctx, id, "plan completo y verificado paso a paso")
+		_, _ = t.cola.MarcarCompleta(ctx, id, resultado)
 		if t.bitacora != nil {
 			t.bitacora.Evento("trabajo", "verificado «"+trabajo.Plan.Titulo+"»")
 		}
 	} else {
-		_, _ = t.cola.MarcarFallida(ctx, id, inf.Texto())
+		_, _ = t.cola.MarcarFallida(ctx, id, resultado)
 		if t.bitacora != nil {
 			t.bitacora.Aviso("trabajo detenido «%s»: %s", trabajo.Plan.Titulo, inf.Motivo)
 		}
 	}
 	return true, nil
+}
+
+// topeVueltas es el techo del ciclo abierto (B-04): ningún
+// objetivo da más vueltas que estas sin que Esequiel lo
+// vuelva a pedir. En el tope el ciclo se detiene y lo dice
+// en el resultado del trabajo.
+const topeVueltas = 3
+
+// seguirCiclo corre la vuelta de replán del ciclo abierto
+// (B-04) y devuelve el resultado con el que ESTE trabajo se
+// cierra. La puerta no se toca: la vuelta que sigue pasará
+// por el ejecutor y su puerta, como esta. Sin ciclo, sin
+// planificador conectado o en el tope, devuelve el
+// resultado de siempre (con la nota del tope si el ciclo
+// se detuvo en él).
+func (t *Trabajador) seguirCiclo(ctx context.Context, trabajo Trabajo, inf planner.Informe) string {
+	resultado := "plan completo y verificado paso a paso"
+	if !inf.Completo {
+		resultado = inf.Texto()
+	}
+	if !trabajo.Ciclo || t.planificador == nil {
+		return resultado
+	}
+	if trabajo.Vuelta >= topeVueltas {
+		return resultado + fmt.Sprintf(" (ciclo detenido en el tope de %d vueltas)", topeVueltas)
+	}
+	nuevo, err := t.planificador.Replanificar(ctx, trabajo.Plan.Objetivo, inf.Texto())
+	if err != nil {
+		if t.bitacora != nil {
+			t.bitacora.Aviso("ciclo: la vuelta %d no se pudo replanificar: %v", trabajo.Vuelta, err)
+		}
+		return resultado
+	}
+	if len(nuevo.Pasos) == 0 {
+		if nuevo.Final != "" {
+			return resultado + " — el planificador declara el objetivo cumplido: " + nuevo.Final
+		}
+		return resultado + " — el planificador no propone más pasos: objetivo cerrado"
+	}
+	nuevo.ID = 0
+	if _, err := t.cola.EncolarTrabajo(ctx, Trabajo{
+		Plan: nuevo, Peticion: trabajo.Peticion,
+		Ciclo: true, Vuelta: trabajo.Vuelta + 1,
+	}); err != nil {
+		if t.bitacora != nil {
+			t.bitacora.Aviso("ciclo: encolar la vuelta %d: %v", trabajo.Vuelta+1, err)
+		}
+		return resultado
+	}
+	if t.bitacora != nil {
+		t.bitacora.Evento("trabajo", fmt.Sprintf("ciclo «%s»: vuelta %d encolada", trabajo.Plan.Objetivo, trabajo.Vuelta+1))
+	}
+	return resultado + fmt.Sprintf(" — el ciclo sigue en la vuelta %d («%s»)", trabajo.Vuelta+1, nuevo.Titulo)
 }

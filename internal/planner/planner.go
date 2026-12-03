@@ -67,21 +67,55 @@ func (p *Planificador) Planificar(ctx context.Context, objetivo string) (TareaPl
 	if p.cerebro == nil {
 		return TareaPlan{}, fmt.Errorf("sin cerebro: no se puede planificar lo abierto")
 	}
-	var catalogo strings.Builder
-	for _, h := range p.registro.Lista() {
-		fmt.Fprintf(&catalogo, "- %s (%s): %s\n", h.Nombre(), h.Permiso(), h.Descripcion())
-	}
-	tarea := "Objetivo: " + objetivo + "\n\nHerramientas disponibles:\n" + catalogo.String() +
+	tarea := "Objetivo: " + objetivo + "\n\nHerramientas disponibles:\n" + p.catalogo() +
 		"\nDevuelve SOLO un JSON con esta forma, sin texto alrededor:\n" +
 		`{"titulo": "...", "pasos": [{"herramienta": "nombre", "argumentos": {}, "descripcion": "...", "clave_accion": "...", "verificar_con": "herramienta de lectura", "verificar_args": {}, "verificar_espera": "texto que la salida de la verificación debe contener"}]}` +
 		"\nUsa únicamente herramientas de la lista. Si el objetivo se cumple solo observando, usa herramientas de lectura." +
 		"\nTodo paso que escriba o destruya debe declarar verificar_con y verificar_espera: sin efecto comprobado, el plan se detiene. En remoto.comando, clave_accion es el comando exacto."
+	return p.pedirPlan(ctx, tarea, objetivo)
+}
+
+// catalogo rinde las herramientas del registro como la
+// lista que el cerebro ve al planificar.
+func (p *Planificador) catalogo() string {
+	var sb strings.Builder
+	for _, h := range p.registro.Lista() {
+		fmt.Fprintf(&sb, "- %s (%s): %s\n", h.Nombre(), h.Permiso(), h.Descripcion())
+	}
+	return sb.String()
+}
+
+// pedirPlan ensambla la tarea en la arena, la piensa y
+// valida el plan devuelto: el camino común de planificar y
+// replanificar.
+func (p *Planificador) pedirPlan(ctx context.Context, tarea, objetivo string) (TareaPlan, error) {
 	sistema, mensajes := p.arena.Ensamblar(brain.Partes{Identidad: p.identidad, Tarea: tarea})
 	resp, err := p.cerebro.Pensar(ctx, brain.Peticion{Sistema: sistema, Mensajes: mensajes, MaxTokens: p.arena.Reserva})
 	if err != nil {
 		return TareaPlan{}, err
 	}
 	return p.interpretarPlan(resp.Texto, objetivo)
+}
+
+// Replanificar devuelve el informe de una ejecución al
+// cerebro y le pide el veredicto del ciclo (B-04): o el
+// objetivo ya quedó cumplido — un plan sin pasos y el
+// campo «final» con el resumen para Esequiel — o falta
+// algo, y propone SOLO los pasos siguientes. El informe
+// sale de las manos (lo rindió el ejecutor), no del
+// modelo: el cerebro decide sobre hechos.
+func (p *Planificador) Replanificar(ctx context.Context, objetivo, informe string) (TareaPlan, error) {
+	if p.cerebro == nil {
+		return TareaPlan{}, fmt.Errorf("sin cerebro: no se puede replanificar")
+	}
+	tarea := "Objetivo: " + objetivo + "\n\nInforme de la ejecución anterior:\n" + informe +
+		"\n\nHerramientas disponibles:\n" + p.catalogo() +
+		"\nSi el objetivo YA está cumplido con lo ejecutado, devuelve un plan sin pasos y el campo \"final\" con el resumen para Esequiel." +
+		"\nSi falta algo, propón SOLO los pasos siguientes: no repitas los ya ejecutados." +
+		"\nDevuelve SOLO un JSON con esta forma, sin texto alrededor:\n" +
+		`{"titulo": "...", "final": "...", "pasos": [{"herramienta": "nombre", "argumentos": {}, "descripcion": "...", "clave_accion": "...", "verificar_con": "herramienta de lectura", "verificar_args": {}, "verificar_espera": "texto que la salida de la verificación debe contener"}]}` +
+		"\nUsa únicamente herramientas de la lista. Todo paso que escriba o destruya debe declarar verificar_con y verificar_espera: sin efecto comprobado, el plan se detiene. En remoto.comando, clave_accion es el comando exacto."
+	return p.pedirPlan(ctx, tarea, objetivo)
 }
 
 // interpretarPlan extrae y valida el JSON del plan propuesto.

@@ -9,6 +9,10 @@ type TareaPlan struct {
 	Titulo   string `json:"titulo"`
 	Objetivo string `json:"objetivo"`
 	Pasos    []Paso `json:"pasos"`
+	// Final es la declaración de cumplimiento del ciclo
+	// abierto (B-04): cuando el planificador la trae, el
+	// objetivo se cierra con ese resumen y sin más pasos.
+	Final string `json:"final,omitempty"`
 }
 
 // ClaveIdempotencia es la llave con la que un plan se reconoce a

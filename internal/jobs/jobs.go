@@ -14,6 +14,12 @@ type Trabajo struct {
 	// PasosHechos es el diario al reclamar (R-5): los pasos que
 	// ya terminaron en una vida anterior de la tarea.
 	PasosHechos int
+	// El ciclo abierto (B-04): Ciclo dice si el trabajo nació
+	// de un plan abierto y su informe vuelve al planificador;
+	// Vuelta es la vuelta que este trabajo corre (la primera
+	// es la 1).
+	Ciclo  bool
+	Vuelta int
 }
 
 // sobreTrabajo es la forma persistida de un Trabajo (R-5): el
@@ -21,4 +27,6 @@ type Trabajo struct {
 type sobreTrabajo struct {
 	Plan     planner.TareaPlan `json:"plan"`
 	Peticion contrato.Peticion `json:"peticion"`
+	Ciclo    bool              `json:"ciclo"`
+	Vuelta   int               `json:"vuelta"`
 }

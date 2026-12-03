@@ -1,10 +1,14 @@
-# Cada 5 días, y recupera lo perdido si la Legion estaba apagada.
+# Cada 5 días (los días 1, 6, 11, 16, 21 y 26 de cada mes),
+# y recupera lo perdido si la Legion estaba apagada:
+# Persistent solo actúa en temporizadores de CALENDARIO
+# (D-05); con los monotónicos de antes (OnBootSec +
+# OnUnitActiveSec) era un adorno y la corrida perdida no
+# volvía nunca.
 [Unit]
 Description=Recolector de Igor: corrida corta cada 5 días
 
 [Timer]
-OnBootSec=15min
-OnUnitActiveSec=5d
+OnCalendar=*-*-01/5 04:30:00
 Persistent=true
 Unit=igor-recolector-corta.service
 

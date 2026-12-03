@@ -1,10 +1,13 @@
-# Una vez al mes, y recupera lo perdido si la Legion estaba apagada.
+# Una vez al mes (el día 1), y recupera lo perdido si la
+# Legion estaba apagada: Persistent solo actúa en
+# temporizadores de CALENDARIO (D-05); con los monotónicos
+# de antes (OnBootSec + OnUnitActiveSec) era un adorno y la
+# corrida perdida no volvía nunca.
 [Unit]
 Description=Recolector de Igor: corrida larga mensual
 
 [Timer]
-OnBootSec=30min
-OnUnitActiveSec=30d
+OnCalendar=*-*-01 05:00:00
 Persistent=true
 Unit=igor-recolector-larga.service
 

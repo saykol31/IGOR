@@ -1,6 +1,8 @@
 #!/bin/sh
 # Respaldo de la identidad de Igor: base de datos CONSISTENTE,
-# el libro de la casa en Markdown y el adaptador.
+# el libro de la casa en Markdown, el adaptador, la
+# configuración y las llaves — todo lo que Igor necesita
+# para renacer operativo (D-06).
 # Uso: scripts/backup.sh <directorio-destino>
 # La base sale de donde vive Igor: IGOR_HOME si está fijado; si
 # no, la raíz de este repo (el modo de desarrollo).
@@ -25,4 +27,15 @@ else
 fi
 cp -a "$BASE/memory" "$DEST/" || echo "sin carpeta memory en $BASE"
 cp -a "$BASE/models/adapters" "$DEST/" 2>/dev/null || true
+# La configuración y las llaves (D-06): sin esto el respaldo
+# no deja a Igor renacer operativo — le faltan su
+# configuración, sus llaves de la API, la declaración de su
+# modelo y la identidad SSH de la Legion.
+cp -a "$BASE/config.json" "$DEST/" 2>/dev/null || echo "sin config.json en $BASE"
+cp -a "$BASE/config.local.json" "$DEST/" 2>/dev/null || echo "sin config.local.json en $BASE"
+cp -a "$BASE/models/model-config.json" "$DEST/" 2>/dev/null || true
+mkdir -p "$DEST/data"
+cp -a "$BASE/data/known_hosts" "$DEST/data/" 2>/dev/null || true
+cp -a "$BASE/data/vigilias.json" "$DEST/data/" 2>/dev/null || true
 echo "Respaldo de identidad en $DEST"
+echo "ojo: el destino guarda también las llaves (config.local.json): trátalo como secreto"

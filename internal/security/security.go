@@ -36,25 +36,39 @@ type Veredicto struct {
 }
 
 // Autorizar decide si una llamada a herramienta puede ejecutarse
-// dentro de esta petición.
+// dentro de esta petición. La ley, en orden:
 //
+//   - Lista negra: una herramienta prohibida no pasa nunca,
+//     aunque la petición traiga aprobación y exista aprobación
+//     expresa (S-04): la lista se consulta aquí, no es decoración.
 //   - Lectura: siempre permitido.
-//   - Escritura: la petición debe traer la aprobación de Esequiel.
-//   - Destructivo: además, debe existir una aprobación expresa
-//     registrada para esa herramienta y esa clave de acción
-//     exacta; al autorizar, la puerta la CONSUME (R-2): una
-//     aprobación, una ejecución.
+//   - Escritura: la petición trae la aprobación de Esequiel, o
+//     existe una aprobación expresa vigente para esa herramienta
+//     y esa clave — la delegación de Esequiel vive en el registro
+//     (S-06): concedida por él, dentro del proceso (R-1).
+//   - Destructivo: debe existir una aprobación expresa registrada
+//     para esa herramienta y esa clave de acción exacta; al
+//     autorizar, la puerta la CONSUME (R-2): una aprobación, una
+//     ejecución. La expresa es la aprobación de Esequiel — nace
+//     de su mano en el registro — y no pide además la bandera de
+//     la petición, que una delegación suya no puede traer (S-06).
 func (p *Puerta) Autorizar(pet contrato.Peticion, h tools.Herramienta, claveAccion string) Veredicto {
+	if p.politica.Prohibida(h.Nombre()) {
+		return Veredicto{Permitido: false,
+			Motivo: fmt.Sprintf("«%s» está en la lista negra de la casa: prohibida siempre, aunque haya aprobación", h.Nombre())}
+	}
 	nivel := h.Permiso()
 	switch {
 	case nivel == tools.PermisoLectura:
 		return Veredicto{Permitido: true, Motivo: "lectura libre"}
-	case !pet.PuedeEjecutar():
+	case nivel == tools.PermisoDestructivo:
+		if !p.aprobadas.Consumir(h.Nombre(), claveAccion) {
+			return Veredicto{Permitido: false,
+				Motivo: fmt.Sprintf("«%s» es destructiva y no hay aprobación expresa registrada para esta acción", h.Nombre())}
+		}
+	case !pet.PuedeEjecutar() && !p.aprobadas.Vigente(h.Nombre(), claveAccion):
 		return Veredicto{Permitido: false,
-			Motivo: fmt.Sprintf("«%s» es de nivel %s y esta petición no trae aprobación de Esequiel", h.Nombre(), nivel)}
-	case nivel == tools.PermisoDestructivo && !p.aprobadas.Consumir(h.Nombre(), claveAccion):
-		return Veredicto{Permitido: false,
-			Motivo: fmt.Sprintf("«%s» es destructiva y no hay aprobación expresa registrada para esta acción", h.Nombre())}
+			Motivo: fmt.Sprintf("«%s» es de nivel %s y no hay aprobación de Esequiel: ni la petición la trae ni el registro guarda una expresa vigente", h.Nombre(), nivel)}
 	}
 	return Veredicto{Permitido: true, Motivo: "aprobado"}
 }

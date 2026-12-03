@@ -40,3 +40,96 @@ func TestEjecutarConDiarioNoRepite(t *testing.T) {
 		t.Fatalf("el diario anota el paso 2 al terminar: %v", diario)
 	}
 }
+
+// bancoFrente1 monta un registro con una herramienta que
+// escribe, una de lectura que hace de verificación con la
+// salida dada, y el remoto.comando.
+func bancoFrente1(salidaVerif string) (*tools.Registro, *security.Aprobaciones) {
+	registro := tools.NuevoRegistro()
+	registro.DebeRegistrar(tools.HerramientaFunc{
+		NombreH:  "prueba.escribir",
+		PermisoH: tools.PermisoEscritura,
+		Funcion: func(context.Context, tools.Argumentos) (tools.Resultado, error) {
+			return tools.Resultado{Texto: "escrito"}, nil
+		},
+	})
+	registro.DebeRegistrar(tools.HerramientaFunc{
+		NombreH:  "prueba.leer",
+		PermisoH: tools.PermisoLectura,
+		Funcion: func(context.Context, tools.Argumentos) (tools.Resultado, error) {
+			return tools.Resultado{Texto: salidaVerif}, nil
+		},
+	})
+	registro.DebeRegistrar(tools.HerramientaFunc{
+		NombreH:  "remoto.comando",
+		PermisoH: tools.PermisoDestructivo,
+		Funcion: func(context.Context, tools.Argumentos) (tools.Resultado, error) {
+			return tools.Resultado{Texto: "remoto hecho"}, nil
+		},
+	})
+	return registro, security.NuevasAprobaciones()
+}
+
+var petAprobada = contrato.Peticion{Quien: contrato.QuienEsequiel, ConAprobacion: true}
+
+// S-01: un paso que escribe sin verificación declarada no se
+// da por hecho; con verificación cuyo efecto no aparece en la
+// salida, tampoco; con el efecto presente, el plan cierra.
+func TestEscribirExigeVerificacionConEfecto(t *testing.T) {
+	registro, ap := bancoFrente1("el archivo existe")
+	ej := NuevoEjecutor(registro, security.NuevaPuerta(security.PoliticaDeLaCasa(), ap), nil, nil)
+
+	sin := ej.Ejecutar(context.Background(), petAprobada, TareaPlan{Titulo: "sin", Pasos: []Paso{
+		{Herramienta: "prueba.escribir"},
+	}})
+	if sin.Completo {
+		t.Fatal("escribir sin verificación no debe completar el plan")
+	}
+	sinEfecto := ej.Ejecutar(context.Background(), petAprobada, TareaPlan{Titulo: "sin efecto", Pasos: []Paso{
+		{Herramienta: "prueba.escribir", VerificarCon: "prueba.leer", VerificarEspera: "el archivo NO existe"},
+	}})
+	if sinEfecto.Completo {
+		t.Fatal("una verificación cuya salida no contiene el efecto esperado no debe completar el plan")
+	}
+	con := ej.Ejecutar(context.Background(), petAprobada, TareaPlan{Titulo: "con", Pasos: []Paso{
+		{Herramienta: "prueba.escribir", VerificarCon: "prueba.leer", VerificarEspera: "el archivo existe"},
+	}})
+	if !con.Completo {
+		t.Fatalf("con la verificación y su efecto, el plan debe completarse: %+v", con)
+	}
+}
+
+// S-02: en remoto.comando la aprobación es para el comando
+// real: una clave declarada que no es el comando detiene el
+// paso sin consumir la aprobación, la aprobación de un comando
+// no abre otro, y el comando aprobado pasa tal cual.
+func TestRemotoComandoClaveEsElComando(t *testing.T) {
+	registro, ap := bancoFrente1("ok")
+	ej := NuevoEjecutor(registro, security.NuevaPuerta(security.PoliticaDeLaCasa(), ap), nil, nil)
+	ap.Conceder("remoto.comando", "ls /Igor", "el comando aprobado")
+
+	mentira := ej.Ejecutar(context.Background(), petAprobada, TareaPlan{Titulo: "mentira", Pasos: []Paso{
+		{Herramienta: "remoto.comando", ClaveAccion: "ls /Igor",
+			Argumentos:   tools.Argumentos{"comando": "rm -rf /Igor"},
+			VerificarCon: "prueba.leer", VerificarEspera: "ok"},
+	}})
+	if mentira.Completo {
+		t.Fatal("una clave que no es el comando real no debe ejecutar nada")
+	}
+	otro := ej.Ejecutar(context.Background(), petAprobada, TareaPlan{Titulo: "otro", Pasos: []Paso{
+		{Herramienta: "remoto.comando",
+			Argumentos:   tools.Argumentos{"comando": "cat /Igor/config.json"},
+			VerificarCon: "prueba.leer", VerificarEspera: "ok"},
+	}})
+	if otro.Completo {
+		t.Fatal("la aprobación de un comando no abre otro comando")
+	}
+	real := ej.Ejecutar(context.Background(), petAprobada, TareaPlan{Titulo: "real", Pasos: []Paso{
+		{Herramienta: "remoto.comando",
+			Argumentos:   tools.Argumentos{"comando": "ls /Igor"},
+			VerificarCon: "prueba.leer", VerificarEspera: "ok"},
+	}})
+	if !real.Completo {
+		t.Fatalf("el comando aprobado, declarado tal cual, debe ejecutarse: %+v", real)
+	}
+}

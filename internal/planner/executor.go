@@ -4,6 +4,7 @@ package planner
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"igor/internal/contrato"
 	"igor/internal/memory"
@@ -63,7 +64,20 @@ func (e *Ejecutor) EjecutarConDiario(ctx context.Context, pet contrato.Peticion,
 			e.anotar(ctx, paso, pet, false, rp.Error)
 			return inf
 		}
-		if v := e.puerta.Autorizar(pet, h, paso.ClaveAccion); !v.Permitido {
+		// La clave que la puerta juzga sale de la llamada real,
+		// no de lo que el paso declara (S-02): si la declarada no
+		// casa con los argumentos que se ejecutarían, el paso se
+		// detiene antes de tocar la puerta.
+		clave, claveErr := claveReal(paso)
+		if claveErr != "" {
+			rp.Error = claveErr
+			inf.Pasos = append(inf.Pasos, rp)
+			inf.DetenidoEn = i
+			inf.Motivo = claveErr
+			e.anotar(ctx, paso, pet, false, rp.Error)
+			return inf
+		}
+		if v := e.puerta.Autorizar(pet, h, clave); !v.Permitido {
 			rp.Error = v.Motivo
 			inf.Pasos = append(inf.Pasos, rp)
 			inf.DetenidoEn = i
@@ -81,26 +95,41 @@ func (e *Ejecutor) EjecutarConDiario(ctx context.Context, pet contrato.Peticion,
 			return inf
 		}
 		rp.Resultado = res
-		// Verificación: si el paso declara una comprobación, esta
-		// pasa por la puerta como cualquier llamada y solo puede
-		// ser una herramienta de LECTURA, comprobado aquí y no en
-		// un comentario (R-2): una «verificación» que escriba o
+		// Verificación (S-01): un paso de lectura se prueba con
+		// su propio resultado. Un paso que escribe o destruye
+		// solo queda verificado si declara su comprobación Y el
+		// efecto esperado, y la salida de la comprobación lo
+		// contiene: que la herramienta de lectura haya corrido
+		// no prueba que el efecto ocurriera. La comprobación
+		// pasa por la puerta como cualquier llamada y solo
+		// puede ser de LECTURA, comprobado aquí y no en un
+		// comentario (R-2): una «verificación» que escriba o
 		// destruya no verifica, ejecuta por la puerta de atrás.
-		rp.Verificado = true
-		if paso.VerificarCon != "" {
+		rp.Verificado = false
+		switch {
+		case h.Permiso() == tools.PermisoLectura:
+			rp.Verificado = true
+		case paso.VerificarCon == "":
+			rp.Error = "paso sin verificación declarada: el efecto no queda comprobado"
+		case paso.VerificarEspera == "":
+			rp.Error = "la verificación no declara el efecto esperado (verificar_espera): correr la comprobación no prueba el efecto"
+		default:
 			verif, vok := e.registro.Obtener(paso.VerificarCon)
-			if !vok {
-				rp.Verificado = false
+			switch {
+			case !vok:
 				rp.Error = "verificación desconocida: " + paso.VerificarCon
-			} else if verif.Permiso() != tools.PermisoLectura {
-				rp.Verificado = false
+			case verif.Permiso() != tools.PermisoLectura:
 				rp.Error = "la verificación «" + paso.VerificarCon + "» no es de lectura: no pasa como comprobación"
-			} else if v := e.puerta.Autorizar(pet, verif, ""); !v.Permitido {
-				rp.Verificado = false
-				rp.Error = "la verificación no pasó la puerta: " + v.Motivo
-			} else if _, verr := verif.Ejecutar(ctx, paso.VerificarArgs); verr != nil {
-				rp.Verificado = false
-				rp.Error = "la verificación falló: " + verr.Error()
+			default:
+				if v := e.puerta.Autorizar(pet, verif, ""); !v.Permitido {
+					rp.Error = "la verificación no pasó la puerta: " + v.Motivo
+				} else if vres, verr := verif.Ejecutar(ctx, paso.VerificarArgs); verr != nil {
+					rp.Error = "la verificación falló: " + verr.Error()
+				} else if !strings.Contains(vres.Texto, paso.VerificarEspera) {
+					rp.Error = "la verificación no confirma el efecto: su salida no contiene «" + paso.VerificarEspera + "»"
+				} else {
+					rp.Verificado = true
+				}
 			}
 		}
 		inf.Pasos = append(inf.Pasos, rp)
@@ -126,4 +155,24 @@ func (e *Ejecutor) anotar(ctx context.Context, paso Paso, pet contrato.Peticion,
 	if e.bitacora != nil {
 		e.bitacora.Evento("herramienta", paso.Herramienta+" — "+resultado)
 	}
+}
+
+// claveReal deriva la clave de acción de la llamada que de
+// verdad se ejecutaría (S-02): la aprobación se concede para
+// una acción concreta, y lo concreto son los argumentos, no la
+// etiqueta que el paso declara. En remoto.comando la clave ES
+// el comando; una clave declarada distinta del comando, o un
+// paso sin comando, detiene el plan antes de la puerta.
+func claveReal(paso Paso) (string, string) {
+	if paso.Herramienta != "remoto.comando" {
+		return paso.ClaveAccion, ""
+	}
+	comando := paso.Argumentos.Texto("comando")
+	if comando == "" {
+		return "", "remoto.comando sin argumento «comando»: no hay acción concreta que autorizar"
+	}
+	if paso.ClaveAccion != "" && paso.ClaveAccion != comando {
+		return "", "la clave de acción declarada no es el comando real: la aprobación no casa con lo que se ejecutaría"
+	}
+	return comando, ""
 }

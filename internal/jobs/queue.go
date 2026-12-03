@@ -92,8 +92,10 @@ func (c *Cola) Reclamar(ctx context.Context) (Trabajo, bool, error) {
 			}
 			t = Trabajo{Plan: sobre.Plan, Peticion: sobre.Peticion}
 			// La aprobación no sobrevive al proceso que la vio
-			// nacer: lo recuperado vuelve sin ella, y lo
-			// destructivo pedirá aprobación expresa nueva.
+			// nacer: lo recuperado vuelve sin ella. La vuelta
+			// existe (S-06): la puerta acepta la aprobación
+			// expresa nueva del registro también para escribir,
+			// no solo para lo destructivo.
 			t.Peticion.ConAprobacion = false
 		}
 		t.Plan.ID = cand.ID

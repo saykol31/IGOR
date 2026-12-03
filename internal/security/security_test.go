@@ -83,3 +83,45 @@ func TestClaveEstrictaSinClaveNoCasa(t *testing.T) {
 		t.Fatal("sin clave no se casa con una aprobación con clave")
 	}
 }
+
+// S-04: la lista negra se aplica — una herramienta prohibida no
+// pasa ni con la bandera de la petición ni con aprobación
+// expresa, ni siquiera para leer.
+func TestListaNegraSeAplica(t *testing.T) {
+	pol := PoliticaDeLaCasa()
+	pol.Prohibidas["prueba.herramienta"] = true
+	ap := NuevasAprobaciones()
+	p := NuevaPuerta(pol, ap)
+	pet := contrato.Peticion{Quien: contrato.QuienEsequiel, ConAprobacion: true}
+	ap.Conceder("prueba.herramienta", "cmd-1", "concedida pero prohibida")
+	if v := p.Autorizar(pet, herramientaDePrueba(tools.PermisoDestructivo), "cmd-1"); v.Permitido {
+		t.Fatal("la lista negra debe ganar a la aprobación expresa")
+	}
+	if v := p.Autorizar(pet, herramientaDePrueba(tools.PermisoLectura), ""); v.Permitido {
+		t.Fatal("la lista negra también cierra la lectura")
+	}
+}
+
+// S-06: la delegación vive en el registro — una petición sin la
+// bandera (la de Muse, o una recuperada tras un reinicio)
+// puede escribir y destruir si Esequiel dejó su aprobación
+// expresa; y la destructiva delegada también se consume.
+func TestDelegacionDesdeElRegistro(t *testing.T) {
+	ap := NuevasAprobaciones()
+	p := NuevaPuerta(PoliticaDeLaCasa(), ap)
+	pet := contrato.Peticion{Quien: contrato.QuienMuse} // sin ConAprobacion
+	if v := p.Autorizar(pet, herramientaDePrueba(tools.PermisoEscritura), ""); v.Permitido {
+		t.Fatal("sin bandera ni expresa, escribir no debe pasar")
+	}
+	ap.Conceder("prueba.herramienta", "", "delegación de escritura")
+	if v := p.Autorizar(pet, herramientaDePrueba(tools.PermisoEscritura), ""); !v.Permitido {
+		t.Fatal("con la expresa vigente, la escritura delegada debe pasar")
+	}
+	ap.Conceder("prueba.herramienta", "cmd-9", "delegación destructiva")
+	if v := p.Autorizar(pet, herramientaDePrueba(tools.PermisoDestructivo), "cmd-9"); !v.Permitido {
+		t.Fatal("con la expresa, lo destructivo delegado debe pasar")
+	}
+	if v := p.Autorizar(pet, herramientaDePrueba(tools.PermisoDestructivo), "cmd-9"); v.Permitido {
+		t.Fatal("la expresa delegada también se consume: una aprobación, una ejecución")
+	}
+}

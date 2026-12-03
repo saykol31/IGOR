@@ -9,11 +9,20 @@ type Paso struct {
 	Herramienta string           `json:"herramienta"`
 	Argumentos  tools.Argumentos `json:"argumentos,omitempty"`
 	// VerificarCon es la herramienta de lectura que comprueba el
-	// efecto del paso (vacío = el propio resultado hace de prueba).
+	// efecto del paso. En un paso de lectura el propio resultado
+	// hace de prueba; en uno que escribe o destruye, la
+	// verificación es obligada y debe declarar su efecto esperado
+	// (S-01): sin ella el paso no se da por hecho.
 	VerificarCon  string           `json:"verificar_con,omitempty"`
 	VerificarArgs tools.Argumentos `json:"verificar_args,omitempty"`
-	// ClaveAccion identifica la acción concreta ante la puerta
-	// (p. ej. el comando exacto de un remoto.comando).
+	// VerificarEspera es el texto que la salida de la verificación
+	// debe contener para dar el efecto por comprobado (S-01): la
+	// puerta no acepta «la comprobación corrió» como prueba.
+	VerificarEspera string `json:"verificar_espera,omitempty"`
+	// ClaveAccion identifica la acción concreta ante la puerta.
+	// En remoto.comando la clave ES el comando: el ejecutor la
+	// deriva de los argumentos reales y una clave declarada que
+	// no case con ellos detiene el paso (S-02).
 	ClaveAccion string `json:"clave_accion,omitempty"`
 	Descripcion string `json:"descripcion,omitempty"`
 }

@@ -13,6 +13,14 @@ import (
 	"igor/internal/memory"
 )
 
+// accionIngresos nombra, ante el registro de aprobaciones,
+// la orden de ejecutar el ingreso de fotos: una acción de la
+// casa que no es una herramienta del registro (S-03).
+const accionIngresos = "ingresos"
+
+// claveEjecutarIngreso es la clave de acción de esa orden.
+const claveEjecutarIngreso = "ejecutar"
+
 // manejarSalud dice si Igor vive y qué cerebro responde.
 func (s *Servidor) manejarSalud(w http.ResponseWriter, r *http.Request) {
 	salud := s.igor.Salud(r.Context())
@@ -106,11 +114,19 @@ func (s *Servidor) manejarCrearTrabajo(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// La aprobación de la petición nace aquí, dentro del
+	// proceso, desde la identidad demostrada por la llave
+	// (S-06): si quien crea el trabajo es Esequiel, su petición
+	// nace aprobada; la de Muse nace sin ella y sus escrituras
+	// pasan por la aprobación expresa del registro. El cliente
+	// no declara la aprobación en el cuerpo: jamás llega por
+	// la red (R-1).
 	id, err := s.igor.Cola.EncolarTrabajo(ctx, jobs.Trabajo{
 		Plan: plan,
 		Peticion: core.Peticion{
 			Quien: identidadDe(r), Canal: "api",
-			Objetivo: plan.Objetivo,
+			Objetivo:      plan.Objetivo,
+			ConAprobacion: identidadDe(r) == core.QuienEsequiel,
 		},
 	})
 	if err != nil {
@@ -142,7 +158,10 @@ func (s *Servidor) manejarConceder(w http.ResponseWriter, r *http.Request) {
 		escribirError(w, http.StatusBadRequest, "cuerpo ilegible")
 		return
 	}
-	if _, ok := s.igor.Registro.Obtener(entrada.Herramienta); !ok {
+	// La aprobación expresa nombra una herramienta del
+	// registro o una acción de la casa sin herramienta propia:
+	// «ingresos», la orden de lanzar la mano de fotos (S-03).
+	if _, ok := s.igor.Registro.Obtener(entrada.Herramienta); !ok && entrada.Herramienta != accionIngresos {
 		escribirError(w, http.StatusBadRequest, "herramienta desconocida: "+entrada.Herramienta)
 		return
 	}
@@ -209,9 +228,23 @@ func (s *Servidor) manejarProcesarCensos(w http.ResponseWriter, r *http.Request)
 
 // manejarEjecutarIngreso recibe la orden de Esequiel: Igor
 // manda al brazo lanzar la mano en la Legion y vigila el
-// ciclo. La respuesta es el acuse; la cuenta y la
+// ciclo. La ruta pasa por la misma ley que todo lo que hace
+// efectos (S-03): solo la identidad de Esequiel ordena, y
+// solo con su aprobación expresa vigente para esta acción
+// (POST /aprobaciones, herramienta «ingresos», clave
+// «ejecutar»), que se consume únicamente si la corrida
+// arranca (R-2): una orden que no lanza nada no quema la
+// aprobación. La respuesta es el acuse; la cuenta y la
 // comprobación llegan por el difusor al cerrar el ciclo.
 func (s *Servidor) manejarEjecutarIngreso(w http.ResponseWriter, r *http.Request) {
+	if identidadDe(r) != core.QuienEsequiel {
+		escribirError(w, http.StatusForbidden, "solo Esequiel ordena el ingreso de fotos")
+		return
+	}
+	if !s.igor.Aprobaciones.Vigente(accionIngresos, claveEjecutarIngreso) {
+		escribirError(w, http.StatusForbidden, "falta la aprobación expresa de Esequiel para ejecutar el ingreso (POST /aprobaciones: ingresos/ejecutar)")
+		return
+	}
 	err := s.igor.Coordinador.EjecutarIngreso(r.Context())
 	if errors.Is(err, core.ErrCorridaEnCurso) {
 		escribirError(w, http.StatusConflict, err.Error())
@@ -221,5 +254,6 @@ func (s *Servidor) manejarEjecutarIngreso(w http.ResponseWriter, r *http.Request
 		escribirError(w, http.StatusBadGateway, err.Error())
 		return
 	}
+	s.igor.Aprobaciones.Consumir(accionIngresos, claveEjecutarIngreso)
 	escribirJSON(w, http.StatusAccepted, map[string]any{"estado": "lanzada"})
 }

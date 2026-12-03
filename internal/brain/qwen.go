@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -82,14 +83,21 @@ type ClienteQwen struct {
 	cfg   *ConfigModelos
 	http  *http.Client
 	orden []Extremo
+
+	// validados guarda el veredicto de identidad por extremo
+	// (B-05): qué modelo sirve cada cerebro se pregunta una
+	// vez, no en cada pensamiento.
+	muVal     sync.Mutex
+	validados map[string]bool
 }
 
 // NuevoClienteQwen crea el cliente con su orden de preferencia.
 func NuevoClienteQwen(cfg *ConfigModelos) *ClienteQwen {
 	return &ClienteQwen{
-		cfg:   cfg,
-		http:  &http.Client{Timeout: 10 * time.Minute},
-		orden: []Extremo{cfg.Cerebros.Principal, cfg.Cerebros.Suplente},
+		cfg:       cfg,
+		http:      &http.Client{Timeout: 10 * time.Minute},
+		orden:     []Extremo{cfg.Cerebros.Principal, cfg.Cerebros.Suplente},
+		validados: map[string]bool{},
 	}
 }
 
@@ -129,6 +137,13 @@ func (c *ClienteQwen) Pensar(ctx context.Context, p Peticion) (Respuesta, error)
 	}
 	var ultimoError error
 	for _, ext := range c.orden {
+		// La identidad del cerebro se coteja antes de pensar
+		// con él (B-05): un extremo que sirve otro modelo no
+		// es el cerebro de la casa, aunque responda.
+		if !c.extremoValido(ctx, ext) {
+			ultimoError = fmt.Errorf("cerebro %s: no sirve el modelo declarado (%s)", ext.Maquina, c.cfg.Modelo.Nombre)
+			continue
+		}
 		resp, err := c.pensarEn(ctx, ext, mensajes, maxTokens)
 		if err == nil {
 			return resp, nil
@@ -184,7 +199,9 @@ func (c *ClienteQwen) pensarEn(ctx context.Context, ext Extremo, mensajes []Mens
 }
 
 // Salud pregunta a cada extremo si está despierto (llama.cpp expone
-// /health) y devuelve el primero que responda.
+// /health) y devuelve el primero que responda SIRVIENDO el
+// modelo declarado (B-05): un cerebro despierto con otro
+// modelo no está sano para la casa.
 func (c *ClienteQwen) Salud(ctx context.Context) (string, bool) {
 	for _, ext := range c.orden {
 		url := strings.TrimSuffix(ext.Extremo, "/") + "/health"
@@ -196,7 +213,7 @@ func (c *ClienteQwen) Salud(ctx context.Context) (string, bool) {
 		resp, err := cliente.Do(req)
 		if err == nil {
 			resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
+			if resp.StatusCode == http.StatusOK && c.extremoValido(ctx, ext) {
 				return ext.Maquina, true
 			}
 		}
@@ -206,3 +223,138 @@ func (c *ClienteQwen) Salud(ctx context.Context) (string, bool) {
 
 // Extremos devuelve el orden de preferencia configurado.
 func (c *ClienteQwen) Extremos() []Extremo { return c.orden }
+
+// respuestaModelos es lo que /v1/models de llama.cpp rinde:
+// la identidad del modelo que el extremo está sirviendo.
+type respuestaModelos struct {
+	Data []struct {
+		ID string `json:"id"`
+	} `json:"data"`
+}
+
+// modeloServido pregunta a un extremo qué modelo sirve.
+func (c *ClienteQwen) modeloServido(ctx context.Context, ext Extremo) (string, error) {
+	url := strings.TrimSuffix(ext.Extremo, "/") + "/v1/models"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return "", err
+	}
+	cliente := &http.Client{Timeout: 5 * time.Second}
+	resp, err := cliente.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	var salida respuestaModelos
+	if err := json.NewDecoder(resp.Body).Decode(&salida); err != nil {
+		return "", err
+	}
+	if len(salida.Data) == 0 || salida.Data[0].ID == "" {
+		return "", fmt.Errorf("el extremo no declara modelo")
+	}
+	return salida.Data[0].ID, nil
+}
+
+// respuestaProps es lo mínimo de /props de llama.cpp que el
+// cotejo necesita: el contexto con el que el extremo sirve.
+type respuestaProps struct {
+	NCtx    int `json:"n_ctx"`
+	Defecto struct {
+		NCtx int `json:"n_ctx"`
+	} `json:"default_generation_settings"`
+}
+
+// contextoServido lee el contexto del extremo de su /props.
+// Devuelve 0 si no lo rinde: no saberlo no bloquea — el
+// modelo y la cuantización son la puerta dura (B-05).
+func (c *ClienteQwen) contextoServido(ctx context.Context, ext Extremo) int {
+	url := strings.TrimSuffix(ext.Extremo, "/") + "/props"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return 0
+	}
+	cliente := &http.Client{Timeout: 5 * time.Second}
+	resp, err := cliente.Do(req)
+	if err != nil {
+		return 0
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 0
+	}
+	var props respuestaProps
+	if err := json.NewDecoder(resp.Body).Decode(&props); err != nil {
+		return 0
+	}
+	if props.Defecto.NCtx > 0 {
+		return props.Defecto.NCtx
+	}
+	return props.NCtx
+}
+
+// extremoValido dice si un extremo puede pensar por la casa
+// (B-05): sirve el modelo declarado — nombre y
+// cuantización — y, si su /props lo rinde, con al menos el
+// contexto declarado (la arena presupuesta sobre él). El
+// veredicto se cachea por extremo.
+func (c *ClienteQwen) extremoValido(ctx context.Context, ext Extremo) bool {
+	c.muVal.Lock()
+	if v, ok := c.validados[ext.Extremo]; ok {
+		c.muVal.Unlock()
+		return v
+	}
+	c.muVal.Unlock()
+
+	valido := false
+	if servido, err := c.modeloServido(ctx, ext); err == nil &&
+		modeloCoincide(c.cfg.Modelo.Nombre, c.cfg.Modelo.Formato, servido) {
+		valido = true
+		if c.cfg.ContextoTokens > 0 {
+			if n := c.contextoServido(ctx, ext); n > 0 && n < c.cfg.ContextoTokens {
+				valido = false
+			}
+		}
+	}
+	c.muVal.Lock()
+	c.validados[ext.Extremo] = valido
+	c.muVal.Unlock()
+	return valido
+}
+
+// modeloCoincide coteja el modelo servido contra el
+// declarado (B-05): el servido llega como ruta del .gguf
+// («/modelos/Qwen3-4B-Instruct-2507-Q4_K_M.gguf») y el
+// declarado como nombre («Qwen3-4B-Instruct-2507») y
+// formato («GGUF Q4_K_M»). La comparación ignora signos y
+// mayúsculas: el nombre declarado debe aparecer en el
+// servido, y del formato manda su última palabra — la
+// cuantización.
+func modeloCoincide(nombre, formato, servido string) bool {
+	s := normalizarNombre(servido)
+	if nombre != "" && !strings.Contains(s, normalizarNombre(nombre)) {
+		return false
+	}
+	if campos := strings.Fields(formato); len(campos) > 0 {
+		cuantizacion := campos[len(campos)-1]
+		if !strings.Contains(s, normalizarNombre(cuantizacion)) {
+			return false
+		}
+	}
+	return true
+}
+
+// normalizarNombre deja un nombre en minúsculas y solo con
+// letras y dígitos: «Qwen3-4B» y «qwen3 4b» se cotejan como
+// la misma cosa.
+func normalizarNombre(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(s) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}

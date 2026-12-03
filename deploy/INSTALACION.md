@@ -85,6 +85,48 @@ de esa llave y la compara con `IGOR_SSH_HUELLA`; si no casa, no
 hay SSH. El nombre con el que se escanea debe ser el mismo que
 va tras la `@` en `IGOR_SSH_DESTINO`.
 
+La otra mitad de la ceremonia es la llave DEL PROPIO Igor:
+la huella verifica al servidor, pero el servidor también
+tiene que saber quién llama. Sin una llave suya aceptada en
+el destino no hay autenticación, y el brazo no se mueve.
+
+Lo recomendado es una llave DEDICADA, solo de Igor, sin
+frase de paso (un servicio no puede teclearla), nacida ya
+como el usuario del servicio para que dueño y permisos
+salgan bien de fábrica:
+
+    sudo -u igor ssh-keygen -t ed25519 -f /Igor/data/clave_igor -N "" -C "igor"
+
+La privada queda en 600 y la pública en 644, propiedad de
+`igor`. Su mitad pública se instala una vez en el destino,
+en el `authorized_keys` del usuario de `IGOR_SSH_DESTINO`:
+
+    ssh-copy-id -i /Igor/data/clave_igor.pub USUARIO@omv
+
+(a mano vale igual: el contenido de `clave_igor.pub` como
+una línea en `~/.ssh/authorized_keys` del destino, con la
+carpeta `~/.ssh` en 700 y el archivo en 600).
+
+La unidad la declara junto a las otras dos variables:
+
+    Environment=IGOR_SSH_LLAVE=/Igor/data/clave_igor
+
+Con `IGOR_SSH_LLAVE` fijada, ssh sale SOLO con esa llave
+(IdentitiesOnly): la identidad general del usuario del
+sistema no entra en el brazo. Sin fijarla, Igor usa las
+llaves por defecto de quien lo ejecuta — funciona, pero
+mezcla la identidad de la persona con la del servicio.
+
+La prueba se hace COMO el usuario del servicio, con las
+mismas opciones estrictas que Igor usa al conectar (su
+propio known_hosts, sin preguntas):
+
+    sudo -u igor ssh -i /Igor/data/clave_igor -o IdentitiesOnly=yes -o UserKnownHostsFile=/Igor/data/known_hosts -o StrictHostKeyChecking=yes USUARIO@omv hostname
+
+Si devuelve el nombre del destino sin pedir contraseña ni
+preguntar por la llave del anfitrión, la ceremonia está
+completa: destino, huella, known_hosts y llave casan.
+
 El acceso por la tailnet se abre con Tailscale Serve, que publica
 el 8471 local solo dentro de la tailnet, con HTTPS:
 

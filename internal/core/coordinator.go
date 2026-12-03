@@ -61,6 +61,9 @@ func NuevoCoordinador(cfg *Config, log *Bitacora, m *memory.Almacen, cerebro bra
 		Reserva:      cfg.Presupuesto.Techo("respuesta_reserva_intocable"),
 		Regiones:     cfg.Presupuesto.Regiones,
 	}
+	// La ventana resume lo que no cabe (B-01): con el cerebro
+	// como resumidor; sin cerebro, recorta con marca.
+	arena.Resumidor = brain.ResumidorConCerebro(cerebro)
 	if arena.Reserva <= 0 {
 		arena.Reserva = 256
 	}

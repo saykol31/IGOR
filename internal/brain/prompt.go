@@ -2,16 +2,26 @@
 // Este archivo es el administrador de la arena de la ventana: reparte el
 // presupuesto de contexto de config.json entre sus inquilinos (identidad,
 // tarea, memoria recuperada, observación, conversación) y aparta primero
-// la reserva de respuesta. Lo que no cabe en su región se resume.
+// la reserva de respuesta. Lo que no cabe en su región se resume
+// (B-01): con el resumidor del cerebro cuando lo hay; sin cerebro,
+// se recorta con marca — el corte se declara, nunca se disfraza.
 package brain
 
-import "strings"
+import (
+	"math"
+	"strings"
+	"sync/atomic"
+)
 
 // Presupuesto es la arena: ventana total y techo por región.
 type Presupuesto struct {
 	VentanaTotal int
 	Reserva      int // la reserva de respuesta: se aparta primero, es intocable
 	Regiones     map[string]int
+	// Resumidor resume lo que no cabe en su región (B-01): lo
+	// pone quien tiene cerebro (ResumidorConCerebro). Sin él,
+	// la arena recorta con marca: el corte se declara.
+	Resumidor func(texto string, techoTokens int) string
 }
 
 // Nombres de las regiones de la arena, como viven en config.json.
@@ -35,12 +45,13 @@ type Partes struct {
 }
 
 // EstimarTokens estima los tokens de un texto. Es un estimador
-// declarado, no el tokenizador: para español, ~3,5 caracteres por
-// token. El número que manda es el que llama.cpp reporte en el
-// campo; este sirve para repartir la arena antes de preguntar.
-// Como es una estimación, los techos se aplican con margen de
-// seguridad (margenSeguridadPct): no se promete exactitud, se
-// promete no pasarse (R-7).
+// declarado, no el tokenizador: nace en ~3,5 caracteres por
+// token para español y se calibra con los conteos reales que
+// llama.cpp devuelve en cada respuesta (B-02). El número que
+// manda es el del campo; este sirve para repartir la arena
+// antes de preguntar. Como es una estimación, los techos se
+// aplican con margen de seguridad (margenSeguridadPct): no se
+// promete exactitud, se promete no pasarse (R-7).
 
 // margenSeguridadPct es el margen del estimador: cada techo de
 // región se aplica reducido en este porcentaje, y la
@@ -55,23 +66,74 @@ func techoEfectivo(techo int) int {
 	}
 	return techo * (100 - margenSeguridadPct) / 100
 }
+
+// factorCalibrado es el factor caracteres-por-token vigente,
+// en bits de float64 (0 = aún sin calibrar). Es estado del
+// paquete porque la ventana y el cliente son el mismo cerebro
+// lógico: quien estima y quien pregunta comparten el factor,
+// y cada respuesta real lo corrige (B-02).
+var factorCalibrado atomic.Uint64
+
+// factorInicial es el factor declarado antes de toda muestra:
+// ~3,5 caracteres por token para el español.
+const factorInicial = 3.5
+
+func factorActual() float64 {
+	bits := factorCalibrado.Load()
+	if bits == 0 {
+		return factorInicial
+	}
+	return math.Float64frombits(bits)
+}
+
+// CalibrarTokens corrige el factor con una muestra real: los
+// caracteres enviados contra los tokens que llama.cpp contó
+// en su respuesta. La muestra se acota a una banda sana y se
+// mezcla con el factor vigente (media móvil): una sola
+// respuesta no reescribe el estimador, lo va enseñando.
+func CalibrarTokens(caracteres, tokens int) {
+	if caracteres <= 0 || tokens <= 0 {
+		return
+	}
+	muestra := float64(caracteres) / float64(tokens)
+	if muestra < 2.0 {
+		muestra = 2.0
+	}
+	if muestra > 6.0 {
+		muestra = 6.0
+	}
+	for {
+		actual := factorCalibrado.Load()
+		var nuevo float64
+		if actual == 0 {
+			nuevo = muestra
+		} else {
+			nuevo = math.Float64frombits(actual)*0.75 + muestra*0.25
+		}
+		if factorCalibrado.CompareAndSwap(actual, math.Float64bits(nuevo)) {
+			return
+		}
+	}
+}
+
 func EstimarTokens(texto string) int {
 	n := len([]rune(texto))
 	if n == 0 {
 		return 0
 	}
-	return (n*10 + 34) / 35
+	return int(math.Ceil(float64(n) / factorActual()))
 }
 
-// recortar deja el texto dentro de su techo. Corta en el último
-// salto de línea o punto que quepa y lo marca: un resumen forzado
-// se declara, nunca se disfraza.
+// recortar deja el texto dentro de su techo cortándolo. Es
+// el último recurso de ajustar(): corta en el último salto de
+// línea o punto que quepa y lo marca — un corte se declara,
+// nunca se disfraza de resumen.
 func recortar(texto string, techoTokens int) string {
 	if techoTokens <= 0 || EstimarTokens(texto) <= techoTokens {
 		return texto
 	}
 	// Presupuesto de caracteres aproximado para el techo dado.
-	maxRunas := techoTokens * 35 / 10
+	maxRunas := int(float64(techoTokens) * factorActual())
 	runas := []rune(texto)
 	if len(runas) <= maxRunas {
 		return texto
@@ -84,6 +146,27 @@ func recortar(texto string, techoTokens int) string {
 		corte = maxRunas
 	}
 	return string(runas[:corte]) + "\n[recortado: no cabía en su región de la ventana]"
+}
+
+// ajustar deja el texto dentro de su techo como manda la ley
+// de la ventana (B-01): si cabe, tal cual; si no cabe y hay
+// resumidor, se resume — y si ni el resumen cabe, se recorta
+// el resumen, con su marca —; si no hay resumidor (modo
+// script, sin cerebro), se recorta con marca. Resumir cuando
+// se puede; cortar solo cuando no queda otra, y declarándolo.
+func ajustar(texto string, techoTokens int, resumidor func(string, int) string) string {
+	if techoTokens <= 0 || EstimarTokens(texto) <= techoTokens {
+		return texto
+	}
+	if resumidor != nil {
+		if resumen := resumidor(texto, techoTokens); resumen != "" {
+			if EstimarTokens(resumen) <= techoTokens {
+				return resumen
+			}
+			return recortar(resumen, techoTokens)
+		}
+	}
+	return recortar(texto, techoTokens)
 }
 
 // Ensamblar reparte las partes en la arena y devuelve el mensaje de
@@ -119,10 +202,10 @@ func (p Presupuesto) Ensamblar(partes Partes) (sistema string, mensajes []Mensaj
 		suma = disponible
 	}
 
-	identidad := recortar(partes.Identidad, techos[RegionIdentidad])
-	tarea := recortar(partes.Tarea, techos[RegionTarea])
-	memoria := recortar(partes.Memoria, techos[RegionMemoria])
-	observacion := recortar(partes.Observacion, techos[RegionObservacion])
+	identidad := ajustar(partes.Identidad, techos[RegionIdentidad], p.Resumidor)
+	tarea := ajustar(partes.Tarea, techos[RegionTarea], p.Resumidor)
+	memoria := ajustar(partes.Memoria, techos[RegionMemoria], p.Resumidor)
+	observacion := ajustar(partes.Observacion, techos[RegionObservacion], p.Resumidor)
 
 	var sb strings.Builder
 	sb.WriteString(identidad)
@@ -136,31 +219,43 @@ func (p Presupuesto) Ensamblar(partes Partes) (sistema string, mensajes []Mensaj
 	}
 	sistema = sb.String()
 
+	// El mensaje actual no entra dos veces (B-03): la
+	// conversación cargada ya lo trae — se anotó antes de
+	// pensar la respuesta — y la tarea lo lleva como su propio
+	// mensaje al final. Si el último de la historia ES la
+	// tarea, se retira de la historia: su sitio es la tarea.
+	conv := partes.Conversacion
+	if n := len(conv); n > 0 && partes.Tarea != "" &&
+		conv[n-1].Papel == "user" &&
+		strings.TrimSpace(conv[n-1].Contenido) == strings.TrimSpace(partes.Tarea) {
+		conv = conv[:n-1]
+	}
+
 	// La conversación reciente entra del mensaje más nuevo al más
 	// viejo hasta agotar su región; el orden final es cronológico.
-	// Un mensaje único mayor que la región se recorta con marca:
-	// no desborda en silencio (R-7).
+	// Un mensaje único mayor que la región se resume o se recorta
+	// con marca: no desborda en silencio (R-7).
 	techoConv := techos[RegionConversacion]
 	var recientes []Mensaje
 	usados := 0
-	for i := len(partes.Conversacion) - 1; i >= 0; i-- {
+	for i := len(conv) - 1; i >= 0; i-- {
 		if techoConv <= 0 {
 			break
 		}
-		contenido := partes.Conversacion[i].Contenido
+		contenido := conv[i].Contenido
 		t := EstimarTokens(contenido)
 		if t > techoConv {
 			if len(recientes) > 0 {
 				break
 			}
-			contenido = recortar(contenido, techoConv)
+			contenido = ajustar(contenido, techoConv, p.Resumidor)
 			t = EstimarTokens(contenido)
 		}
 		if usados+t > techoConv && len(recientes) > 0 {
 			break
 		}
 		usados += t
-		recientes = append(recientes, Mensaje{Papel: partes.Conversacion[i].Papel, Contenido: contenido})
+		recientes = append(recientes, Mensaje{Papel: conv[i].Papel, Contenido: contenido})
 	}
 	for i, j := 0, len(recientes)-1; i < j; i, j = i+1, j-1 {
 		recientes[i], recientes[j] = recientes[j], recientes[i]

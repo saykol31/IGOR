@@ -111,6 +111,7 @@ type respuestaChat struct {
 		Message Mensaje `json:"message"`
 	} `json:"choices"`
 	Usage struct {
+		PromptTokens     int `json:"prompt_tokens"`
 		CompletionTokens int `json:"completion_tokens"`
 	} `json:"usage"`
 }
@@ -164,10 +165,21 @@ func (c *ClienteQwen) pensarEn(ctx context.Context, ext Extremo, mensajes []Mens
 	if len(salida.Choices) == 0 {
 		return Respuesta{}, fmt.Errorf("cerebro %s: respuesta vacía", ext.Maquina)
 	}
+	// La muestra real calibra el estimador de la ventana
+	// (B-02): los caracteres enviados contra los tokens que
+	// el servidor contó de verdad en esta misma petición.
+	if salida.Usage.PromptTokens > 0 {
+		caracteres := 0
+		for _, m := range mensajes {
+			caracteres += len([]rune(m.Contenido))
+		}
+		CalibrarTokens(caracteres, salida.Usage.PromptTokens)
+	}
 	return Respuesta{
-		Texto:        salida.Choices[0].Message.Contenido,
-		Extremo:      ext.Maquina,
-		TokensSalida: salida.Usage.CompletionTokens,
+		Texto:         salida.Choices[0].Message.Contenido,
+		Extremo:       ext.Maquina,
+		TokensEntrada: salida.Usage.PromptTokens,
+		TokensSalida:  salida.Usage.CompletionTokens,
 	}, nil
 }
 

@@ -110,6 +110,7 @@ func Arrancar(dirBase string) (*Igor, error) {
 		Reserva:      cfg.Presupuesto.Techo("respuesta_reserva_intocable"),
 		Regiones:     cfg.Presupuesto.Regiones,
 	}
+	arena.Resumidor = brain.ResumidorConCerebro(cerebro)
 	arrend := NuevoArrendamiento()
 	coordinador := NuevoCoordinador(cfg, log, mem, cerebro,
 		planner.NuevoPlanificador(cerebro, registro, arena, ""), // la identidad la fija el coordinador abajo

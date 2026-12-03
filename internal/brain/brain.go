@@ -18,9 +18,13 @@ type Peticion struct {
 
 // Respuesta es lo que el cerebro devolvió, y por qué extremo.
 type Respuesta struct {
-	Texto        string
-	Extremo      string // el nombre del cerebro que respondió (Legion | MSI)
-	TokensSalida int
+	Texto   string
+	Extremo string // el nombre del cerebro que respondió (Legion | MSI)
+	// TokensEntrada y TokensSalida son los conteos reales que
+	// llama.cpp reporta (B-02): la entrada calibra el
+	// estimador de la ventana. Ya no son un dato sin lectores.
+	TokensEntrada int
+	TokensSalida  int
 }
 
 // Cerebro es la interfaz del pensamiento. Igor no es el modelo:

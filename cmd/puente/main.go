@@ -44,9 +44,13 @@ func main() {
 	peticion := flag.String("peticion", "", "texto de la peticion de contacto para el par")
 	mensaje := flag.String("mensaje", "", "mensaje a enviar al par tras abrir el chat")
 	aceptar := flag.Bool("aceptar", false, "aceptar las peticiones de contacto (del par si se señala; si no, de quien escriba)")
+	flota := flag.String("flota", "", "ruta de un JSON con la flota propia: sustituye a las flotas de Status en el hijo")
+	flotaNombre := flag.String("flota-nombre", "casa.penabarro", "nombre de la flota dentro del JSON de -flota")
+	plantilla := flag.String("plantilla", "", "ruta de una configuración sana: en el rescate sustituye a la guardada")
+	volcarConfig := flag.String("volcar-config", "", "tras entrar, vuelca la configuración de la cuenta en esta ruta y sale")
 	flag.Parse()
 
-	if err := correr(*datos, *backend, *direccion, *clave, *nombre, *par, *peticion, *mensaje, *aceptar); err != nil {
+	if err := correr(*datos, *backend, *direccion, *clave, *nombre, *par, *peticion, *mensaje, *aceptar, *flota, *flotaNombre, *plantilla, *volcarConfig); err != nil {
 		fmt.Fprintln(os.Stderr, "puente:", err)
 		os.Exit(1)
 	}
@@ -57,6 +61,22 @@ func getenv(clave, defecto string) string {
 		return v
 	}
 	return defecto
+}
+
+// entornoHijo compone el entorno del hijo: el del puente, la ruta de
+// las bibliotecas del backend y, si hay flota propia, su archivo y su
+// nombre — status-backend los honra al inicializar la aplicación
+// (STATUS_FLEET_CONFIG_FILE y STATUS_FLEET, en mobile/status.go de
+// status-go: el archivo SUSTITUYE al registro de flotas).
+func entornoHijo(carpetaBackend, flota, flotaNombre string) []string {
+	env := append(os.Environ(), "LD_LIBRARY_PATH="+carpetaBackend+":"+os.Getenv("LD_LIBRARY_PATH"))
+	if flota != "" {
+		env = append(env,
+			"STATUS_FLEET_CONFIG_FILE="+flota,
+			"STATUS_FLEET="+flotaNombre,
+		)
+	}
+	return env
 }
 
 // hashClave aplica la convención de status-go: la clave viaja como
@@ -78,7 +98,7 @@ func leerClave(ruta string) (string, error) {
 	return clave, nil
 }
 
-func correr(datos, backend, direccion, rutaClave, nombre, par, peticion, mensaje string, aceptar bool) error {
+func correr(datos, backend, direccion, rutaClave, nombre, par, peticion, mensaje string, aceptar bool, flota, flotaNombre, plantilla, volcarConfig string) error {
 	clave, err := leerClave(rutaClave)
 	if err != nil {
 		return err
@@ -94,7 +114,7 @@ func correr(datos, backend, direccion, rutaClave, nombre, par, peticion, mensaje
 	// status-backend enlaza bibliotecas que viajan en su misma carpeta
 	// (libsds.so): el hijo las busca ahi via LD_LIBRARY_PATH.
 	carpetaBackend, _ := filepath.Abs(filepath.Dir(backend))
-	hijo.Env = append(os.Environ(), "LD_LIBRARY_PATH="+carpetaBackend+":"+os.Getenv("LD_LIBRARY_PATH"))
+	hijo.Env = entornoHijo(carpetaBackend, flota, flotaNombre)
 	hijo.Stdout = os.Stdout
 	hijo.Stderr = os.Stderr
 	if err := hijo.Start(); err != nil {
@@ -150,12 +170,40 @@ func correr(datos, backend, direccion, rutaClave, nombre, par, peticion, mensaje
 		_ = hijo.Process.Kill()
 		return err
 	}
-	if login.Error != "" && login.Error != "node is already running" {
+	if login.Error != "" && login.Error != "node is already running" && flota != "" && len(cuentas) > 0 {
+		// Rescate: el login murió (la configuración guardada quedó a
+		// cero por un cambio de flota sin config la deja inválida),
+		// pero la base de la cuenta quedó abierta al intentarlo —
+		// se repara la configuración con la flota y se entra otra vez.
+		fmt.Println("puente: el login falló — reparando la configuración con la flota")
+		var errReparar error
+		if plantilla != "" {
+			errReparar = cli.repararConPlantilla(plantilla, datos, flotaNombre)
+		} else {
+			errReparar = cli.aplicarFlota(flotaNombre)
+		}
+		if errReparar != nil {
+			_ = hijo.Process.Kill()
+			return fmt.Errorf("reparando la flota %s: %w", flotaNombre, errReparar)
+		}
+		// La reparación quedó guardada, pero este backend ya probó un
+		// arranque fallido y un segundo login en el mismo proceso cae
+		// en un pánico de status-go (visto en campo en initProtocol).
+		// Se sale limpio: la próxima corrida entra con la config sana.
 		_ = hijo.Process.Kill()
-		return fmt.Errorf("login rechazado: %s", login.Error)
+		fmt.Println("puente: configuración reparada — corre el puente otra vez para entrar limpio")
+		return nil
 	}
-	if keyUID == "" {
-		keyUID = login.Account.KeyUID
+
+	// Con la sesión abierta y la configuración sana, la flota se
+	// aplica entera y queda guardada: las corridas siguientes ya
+	// nacen en la flota de la casa.
+	if flota != "" {
+		if err := cli.aplicarFlota(flotaNombre); err != nil {
+			_ = hijo.Process.Kill()
+			return fmt.Errorf("aplicando la flota %s: %w", flotaNombre, err)
+		}
+		fmt.Println("puente: flota de la cuenta:", flotaNombre)
 	}
 
 	if err := cli.llamarRPC("wakuext_startMessenger", []any{}); err != nil {
@@ -170,6 +218,26 @@ func correr(datos, backend, direccion, rutaClave, nombre, par, peticion, mensaje
 	}
 	abs, _ := filepath.Abs(datos)
 	fmt.Println("puente: datos en    ", abs)
+
+	if volcarConfig != "" {
+		cfg, err := cli.configNodo()
+		if err != nil {
+			_ = hijo.Process.Kill()
+			return err
+		}
+		b, err := json.MarshalIndent(cfg, "", "  ")
+		if err != nil {
+			_ = hijo.Process.Kill()
+			return err
+		}
+		if err := os.WriteFile(volcarConfig, b, 0o600); err != nil {
+			_ = hijo.Process.Kill()
+			return err
+		}
+		fmt.Println("puente: configuración volcada en", volcarConfig)
+		_ = hijo.Process.Kill()
+		return nil
+	}
 
 	// La conversación: escuchar siempre; hablar si hay par y algo que decir.
 	go consumirSenales(senales, cli, par, aceptar)

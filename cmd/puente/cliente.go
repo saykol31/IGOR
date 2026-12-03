@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"time"
 )
 
@@ -144,4 +145,107 @@ func (c *cliente) llamarRPCResultado(metodo string, params []any) (json.RawMessa
 func (c *cliente) llamarRPC(metodo string, params []any) error {
 	_, err := c.llamarRPCResultado(metodo, params)
 	return err
+}
+
+// peticionCambiarFlota es el cuerpo de /statusgo/SwitchFleetV2
+// (el SwitchFleet a secas está deprecado: el servidor devuelve 501).
+type peticionCambiarFlota struct {
+	Fleet      string `json:"fleet"`
+	ConfigJSON string `json:"configJSON"`
+}
+
+// cambiarFlota pasa la cuenta a la flota nombrada; queda guardado.
+// OJO: el backend guarda configJSON ENTERA como la configuración del
+// nodo — pasarla vacía la deja a cero y el siguiente login no arranca
+// (visto en campo: NetworkId y LogLevel en blanco). Por eso la única
+// vía de entrada es aplicarFlota, que pasa la configuración vigente.
+func (c *cliente) cambiarFlota(nombre, configJSON string) error {
+	_, err := c.post("/statusgo/SwitchFleetV2", peticionCambiarFlota{Fleet: nombre, ConfigJSON: configJSON})
+	return err
+}
+
+// configNodo lee la configuración del nodo guardada en la cuenta.
+func (c *cliente) configNodo() (map[string]any, error) {
+	b, err := json.Marshal(map[string]any{})
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.http.Post(c.base+"/statusgo/GetNodeConfig", "application/json", bytes.NewReader(b))
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	crudo, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+	var cfg map[string]any
+	if err := json.Unmarshal(crudo, &cfg); err != nil {
+		return nil, fmt.Errorf("GetNodeConfig devolvió algo ilegible: %w", err)
+	}
+	if e, ok := cfg["error"].(string); ok && e != "" {
+		return nil, fmt.Errorf("GetNodeConfig: %s", e)
+	}
+	return cfg, nil
+}
+
+// aplicarFlota deja la cuenta en la flota nombrada sin romper su
+// configuración: lee la vigente, le cambia la flota y la devuelve
+// entera por SwitchFleetV2. De paso repara los dos campos que un
+// cambio sin configuración dejó a cero (NetworkId y LogLevel), que
+// son los que la validación del nodo exige al arrancar.
+func (c *cliente) aplicarFlota(nombre string) error {
+	cfg, err := c.configNodo()
+	if err != nil {
+		return err
+	}
+	if id, ok := cfg["NetworkId"].(float64); !ok || id == 0 {
+		cfg["NetworkId"] = 1
+	}
+	switch cfg["LogLevel"] {
+	case "ERROR", "WARN", "INFO", "DEBUG", "TRACE":
+	default:
+		cfg["LogLevel"] = "INFO"
+	}
+	cluster, _ := cfg["ClusterConfig"].(map[string]any)
+	if cluster == nil {
+		cluster = map[string]any{}
+		cfg["ClusterConfig"] = cluster
+	}
+	cluster["Fleet"] = nombre
+	cluster["Enabled"] = true
+	b, err := json.Marshal(cfg)
+	if err != nil {
+		return err
+	}
+	return c.cambiarFlota(nombre, string(b))
+}
+
+// repararConPlantilla sustituye la configuración guardada por la de
+// una cuenta sana (la plantilla), ajustando su DataDir y su flota.
+// Es la cura cuando la guardada quedó incompleta: la de una cuenta
+// recién creada trae de fábrica todo lo que el arranque necesita
+// (p. ej. WakuV2 activo, sin lo cual no hay mensajero).
+func (c *cliente) repararConPlantilla(ruta, datos, nombre string) error {
+	crudo, err := os.ReadFile(ruta)
+	if err != nil {
+		return err
+	}
+	var cfg map[string]any
+	if err := json.Unmarshal(crudo, &cfg); err != nil {
+		return fmt.Errorf("la plantilla no es un JSON legible: %w", err)
+	}
+	cfg["DataDir"] = datos
+	cluster, _ := cfg["ClusterConfig"].(map[string]any)
+	if cluster == nil {
+		cluster = map[string]any{}
+		cfg["ClusterConfig"] = cluster
+	}
+	cluster["Fleet"] = nombre
+	cluster["Enabled"] = true
+	b, err := json.Marshal(cfg)
+	if err != nil {
+		return err
+	}
+	return c.cambiarFlota(nombre, string(b))
 }

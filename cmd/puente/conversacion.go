@@ -78,7 +78,7 @@ func presentarseYEnviar(cli *cliente, par, peticion, mensaje string) error {
 // rebanada 2 los intentos ni siquiera corrieron — la terminal que
 // escuchaba no llevaba -par y la condición lo exigía — y el silencio
 // lo disfrazó de fallo de la aceptación.
-func consumirSenales(senales *conexionSenales, cli *cliente, par string, aceptar bool) {
+func consumirSenales(senales *conexionSenales, cli *cliente, par string, aceptar bool, costura *costuraIgor) {
 	aceptado := false
 	intentos := 0
 	for crudo := range senales.mensajes {
@@ -97,6 +97,12 @@ func consumirSenales(senales *conexionSenales, cli *cliente, par string, aceptar
 			for _, m := range candidatos {
 				if m.Texto != "" {
 					fmt.Printf("puente: mensaje de %s: %s\n", corto(m.De), m.Texto)
+				}
+				// La costura: lo que el par autorizado escribe se le
+				// pasa a Igor como petición; su acuse y su respuesta
+				// vuelven solos por el WebSocket de Igor.
+				if costura != nil && par != "" && m.De == par && m.ContentType == 1 && m.Texto != "" {
+					costura.preguntar(m.Texto)
 				}
 				if aceptar && !aceptado && intentos < 6 && m.De != "" && (par == "" || m.De == par) {
 					intentos++

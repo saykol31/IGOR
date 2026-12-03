@@ -48,9 +48,11 @@ func main() {
 	flotaNombre := flag.String("flota-nombre", "casa.penabarro", "nombre de la flota dentro del JSON de -flota")
 	plantilla := flag.String("plantilla", "", "ruta de una configuración sana: en el rescate sustituye a la guardada")
 	volcarConfig := flag.String("volcar-config", "", "tras entrar, vuelca la configuración de la cuenta en esta ruta y sale")
+	igorURL := flag.String("igor", "", "base de la API de Igor (p. ej. http://127.0.0.1:8471): activa la costura")
+	igorClave := flag.String("igor-clave", "", "archivo con la llave de la API de Igor (para la costura)")
 	flag.Parse()
 
-	if err := correr(*datos, *backend, *direccion, *clave, *nombre, *par, *peticion, *mensaje, *aceptar, *flota, *flotaNombre, *plantilla, *volcarConfig); err != nil {
+	if err := correr(*datos, *backend, *direccion, *clave, *nombre, *par, *peticion, *mensaje, *aceptar, *flota, *flotaNombre, *plantilla, *volcarConfig, *igorURL, *igorClave); err != nil {
 		fmt.Fprintln(os.Stderr, "puente:", err)
 		os.Exit(1)
 	}
@@ -98,7 +100,7 @@ func leerClave(ruta string) (string, error) {
 	return clave, nil
 }
 
-func correr(datos, backend, direccion, rutaClave, nombre, par, peticion, mensaje string, aceptar bool, flota, flotaNombre, plantilla, volcarConfig string) error {
+func correr(datos, backend, direccion, rutaClave, nombre, par, peticion, mensaje string, aceptar bool, flota, flotaNombre, plantilla, volcarConfig, igorURL, igorClave string) error {
 	clave, err := leerClave(rutaClave)
 	if err != nil {
 		return err
@@ -240,7 +242,39 @@ func correr(datos, backend, direccion, rutaClave, nombre, par, peticion, mensaje
 	}
 
 	// La conversación: escuchar siempre; hablar si hay par y algo que decir.
-	go consumirSenales(senales, cli, par, aceptar)
+	// La costura con Igor (4b-1): con -igor puesto, lo que el par
+	// autorizado escriba se le pasa a Igor como petición, y su
+	// acuse y su respuesta vuelven al chat por su WebSocket.
+	var costura *costuraIgor
+	if igorURL != "" {
+		if par == "" {
+			_ = hijo.Process.Kill()
+			return fmt.Errorf("la costura exige -par: solo el par autorizado habla con Igor")
+		}
+		claveIgor, err := leerClave(igorClave)
+		if err != nil {
+			_ = hijo.Process.Kill()
+			return err
+		}
+		if err := cli.llamarRPC("wakuext_createOneToOneChat", []any{map[string]any{"id": par}}); err != nil {
+			_ = hijo.Process.Kill()
+			return fmt.Errorf("abriendo el chat con el par: %w", err)
+		}
+		costura, err = conectarIgor(igorURL, claveIgor, func(texto string) {
+			if err := cli.llamarRPC("wakuext_sendChatMessage", []any{map[string]any{"chatId": par, "text": texto, "contentType": 1}}); err != nil {
+				fmt.Println("puente: no pude contestar en el chat:", err)
+			}
+		})
+		if err != nil {
+			// Sin Igor en pie, el puente sigue escuchando, sin costura.
+			fmt.Println("puente: no pude coser con Igor:", err)
+			costura = nil
+		} else {
+			fmt.Println("puente: costura con Igor en", igorURL)
+		}
+	}
+
+	go consumirSenales(senales, cli, par, aceptar, costura)
 	if par != "" && (peticion != "" || mensaje != "") {
 		if err := presentarseYEnviar(cli, par, peticion, mensaje); err != nil {
 			_ = hijo.Process.Kill()

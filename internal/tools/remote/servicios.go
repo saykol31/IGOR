@@ -16,12 +16,13 @@ import (
 // unidad cruzada con su motor (docker info), Samba como unidad
 // cruzada con los compartidos que su configuración sirve
 // (testparm), poste como contenedor cruzado con su salud
-// interna y su saludo SMTP y jellyfin como contenedor con su
-// sonda. Es lectura pura por SSH; si el brazo no llega, todos
-// se declaran desconocidos con el motivo — el hueco se
-// registra, nunca se disfraza (R-6).
+// interna y su saludo SMTP, jellyfin como contenedor con su
+// sonda e immich como servicio de cuatro piezas con su ping.
+// Es lectura pura por SSH; si el brazo no llega, todos se
+// declaran desconocidos con el motivo — el hueco se registra,
+// nunca se disfraza (R-6).
 func (b *Brazo) ServiciosRemotos(ctx context.Context) []contrato.Servicio {
-	salida, err := b.EjecutarSSH(ctx, "systemctl is-active docker; systemctl is-active smbd; docker ps -a --format '{{.Names}}|{{.State}}'; echo \"HOST|$(cut -d' ' -f1 /proc/uptime)|$(cut -d' ' -f1 /proc/loadavg)\"; testparm -s 2>/dev/null | sed -n 's/^\\[\\(.*\\)\\]$/SHARE|\\1/p'; docker info --format 'ENGINE|{{.ServerVersion}}|{{.Containers}}|{{.ContainersRunning}}|{{.ContainersStopped}}' 2>/dev/null; docker inspect --format 'HEALTH|{{if .State.Health}}{{.State.Health.Status}}{{end}}' poste 2>/dev/null; timeout 3 bash -c 'exec 3<>/dev/tcp/127.0.0.1/25; IFS= read -r l <&3; echo \"MAIL|$l\"' 2>/dev/null")
+	salida, err := b.EjecutarSSH(ctx, "systemctl is-active docker; systemctl is-active smbd; docker ps -a --format '{{.Names}}|{{.State}}'; echo \"HOST|$(cut -d' ' -f1 /proc/uptime)|$(cut -d' ' -f1 /proc/loadavg)\"; testparm -s 2>/dev/null | sed -n 's/^\\[\\(.*\\)\\]$/SHARE|\\1/p'; docker info --format 'ENGINE|{{.ServerVersion}}|{{.Containers}}|{{.ContainersRunning}}|{{.ContainersStopped}}' 2>/dev/null; docker inspect --format 'HEALTH|{{if .State.Health}}{{.State.Health.Status}}{{end}}' poste 2>/dev/null; timeout 3 bash -c 'exec 3<>/dev/tcp/127.0.0.1/25; IFS= read -r l <&3; echo \"MAIL|$l\"' 2>/dev/null; docker inspect --format 'IMMICH|{{.Name}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}sin chequeo{{end}}' immich_server immich_postgres immich_machine_learning immich_redis 2>/dev/null; echo \"PING|$(curl -s --max-time 3 http://127.0.0.1:2283/api/server/ping)\"")
 	if err != nil && strings.TrimSpace(salida) == "" {
 		detalle := "sin pulso por SSH: " + err.Error()
 		return []contrato.Servicio{
@@ -30,6 +31,7 @@ func (b *Brazo) ServiciosRemotos(ctx context.Context) []contrato.Servicio {
 			{Nombre: "samba", Estado: "desconocido", Detalle: detalle},
 			{Nombre: "poste", Estado: "desconocido", Detalle: detalle},
 			{Nombre: "jellyfin", Estado: "desconocido", Detalle: detalle},
+			{Nombre: "immich", Estado: "desconocido", Detalle: detalle},
 		}
 	}
 	return interpretarServicios(salida)
@@ -81,8 +83,8 @@ func textoServicios(lista []contrato.Servicio) string {
 // líneas son las unidades (docker, samba), detrás vienen los
 // contenedores como nombre|estado, la línea HOST del servidor,
 // las líneas SHARE| de los compartidos de Samba, la línea
-// ENGINE| del motor Docker y las líneas HEALTH| y MAIL| de
-// poste.
+// ENGINE| del motor Docker, las líneas HEALTH| y MAIL| de
+// poste y las líneas IMMICH| y PING| de Immich.
 func interpretarServicios(salida string) []contrato.Servicio {
 	var lineas []string
 	for _, l := range strings.Split(salida, "\n") {
@@ -110,6 +112,7 @@ func interpretarServicios(salida string) []contrato.Servicio {
 		componerSamba(samba, detSamba, lineas),
 		componerPoste(estadoContenedor(lineas, "poste"), lineas),
 		estadoContenedor(lineas, "jellyfin"),
+		componerImmich(lineas),
 	}
 	if omv, ok := estadoServidor(lineas); ok {
 		servicios = append([]contrato.Servicio{omv}, servicios...)
@@ -341,4 +344,77 @@ func lineaBanner(lineas []string) string {
 		}
 	}
 	return ""
+}
+
+// componerImmich compone el servicio de fotos desde sus cuatro
+// piezas — server, postgres, machine learning y redis — y la
+// respuesta de su API. Server, postgres y redis SON el
+// servicio: sin cualquiera de las tres no hay biblioteca que
+// servir. Machine learning es la búsqueda inteligente: si cae,
+// las fotos siguen sirviendo y el detalle lo dice — no tumba
+// al servicio, pero jamás se esconde.
+func componerImmich(lineas []string) contrato.Servicio {
+	s := contrato.Servicio{Nombre: "immich", Estado: "activo"}
+	saludes := saludesImmich(lineas)
+	for _, nombre := range []string{"immich_server", "immich_postgres", "immich_redis"} {
+		pieza := estadoContenedor(lineas, nombre)
+		if pieza.Estado == "desconocido" {
+			s.Estado, s.Detalle = "desconocido", "sin contenedor "+nombre
+			return s
+		}
+		if pieza.Estado == "caido" {
+			s.Estado, s.Detalle = "caido", nombre+": "+pieza.Detalle
+			return s
+		}
+		switch saludes[nombre] {
+		case "unhealthy":
+			s.Estado, s.Detalle = "caido", nombre+" se dice no sano"
+			return s
+		case "starting":
+			s.Estado, s.Detalle = "desconocido", nombre+" aún está arrancando su chequeo"
+			return s
+		}
+	}
+	if !pingImmich(lineas) {
+		s.Estado, s.Detalle = "desconocido", "las piezas corren pero su API no contesta"
+		return s
+	}
+	ml := estadoContenedor(lineas, "immich_machine_learning")
+	switch {
+	case ml.Estado == "caido" || saludes["immich_machine_learning"] == "unhealthy":
+		s.Detalle = "la API contesta · machine learning caído: las fotos sirven, la búsqueda inteligente no"
+	case ml.Estado != "activo":
+		s.Detalle = "la API contesta · machine learning sin verificar"
+	default:
+		s.Detalle = "sus cuatro piezas en pie · la API contesta"
+	}
+	return s
+}
+
+// saludesImmich lee las líneas IMMICH|nombre|salud del pulso:
+// la salud que cada pieza de Immich se da a sí misma.
+func saludesImmich(lineas []string) map[string]string {
+	saludes := map[string]string{}
+	for _, l := range lineas {
+		resto, ok := strings.CutPrefix(l, "IMMICH|")
+		if !ok {
+			continue
+		}
+		nombre, salud, ok := strings.Cut(resto, "|")
+		if !ok {
+			continue
+		}
+		saludes[strings.TrimPrefix(nombre, "/")] = salud
+	}
+	return saludes
+}
+
+// pingImmich dice si la API de Immich contestó pong a su ping.
+func pingImmich(lineas []string) bool {
+	for _, l := range lineas {
+		if resto, ok := strings.CutPrefix(l, "PING|"); ok && strings.Contains(resto, "\"pong\"") {
+			return true
+		}
+	}
+	return false
 }

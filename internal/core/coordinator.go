@@ -219,7 +219,7 @@ func (c *Coordinador) responder(ctx context.Context, pet Peticion, convID int64,
 // de los que el brazo vigila en la Legion: su estado es una
 // consulta cerrada, con una herramienta que lo lee de verdad.
 func nombraServicioDeLaCasa(minusculas string) bool {
-	for _, nombre := range []string{"jellyfin", "poste", "samba", "docker", "omv", "legion", "servidor"} {
+	for _, nombre := range []string{"jellyfin", "poste", "samba", "docker", "omv", "legion", "servidor", "immich"} {
 		if strings.Contains(minusculas, nombre) {
 			return true
 		}

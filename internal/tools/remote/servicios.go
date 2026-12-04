@@ -18,12 +18,13 @@ import (
 // (testparm), poste como contenedor cruzado con su salud
 // interna y su saludo SMTP, jellyfin como contenedor con su
 // sonda, immich como servicio de cuatro piezas con su ping y
-// qbittorrent como servicio de dos contenedores con su túnel.
+// qbittorrent como servicio de dos contenedores con su túnel
+// y llama como contenedor cruzado con su salud y su respuesta.
 // Es lectura pura por SSH; si el brazo no llega, todos se
 // declaran desconocidos con el motivo — el hueco se registra,
 // nunca se disfraza (R-6).
 func (b *Brazo) ServiciosRemotos(ctx context.Context) []contrato.Servicio {
-	salida, err := b.EjecutarSSH(ctx, "systemctl is-active docker; systemctl is-active smbd; docker ps -a --format '{{.Names}}|{{.State}}'; echo \"HOST|$(cut -d' ' -f1 /proc/uptime)|$(cut -d' ' -f1 /proc/loadavg)\"; testparm -s 2>/dev/null | sed -n 's/^\\[\\(.*\\)\\]$/SHARE|\\1/p'; docker info --format 'ENGINE|{{.ServerVersion}}|{{.Containers}}|{{.ContainersRunning}}|{{.ContainersStopped}}' 2>/dev/null; docker inspect --format 'HEALTH|{{if .State.Health}}{{.State.Health.Status}}{{end}}' poste 2>/dev/null; timeout 3 bash -c 'exec 3<>/dev/tcp/127.0.0.1/25; IFS= read -r l <&3; echo \"MAIL|$l\"' 2>/dev/null; docker inspect --format 'IMMICH|{{.Name}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}sin chequeo{{end}}' immich_server immich_postgres immich_machine_learning immich_redis 2>/dev/null; echo \"PING|$(curl -s --max-time 3 http://127.0.0.1:2283/api/server/ping)\"; docker inspect --format 'VPN|{{if .State.Health}}{{.State.Health.Status}}{{else}}sin chequeo{{end}}' gluetun 2>/dev/null; echo \"TUNEL|$(docker exec gluetun wget -q -O- -T 5 https://ipinfo.io/ip 2>/dev/null)\"; echo \"PANEL|$(curl -s --max-time 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:8085/)\"")
+	salida, err := b.EjecutarSSH(ctx, "systemctl is-active docker; systemctl is-active smbd; docker ps -a --format '{{.Names}}|{{.State}}'; echo \"HOST|$(cut -d' ' -f1 /proc/uptime)|$(cut -d' ' -f1 /proc/loadavg)\"; testparm -s 2>/dev/null | sed -n 's/^\\[\\(.*\\)\\]$/SHARE|\\1/p'; docker info --format 'ENGINE|{{.ServerVersion}}|{{.Containers}}|{{.ContainersRunning}}|{{.ContainersStopped}}' 2>/dev/null; docker inspect --format 'HEALTH|{{if .State.Health}}{{.State.Health.Status}}{{end}}' poste 2>/dev/null; timeout 3 bash -c 'exec 3<>/dev/tcp/127.0.0.1/25; IFS= read -r l <&3; echo \"MAIL|$l\"' 2>/dev/null; docker inspect --format 'IMMICH|{{.Name}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}sin chequeo{{end}}' immich_server immich_postgres immich_machine_learning immich_redis 2>/dev/null; echo \"PING|$(curl -s --max-time 3 http://127.0.0.1:2283/api/server/ping)\"; docker inspect --format 'VPN|{{if .State.Health}}{{.State.Health.Status}}{{else}}sin chequeo{{end}}' gluetun 2>/dev/null; echo \"TUNEL|$(docker exec gluetun wget -q -O- -T 5 https://ipinfo.io/ip 2>/dev/null)\"; echo \"PANEL|$(curl -s --max-time 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:8085/)\"; docker inspect --format 'LLAMA|{{if .State.Health}}{{.State.Health.Status}}{{else}}sin chequeo{{end}}' llama 2>/dev/null; echo \"CEREBRO|$(curl -s --max-time 3 http://127.0.0.1:8081/health)\"; echo \"MODELO|$(curl -s --max-time 3 http://127.0.0.1:8081/props | jq -r '.model_path // empty' 2>/dev/null | sed 's/.*\\///')\"")
 	if err != nil && strings.TrimSpace(salida) == "" {
 		detalle := "sin pulso por SSH: " + err.Error()
 		return []contrato.Servicio{
@@ -34,6 +35,7 @@ func (b *Brazo) ServiciosRemotos(ctx context.Context) []contrato.Servicio {
 			{Nombre: "jellyfin", Estado: "desconocido", Detalle: detalle},
 			{Nombre: "immich", Estado: "desconocido", Detalle: detalle},
 			{Nombre: "qbittorrent", Estado: "desconocido", Detalle: detalle},
+			{Nombre: "llama", Estado: "desconocido", Detalle: detalle},
 		}
 	}
 	return interpretarServicios(salida)
@@ -87,7 +89,8 @@ func textoServicios(lista []contrato.Servicio) string {
 // las líneas SHARE| de los compartidos de Samba, la línea
 // ENGINE| del motor Docker, las líneas HEALTH| y MAIL| de
 // poste, las líneas IMMICH| y PING| de Immich y las líneas
-// VPN|, TUNEL| y PANEL| de las descargas.
+// VPN|, TUNEL| y PANEL| de las descargas y las líneas LLAMA|,
+// CEREBRO| y MODELO| del cerebro.
 func interpretarServicios(salida string) []contrato.Servicio {
 	var lineas []string
 	for _, l := range strings.Split(salida, "\n") {
@@ -117,6 +120,7 @@ func interpretarServicios(salida string) []contrato.Servicio {
 		estadoContenedor(lineas, "jellyfin"),
 		componerImmich(lineas),
 		componerQbittorrent(lineas),
+		componerLlama(lineas),
 	}
 	if omv, ok := estadoServidor(lineas); ok {
 		servicios = append([]contrato.Servicio{omv}, servicios...)
@@ -487,6 +491,86 @@ func lineaPanel(lineas []string) string {
 	for _, l := range lineas {
 		if resto, ok := strings.CutPrefix(l, "PANEL|"); ok {
 			return resto
+		}
+	}
+	return ""
+}
+
+// componerLlama compone el servicio del cerebro: el
+// contenedor llama cruzado con su chequeo interno y con su
+// propia respuesta en /health, donde dice si está listo o
+// cargando el modelo. Lo lee el brazo desde fuera — el cerebro
+// no se autodiagnostica.
+func componerLlama(lineas []string) contrato.Servicio {
+	s := contrato.Servicio{Nombre: "llama", Estado: "activo"}
+	cont := estadoContenedor(lineas, "llama")
+	if cont.Estado == "desconocido" {
+		s.Estado, s.Detalle = "desconocido", "sin contenedor llama"
+		return s
+	}
+	if cont.Estado == "caido" {
+		s.Estado, s.Detalle = "caido", "llama: "+cont.Detalle
+		return s
+	}
+	switch saludLlama(lineas) {
+	case "unhealthy":
+		s.Estado, s.Detalle = "caido", "su chequeo interno dice: no sano"
+		return s
+	case "starting":
+		s.Estado, s.Detalle = "desconocido", "su chequeo interno aún está arrancando"
+		return s
+	}
+	switch estadoCerebro(lineas) {
+	case "ok":
+		s.Detalle = "el cerebro contesta"
+		if m := lineaModelo(lineas); m != "" {
+			s.Detalle += " · modelo " + m
+		}
+		return s
+	case "cargando":
+		s.Estado, s.Detalle = "desconocido", "el modelo aún está cargando"
+		return s
+	}
+	s.Estado, s.Detalle = "desconocido", "el contenedor corre pero el cerebro no contestó"
+	return s
+}
+
+// saludLlama lee la línea LLAMA|salud del pulso: la salud que
+// el contenedor del cerebro se da a sí mismo; sin línea, vacía.
+func saludLlama(lineas []string) string {
+	for _, l := range lineas {
+		if resto, ok := strings.CutPrefix(l, "LLAMA|"); ok {
+			return resto
+		}
+	}
+	return ""
+}
+
+// estadoCerebro lee la línea CEREBRO| del pulso, la respuesta
+// de /health: "ok" si el cerebro está listo, "cargando" si el
+// modelo aún viene de camino, "" si nadie contestó.
+func estadoCerebro(lineas []string) string {
+	for _, l := range lineas {
+		resto, ok := strings.CutPrefix(l, "CEREBRO|")
+		if !ok {
+			continue
+		}
+		if strings.Contains(resto, "\"status\":\"ok\"") {
+			return "ok"
+		}
+		if strings.Contains(resto, "loading") {
+			return "cargando"
+		}
+	}
+	return ""
+}
+
+// lineaModelo lee la línea MODELO|archivo del pulso: el modelo
+// cargado en el cerebro, sin la extensión del archivo.
+func lineaModelo(lineas []string) string {
+	for _, l := range lineas {
+		if resto, ok := strings.CutPrefix(l, "MODELO|"); ok {
+			return strings.TrimSuffix(resto, ".gguf")
 		}
 	}
 	return ""

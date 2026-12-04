@@ -48,8 +48,13 @@ func TestComponerQbittorrent(t *testing.T) {
 func TestInterpretarServiciosDescargasCompuestas(t *testing.T) {
 	salida := "active\nactive\nposte|running\njellyfin|running\nqbittorrent|running\ngluetun|running\nVPN|healthy\nTUNEL|95.173.217.40\nPANEL|200\n"
 	lista := interpretarServicios(salida)
-	ultimo := lista[len(lista)-1]
-	if ultimo.Nombre != "qbittorrent" || ultimo.Estado != "activo" {
-		t.Fatalf("las descargas cierran la lista, activas: %+v", ultimo)
+	for _, s := range lista {
+		if s.Nombre == "qbittorrent" {
+			if s.Estado != "activo" {
+				t.Fatalf("las descargas activas en la lista: %+v", s)
+			}
+			return
+		}
 	}
+	t.Fatal("qbittorrent está en la lista")
 }

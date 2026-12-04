@@ -22,6 +22,7 @@ func TestNombraServicioDeLaCasa(t *testing.T) {
 		"¿cómo está jellyfin?",
 		"¿cómo está immich?",
 		"¿cómo está qbittorrent?",
+		"¿cómo está el cerebro?",
 		"¿cómo está el servidor?",
 		"la legion no responde",
 		"el poste no responde",

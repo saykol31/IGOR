@@ -9,6 +9,14 @@
 //
 // La costura pasa al chat los dos carriles y, de paso, los demás
 // eventos (alertas, trabajos): es el flujo 2, Igor llamando.
+//
+// La correlación va por ID, no por contador: cada petición sale
+// con su ID y la respuesta y el acuse lo traen de vuelta. Y los
+// eventos viajan con la outbox de Igor: al conectar, la costura
+// declara su marca de agua (?desde=N) y recibe lo no confirmado;
+// al procesar cada evento, confirma la marca contigua
+// ({"confirmar_hasta": N}) y la guarda en disco, para que una
+// reconexión recupere lo pendiente en vez de perderlo.
 package main
 
 import (
@@ -20,6 +28,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -27,13 +36,33 @@ import (
 
 // mensajeIgor es lo que baja por el WebSocket de Igor: un evento de
 // su difusor (con tipo) o la respuesta de una petición (con texto o
-// error). Las dos formas se distinguen por el campo tipo.
+// error). Las dos formas se distinguen por el campo tipo. El campo
+// id es de dos naturalezas: en un evento es su ID de outbox
+// (número); en una respuesta es el ID de la petición (texto). Se
+// lee crudo y cada forma lo interpreta.
 type mensajeIgor struct {
-	Tipo    string `json:"tipo"`
-	Titulo  string `json:"titulo"`
-	Detalle string `json:"detalle"`
-	Texto   string `json:"texto"`
-	Error   string `json:"error"`
+	Tipo       string          `json:"tipo"`
+	Titulo     string          `json:"titulo"`
+	Detalle    string          `json:"detalle"`
+	Texto      string          `json:"texto"`
+	Error      string          `json:"error"`
+	PeticionID string          `json:"peticion_id"`
+	IDCrudo    json.RawMessage `json:"id"`
+}
+
+// idEvento interpreta el id como ID de outbox (solo en eventos).
+func (m mensajeIgor) idEvento() int64 {
+	var n int64
+	_ = json.Unmarshal(m.IDCrudo, &n)
+	return n
+}
+
+// idRespuesta interpreta el id como ID de petición (solo en
+// respuestas).
+func (m mensajeIgor) idRespuesta() string {
+	var s string
+	_ = json.Unmarshal(m.IDCrudo, &s)
+	return s
 }
 
 // costuraIgor es la conexión viva con Igor y el paso de mensajes
@@ -42,15 +71,23 @@ type costuraIgor struct {
 	conn      net.Conn
 	responder func(texto string)
 
-	mu      sync.Mutex
-	enVuelo int
+	mu         sync.Mutex
+	pendientes map[string]bool // peticiones en vuelo, por su ID
+	secuencia  uint64
+	marca      int64 // marca de agua de la outbox: confirmada hasta aquí, sin huecos
+	vistos     map[int64]bool
+	rutaMarca  string
 }
 
 // conectarIgor abre el WebSocket de Igor y deja la escucha corriendo.
-func conectarIgor(base, clave string, responder func(texto string)) (*costuraIgor, error) {
+func conectarIgor(base, clave, rutaMarca string, responder func(texto string)) (*costuraIgor, error) {
+	marca := leerMarca(rutaMarca)
 	u, err := url.Parse(strings.TrimSuffix(base, "/") + "/eventos")
 	if err != nil {
 		return nil, fmt.Errorf("dirección de Igor ilegible: %w", err)
+	}
+	if marca > 0 {
+		u.RawQuery = fmt.Sprintf("desde=%d", marca)
 	}
 	conn, err := net.Dial("tcp", u.Host)
 	if err != nil {
@@ -61,10 +98,44 @@ func conectarIgor(base, clave string, responder func(texto string)) (*costuraIgo
 		conn.Close()
 		return nil, err
 	}
-	c := &costuraIgor{conn: conn, responder: responder}
+	c := &costuraIgor{
+		conn: conn, responder: responder,
+		pendientes: map[string]bool{}, vistos: map[int64]bool{},
+		marca: marca, rutaMarca: rutaMarca,
+	}
 	go c.escuchar(lector)
 	go c.pulso()
 	return c, nil
+}
+
+// leerMarca lee la marca de agua guardada; sin archivo o ilegible,
+// cero: la reposición pedirá todo lo no confirmado.
+func leerMarca(ruta string) int64 {
+	if ruta == "" {
+		return 0
+	}
+	datos, err := os.ReadFile(ruta)
+	if err != nil {
+		return 0
+	}
+	var n int64
+	if _, err := fmt.Sscanf(strings.TrimSpace(string(datos)), "%d", &n); err != nil || n < 0 {
+		return 0
+	}
+	return n
+}
+
+// guardarMarca persiste la marca de agua (temporal y renombre:
+// un corte a mitad de escritura no deja una marca ilegible).
+func (c *costuraIgor) guardarMarca() {
+	if c.rutaMarca == "" {
+		return
+	}
+	tmp := c.rutaMarca + ".tmp"
+	if err := os.WriteFile(tmp, []byte(fmt.Sprintf("%d\n", c.marca)), 0o644); err != nil {
+		return
+	}
+	_ = os.Rename(tmp, c.rutaMarca)
 }
 
 // apretónDeManosIgor es el apretón de senales.go con la cabecera de
@@ -101,20 +172,61 @@ func apretónDeManosIgor(conn net.Conn, lector *bufio.Reader, u *url.URL, clave 
 	}
 }
 
-// preguntar le pasa una petición a Igor por el WebSocket.
+// preguntar le pasa una petición a Igor por el WebSocket, con
+// su ID propio: el acuse y la respuesta lo traerán de vuelta y
+// la costura los casa por él, no por orden de llegada.
 func (c *costuraIgor) preguntar(texto string) {
-	b, err := json.Marshal(map[string]string{"texto": texto})
+	c.mu.Lock()
+	c.secuencia++
+	id := fmt.Sprintf("p-%d-%d", time.Now().UnixNano(), c.secuencia)
+	c.pendientes[id] = true
+	c.mu.Unlock()
+	b, err := json.Marshal(map[string]string{"id": id, "texto": texto})
 	if err != nil {
 		return
 	}
-	c.mu.Lock()
-	c.enVuelo++
-	c.mu.Unlock()
 	if _, err := c.conn.Write(marcoCliente(1, b)); err != nil {
 		fmt.Println("puente: no pude preguntar a Igor:", err)
 		c.mu.Lock()
-		c.enVuelo--
+		delete(c.pendientes, id)
 		c.mu.Unlock()
+	}
+}
+
+// registrarEvento anota un evento recibido de la outbox: avanza
+// la marca de agua solo por terreno contiguo (un evento que
+// llega por delante de un hueco espera en vistos), la persiste
+// y la confirma a Igor. Sin ID (un Igor sin outbox) no hay nada
+// que confirmar.
+func (c *costuraIgor) registrarEvento(id int64) {
+	if id <= 0 {
+		return
+	}
+	c.mu.Lock()
+	if c.vistos == nil {
+		c.vistos = map[int64]bool{}
+	}
+	if id <= c.marca {
+		c.mu.Unlock()
+		return
+	}
+	if id == c.marca+1 {
+		c.marca = id
+		for c.vistos[c.marca+1] {
+			delete(c.vistos, c.marca+1)
+			c.marca++
+		}
+	} else {
+		c.vistos[id] = true
+		c.mu.Unlock()
+		return
+	}
+	marca := c.marca
+	c.mu.Unlock()
+	c.guardarMarca()
+	if c.conn != nil {
+		b, _ := json.Marshal(map[string]int64{"confirmar_hasta": marca})
+		_, _ = c.conn.Write(marcoCliente(1, b))
 	}
 }
 
@@ -156,13 +268,20 @@ func (c *costuraIgor) procesar(carga []byte) {
 	}
 	switch {
 	case m.Tipo == "acuse":
+		c.registrarEvento(m.idEvento())
+		// El acuse solo se dice si es de una petición en vuelo:
+		// por su ID; sin ID (un Igor viejo), vale que haya alguna.
 		c.mu.Lock()
-		vuela := c.enVuelo > 0
+		vuela := len(c.pendientes) > 0
+		if m.PeticionID != "" {
+			vuela = c.pendientes[m.PeticionID]
+		}
 		c.mu.Unlock()
 		if vuela && m.Titulo != "" {
 			c.responder(m.Titulo)
 		}
 	case m.Tipo != "":
+		c.registrarEvento(m.idEvento())
 		texto := m.Titulo
 		if m.Detalle != "" && m.Detalle != m.Titulo {
 			texto += " — " + m.Detalle
@@ -171,9 +290,16 @@ func (c *costuraIgor) procesar(carga []byte) {
 			c.responder(texto)
 		}
 	default:
+		// La respuesta cierra su petición: sale del registro
+		// por su ID; sin ID, cierra cualquiera en vuelo.
 		c.mu.Lock()
-		if c.enVuelo > 0 {
-			c.enVuelo--
+		if id := m.idRespuesta(); id != "" {
+			delete(c.pendientes, id)
+		} else {
+			for k := range c.pendientes {
+				delete(c.pendientes, k)
+				break
+			}
 		}
 		c.mu.Unlock()
 		texto := m.Texto

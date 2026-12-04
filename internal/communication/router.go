@@ -36,7 +36,7 @@ func (e *Enrutador) Atender(ctx context.Context, p PeticionEntrante) RespuestaSa
 	// siempre. El cliente que escucha eventos oye a Igor
 	// acusar recibo antes de que la respuesta exista.
 	if frase := e.banco.Decir("recibo"); frase != "" {
-		e.difusor.Publicar(Evento{Tipo: "acuse", Titulo: frase, Detalle: "recibo"})
+		e.difusor.Publicar(Evento{Tipo: "acuse", Titulo: frase, Detalle: "recibo", PeticionID: p.ID})
 	}
 	texto, err := e.coordinador.Atender(ctx, p.ComoPeticion(), p.Texto)
 	if err != nil {

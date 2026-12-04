@@ -6,6 +6,29 @@ import (
 	"igor/internal/planner"
 )
 
+// Los estados que la cola anuncia de cada trabajo (el
+// vocabulario de los acuses de estado): la tarea nace aceptada
+// y en cola, se ejecuta, se verifica y cierra cumplida, fallida
+// o no verificable; si la puerta la detiene por falta de
+// permiso, espera autorización.
+const (
+	EstadoAceptado              = "aceptado"
+	EstadoEnCola                = "en-cola"
+	EstadoEjecutando            = "ejecutando"
+	EstadoEsperandoAutorizacion = "esperando-autorizacion"
+	EstadoVerificando           = "verificando"
+	EstadoCumplido              = "cumplido"
+	EstadoFallido               = "fallido"
+	EstadoNoVerificable         = "no-verificable"
+)
+
+// AvisadorTrabajos recibe los cambios de estado de las tareas
+// para anunciarlos fuera (el difusor, por el adaptador de la
+// capa de comunicación). La cola no sabe quién escucha.
+type AvisadorTrabajos interface {
+	AvisarTrabajo(id int64, titulo, estado string)
+}
+
 // Trabajo es un plan encargado a la cola, con la petición que lo
 // parió (quién lo pidió y con qué aprobación viajaba).
 type Trabajo struct {

@@ -50,9 +50,10 @@ func main() {
 	volcarConfig := flag.String("volcar-config", "", "tras entrar, vuelca la configuración de la cuenta en esta ruta y sale")
 	igorURL := flag.String("igor", "", "base de la API de Igor (p. ej. http://127.0.0.1:8471): activa la costura")
 	igorClave := flag.String("igor-clave", "", "archivo con la llave de la API de Igor (para la costura)")
+	outboxMarca := flag.String("outbox-marca", getenv("PUENTE_OUTBOX_MARCA", "/Igor/puente/outbox.marca"), "archivo de la marca de agua de la outbox de Igor (la costura la guarda y la retoma al reconectar)")
 	flag.Parse()
 
-	if err := correr(*datos, *backend, *direccion, *clave, *nombre, *par, *peticion, *mensaje, *aceptar, *flota, *flotaNombre, *plantilla, *volcarConfig, *igorURL, *igorClave); err != nil {
+	if err := correr(*datos, *backend, *direccion, *clave, *nombre, *par, *peticion, *mensaje, *aceptar, *flota, *flotaNombre, *plantilla, *volcarConfig, *igorURL, *igorClave, *outboxMarca); err != nil {
 		fmt.Fprintln(os.Stderr, "puente:", err)
 		os.Exit(1)
 	}
@@ -100,7 +101,7 @@ func leerClave(ruta string) (string, error) {
 	return clave, nil
 }
 
-func correr(datos, backend, direccion, rutaClave, nombre, par, peticion, mensaje string, aceptar bool, flota, flotaNombre, plantilla, volcarConfig, igorURL, igorClave string) error {
+func correr(datos, backend, direccion, rutaClave, nombre, par, peticion, mensaje string, aceptar bool, flota, flotaNombre, plantilla, volcarConfig, igorURL, igorClave, outboxMarca string) error {
 	clave, err := leerClave(rutaClave)
 	if err != nil {
 		return err
@@ -260,7 +261,7 @@ func correr(datos, backend, direccion, rutaClave, nombre, par, peticion, mensaje
 			_ = hijo.Process.Kill()
 			return fmt.Errorf("abriendo el chat con el par: %w", err)
 		}
-		costura, err = conectarIgor(igorURL, claveIgor, func(texto string) {
+		costura, err = conectarIgor(igorURL, claveIgor, outboxMarca, func(texto string) {
 			if err := cli.llamarRPC("wakuext_sendChatMessage", []any{map[string]any{"chatId": par, "text": texto, "contentType": 1}}); err != nil {
 				fmt.Println("puente: no pude contestar en el chat:", err)
 			}

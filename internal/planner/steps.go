@@ -37,12 +37,25 @@ type ResultadoPaso struct {
 }
 
 // Informe es el resultado completo de ejecutar un plan.
+// Las clases de detención de un plan que no se completó: la
+// puerta lo frenó por falta de permiso (espera autorización) o
+// la verificación no pudo demostrar el resultado (no
+// verificable). Cualquier otra detención es un fallo.
+const (
+	DetencionPuerta       = "puerta"
+	DetencionVerificacion = "verificacion"
+)
+
 type Informe struct {
 	Tarea      string          `json:"tarea"`
 	Pasos      []ResultadoPaso `json:"pasos"`
 	Completo   bool            `json:"completo"`
 	DetenidoEn int             `json:"detenido_en,omitempty"` // paso que frenó el plan, si lo hubo
 	Motivo     string          `json:"motivo,omitempty"`
+	// Detencion clasifica la parada cuando el plan no se
+	// completó: DetencionPuerta o DetencionVerificacion;
+	// vacía para cualquier otro fallo.
+	Detencion string `json:"detencion,omitempty"`
 }
 
 // Texto resume el informe para el informe mayor y la conversación.

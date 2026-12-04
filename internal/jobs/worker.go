@@ -107,7 +107,8 @@ func (t *Trabajador) atenderUno(ctx context.Context) (bool, error) {
 	// en él (B-04) — seguirCiclo puede encolar la vuelta
 	// que sigue antes de devolverlo.
 	resultado := t.seguirCiclo(ctx, trabajo, inf)
-	if inf.Completo {
+	switch {
+	case inf.Completo:
 		// El cierre es UNA escritura (C-08): reclamada →
 		// verificada, sin estado intermedio que un corte
 		// pudiera dejar huérfano.
@@ -115,7 +116,21 @@ func (t *Trabajador) atenderUno(ctx context.Context) (bool, error) {
 		if t.bitacora != nil {
 			t.bitacora.Evento("trabajo", "verificado «"+trabajo.Plan.Titulo+"»")
 		}
-	} else {
+	case inf.Detencion == planner.DetencionPuerta:
+		// La puerta lo frenó por falta de permiso: la tarea
+		// no fracasó — espera el fallo de Esequiel.
+		_, _ = t.cola.MarcarEnEspera(ctx, id, resultado)
+		if t.bitacora != nil {
+			t.bitacora.Aviso("trabajo en espera de autorización «%s»: %s", trabajo.Plan.Titulo, inf.Motivo)
+		}
+	case inf.Detencion == planner.DetencionVerificacion:
+		// Corrió pero su resultado no se puede demostrar:
+		// cierra sin veredicto, no como fracaso.
+		_, _ = t.cola.MarcarNoVerificable(ctx, id, resultado)
+		if t.bitacora != nil {
+			t.bitacora.Aviso("trabajo no verificable «%s»: %s", trabajo.Plan.Titulo, inf.Motivo)
+		}
+	default:
 		_, _ = t.cola.MarcarFallida(ctx, id, resultado)
 		if t.bitacora != nil {
 			t.bitacora.Aviso("trabajo detenido «%s»: %s", trabajo.Plan.Titulo, inf.Motivo)

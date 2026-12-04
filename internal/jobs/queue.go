@@ -17,8 +17,9 @@ import (
 // tarea; el mapa del proceso es solo la vía rápida para los
 // trabajos nacidos en esta vida.
 type Cola struct {
-	memoria *memory.Almacen
-	aviso   chan struct{}
+	memoria  *memory.Almacen
+	aviso    chan struct{}
+	avisador AvisadorTrabajos
 
 	mu     sync.Mutex
 	planes map[int64]Trabajo // vía rápida: nacidos en este proceso, por id de tarea
@@ -27,6 +28,18 @@ type Cola struct {
 // NuevaCola crea la cola sobre la memoria.
 func NuevaCola(m *memory.Almacen) *Cola {
 	return &Cola{memoria: m, aviso: make(chan struct{}, 1), planes: map[int64]Trabajo{}}
+}
+
+// FijarAvisador conecta el anuncio de los cambios de estado de
+// las tareas (los acuses de estado). Sin avisador, los estados
+// cambian como siempre, en silencio.
+func (c *Cola) FijarAvisador(a AvisadorTrabajos) { c.avisador = a }
+
+// avisar anuncia un cambio de estado si hay avisador.
+func (c *Cola) avisar(id int64, titulo, estado string) {
+	if c.avisador != nil {
+		c.avisador.AvisarTrabajo(id, titulo, estado)
+	}
 }
 
 // EncolarTrabajo registra el plan como tarea pendiente, guarda el
@@ -44,6 +57,10 @@ func (c *Cola) EncolarTrabajo(ctx context.Context, t Trabajo) (int64, error) {
 	c.mu.Lock()
 	c.planes[id] = t
 	c.mu.Unlock()
+	// El objetivo fue reconocido (el plan existe) y el trabajo
+	// quedó registrado: los dos primeros acuses de su vida.
+	c.avisar(id, t.Plan.Titulo, EstadoAceptado)
+	c.avisar(id, t.Plan.Titulo, EstadoEnCola)
 	select {
 	case c.aviso <- struct{}{}:
 	default:
@@ -88,6 +105,7 @@ func (c *Cola) Reclamar(ctx context.Context) (Trabajo, bool, error) {
 				_, _ = c.memoria.CambiarEstadoTarea(ctx, cand.ID,
 					memory.TareaReclamada, memory.TareaEnEspera,
 					"tarea huérfana sin plan persistido: a fallo de Esequiel")
+				c.avisar(cand.ID, cand.Titulo, EstadoEsperandoAutorizacion)
 				continue
 			}
 			t = Trabajo{Plan: sobre.Plan, Peticion: sobre.Peticion, Ciclo: sobre.Ciclo, Vuelta: sobre.Vuelta}
@@ -100,6 +118,7 @@ func (c *Cola) Reclamar(ctx context.Context) (Trabajo, bool, error) {
 		}
 		t.Plan.ID = cand.ID
 		t.PasosHechos = cand.PasosHechos
+		c.avisar(cand.ID, t.Plan.Titulo, EstadoEjecutando)
 		return t, true, nil
 	}
 	return Trabajo{}, false, nil

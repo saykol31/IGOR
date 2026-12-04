@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -71,7 +72,9 @@ func (s *Servidor) servirEventos(r *http.Request, conn net.Conn, lector *bufio.R
 	salida := make(chan tramaWS, 32)
 	done := make(chan struct{})
 	defer close(done)
+	salidaMuerta := make(chan struct{})
 	go func() {
+		defer close(salidaMuerta)
 		pulso := time.NewTicker(time.Minute)
 		defer pulso.Stop()
 		for {
@@ -89,6 +92,25 @@ func (s *Servidor) servirEventos(r *http.Request, conn net.Conn, lector *bufio.R
 			}
 		}
 	}()
+
+	// Reposición desde la outbox: el cliente declara su marca
+	// (?desde=N) y recibe primero lo no confirmado, en orden,
+	// antes de que el bombeo en vivo arranque — lo viejo nunca
+	// queda detrás de lo nuevo.
+	if desde, err := strconv.ParseInt(r.URL.Query().Get("desde"), 10, 64); err == nil && desde >= 0 {
+		if pendientes, err := s.difusor.Pendientes(desde); err == nil {
+			for _, ev := range pendientes {
+				b, _ := json.Marshal(ev)
+				select {
+				case salida <- tramaWS{op: 0x1, datos: b}:
+				case <-done:
+					return
+				case <-salidaMuerta:
+					return
+				}
+			}
+		}
+	}
 	go func() {
 		for ev := range canal {
 			b, _ := json.Marshal(ev)
@@ -118,13 +140,24 @@ func (s *Servidor) servirEventos(r *http.Request, conn net.Conn, lector *bufio.R
 			return
 		}
 		var entrada struct {
-			Texto string `json:"texto"`
+			ID             string `json:"id"`
+			Texto          string `json:"texto"`
+			ConfirmarHasta *int64 `json:"confirmar_hasta"`
 		}
-		if err := json.Unmarshal(texto, &entrada); err != nil || entrada.Texto == "" {
+		if err := json.Unmarshal(texto, &entrada); err != nil {
+			continue
+		}
+		// Confirmación de entrega de la outbox: no es una
+		// petición; anota la marca del cliente y sigue.
+		if entrada.ConfirmarHasta != nil {
+			_ = s.difusor.Confirmar(*entrada.ConfirmarHasta)
+			continue
+		}
+		if entrada.Texto == "" {
 			continue
 		}
 		resp := s.enrutador.Atender(r.Context(), communication.PeticionEntrante{
-			Quien: identidadDe(r), Canal: "telefono", Texto: entrada.Texto,
+			ID: entrada.ID, Quien: identidadDe(r), Canal: "telefono", Texto: entrada.Texto,
 		})
 		b, _ := json.Marshal(resp)
 		select {

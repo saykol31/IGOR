@@ -37,7 +37,7 @@ func (s *Servidor) manejarSalud(w http.ResponseWriter, r *http.Request) {
 func (s *Servidor) manejarEstado(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	conteo := map[string]int{}
-	for _, estado := range []string{memory.TareaPendiente, memory.TareaReclamada, memory.TareaEjecutada, memory.TareaVerificada, memory.TareaFallida, memory.TareaEnEspera} {
+	for _, estado := range []string{memory.TareaPendiente, memory.TareaReclamada, memory.TareaEjecutada, memory.TareaVerificada, memory.TareaFallida, memory.TareaEnEspera, memory.TareaNoVerificable} {
 		tareas, err := s.igor.Cola.PorEstado(ctx, estado)
 		if err == nil {
 			conteo[estado] = len(tareas)
@@ -48,10 +48,11 @@ func (s *Servidor) manejarEstado(w http.ResponseWriter, r *http.Request) {
 		herramientas = append(herramientas, h.Nombre())
 	}
 	escribirJSON(w, http.StatusOK, map[string]any{
-		"herramientas":     herramientas,
-		"trabajos":         conteo,
-		"aprobaciones":     len(s.igor.Aprobaciones.Pendientes()),
-		"eventos_perdidos": s.difusor.Perdidos(),
+		"herramientas":          herramientas,
+		"trabajos":              conteo,
+		"aprobaciones":          len(s.igor.Aprobaciones.Pendientes()),
+		"eventos_perdidos":      s.difusor.Perdidos(),
+		"eventos_sin_persistir": s.difusor.SinPersistir(),
 	})
 }
 

@@ -221,6 +221,7 @@ func (e *Ejecutor) EjecutarConDiario(ctx context.Context, pet contrato.Peticion,
 					inf.Pasos = append(inf.Pasos, rp)
 					inf.DetenidoEn = i
 					inf.Motivo = "el paso " + itoa(i+1) + " quedó iniciado en un corte y su efecto no se puede reconciliar (" + detalle + "): el plan se detiene, a fallo de Esequiel"
+					inf.Detencion = DetencionVerificacion
 					return inf
 				}
 			}
@@ -230,6 +231,7 @@ func (e *Ejecutor) EjecutarConDiario(ctx context.Context, pet contrato.Peticion,
 			inf.Pasos = append(inf.Pasos, rp)
 			inf.DetenidoEn = i
 			inf.Motivo = v.Motivo
+			inf.Detencion = DetencionPuerta
 			e.anotar(ctx, paso, pet, false, rp.Error)
 			return inf
 		}
@@ -263,6 +265,12 @@ func (e *Ejecutor) EjecutarConDiario(ctx context.Context, pet contrato.Peticion,
 			rp.Verificado = true
 		} else {
 			rp.Error = detalle
+			if estado == verifIncierta {
+				// La verificación no pudo demostrar el
+				// resultado: si el plan se detiene aquí,
+				// su clase es «no verificable», no fallo.
+				inf.Detencion = DetencionVerificacion
+			}
 		}
 		inf.Pasos = append(inf.Pasos, rp)
 		e.anotar(ctx, paso, pet, true, res.Texto)

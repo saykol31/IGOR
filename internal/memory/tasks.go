@@ -20,6 +20,11 @@ const (
 	TareaVerificada = "verificada"
 	TareaFallida    = "fallida"
 	TareaEnEspera   = "en_espera" // espera el fallo de Esequiel
+	// TareaNoVerificable: el trabajo corrió pero su resultado no
+	// se puede demostrar (la verificación fue incierta): no es
+	// un fracaso ni un éxito — es un «no se puede saber», y así
+	// se queda registrado hasta que Esequiel lo mire.
+	TareaNoVerificable = "no_verificable"
 )
 
 // Tarea es un encargo con su estado y su detalle.

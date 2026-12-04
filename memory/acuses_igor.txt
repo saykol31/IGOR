@@ -26,7 +26,7 @@
 ¡Sí, amo! [L — Igor 2008]
 Sí, amo. [L — Igor 2008]
 Sí, mi señor. Muy bien, mi señor. [L — Count Duckula]
-Buenos días, señor. [L — Count Duckula]
+Buenos días, señor. [h:5-12] [L — Count Duckula]
 Perdón, amo. [L — Igor 2008]
 ¿Me llamó, señor? [L — Lurch]
 Ya lo busco, mi señor. [R — frase dictada por él]
@@ -57,3 +57,21 @@ Como lo pidió, mi señor. [R]
 
 [peligro]
 ¡No, amo! ¡El cohete va a...! [L — Igor 2008, solo ante peligro]
+
+# Estados de los trabajos (rebanada B de los acuses): cada
+# cambio de estado de una tarea se anuncia con una frase de la
+# sección de su estado y el título de la tarea. Ejecutando toma
+# sus frases de [en-proceso], Cumplido de [entrega] y No
+# verificable de [sin-resultado], que ya vivían arriba. Las
+# secciones de aquí abajo nacen vacías a propósito: sin frase,
+# Igor dice la palabra del estado, y las frases las siembra
+# Esequiel.
+[aceptado]
+
+[en-cola]
+
+[esperando-autorizacion]
+
+[verificando]
+
+[fallido]

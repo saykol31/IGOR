@@ -21,6 +21,7 @@ func TestNombraServicioDeLaCasa(t *testing.T) {
 	for _, texto := range []string{
 		"¿cómo está jellyfin?",
 		"¿cómo está immich?",
+		"¿cómo está qbittorrent?",
 		"¿cómo está el servidor?",
 		"la legion no responde",
 		"el poste no responde",

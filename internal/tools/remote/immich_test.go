@@ -59,8 +59,13 @@ func TestComponerImmich(t *testing.T) {
 func TestInterpretarServiciosImmichCompuesto(t *testing.T) {
 	salida := "active\nactive\nposte|running\njellyfin|running\nimmich_server|running\nimmich_postgres|running\nimmich_machine_learning|running\nimmich_redis|running\nIMMICH|/immich_server|healthy\nIMMICH|/immich_postgres|healthy\nIMMICH|/immich_machine_learning|healthy\nIMMICH|/immich_redis|healthy\nPING|{\"res\":\"pong\"}\n"
 	lista := interpretarServicios(salida)
-	ultimo := lista[len(lista)-1]
-	if ultimo.Nombre != "immich" || ultimo.Estado != "activo" {
-		t.Fatalf("immich cierra la lista, activo: %+v", ultimo)
+	for _, s := range lista {
+		if s.Nombre == "immich" {
+			if s.Estado != "activo" {
+				t.Fatalf("immich activo en la lista: %+v", s)
+			}
+			return
+		}
 	}
+	t.Fatal("immich está en la lista")
 }

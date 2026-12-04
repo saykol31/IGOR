@@ -17,12 +17,13 @@ import (
 // cruzada con los compartidos que su configuración sirve
 // (testparm), poste como contenedor cruzado con su salud
 // interna y su saludo SMTP, jellyfin como contenedor con su
-// sonda e immich como servicio de cuatro piezas con su ping.
+// sonda, immich como servicio de cuatro piezas con su ping y
+// qbittorrent como servicio de dos contenedores con su túnel.
 // Es lectura pura por SSH; si el brazo no llega, todos se
 // declaran desconocidos con el motivo — el hueco se registra,
 // nunca se disfraza (R-6).
 func (b *Brazo) ServiciosRemotos(ctx context.Context) []contrato.Servicio {
-	salida, err := b.EjecutarSSH(ctx, "systemctl is-active docker; systemctl is-active smbd; docker ps -a --format '{{.Names}}|{{.State}}'; echo \"HOST|$(cut -d' ' -f1 /proc/uptime)|$(cut -d' ' -f1 /proc/loadavg)\"; testparm -s 2>/dev/null | sed -n 's/^\\[\\(.*\\)\\]$/SHARE|\\1/p'; docker info --format 'ENGINE|{{.ServerVersion}}|{{.Containers}}|{{.ContainersRunning}}|{{.ContainersStopped}}' 2>/dev/null; docker inspect --format 'HEALTH|{{if .State.Health}}{{.State.Health.Status}}{{end}}' poste 2>/dev/null; timeout 3 bash -c 'exec 3<>/dev/tcp/127.0.0.1/25; IFS= read -r l <&3; echo \"MAIL|$l\"' 2>/dev/null; docker inspect --format 'IMMICH|{{.Name}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}sin chequeo{{end}}' immich_server immich_postgres immich_machine_learning immich_redis 2>/dev/null; echo \"PING|$(curl -s --max-time 3 http://127.0.0.1:2283/api/server/ping)\"")
+	salida, err := b.EjecutarSSH(ctx, "systemctl is-active docker; systemctl is-active smbd; docker ps -a --format '{{.Names}}|{{.State}}'; echo \"HOST|$(cut -d' ' -f1 /proc/uptime)|$(cut -d' ' -f1 /proc/loadavg)\"; testparm -s 2>/dev/null | sed -n 's/^\\[\\(.*\\)\\]$/SHARE|\\1/p'; docker info --format 'ENGINE|{{.ServerVersion}}|{{.Containers}}|{{.ContainersRunning}}|{{.ContainersStopped}}' 2>/dev/null; docker inspect --format 'HEALTH|{{if .State.Health}}{{.State.Health.Status}}{{end}}' poste 2>/dev/null; timeout 3 bash -c 'exec 3<>/dev/tcp/127.0.0.1/25; IFS= read -r l <&3; echo \"MAIL|$l\"' 2>/dev/null; docker inspect --format 'IMMICH|{{.Name}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}sin chequeo{{end}}' immich_server immich_postgres immich_machine_learning immich_redis 2>/dev/null; echo \"PING|$(curl -s --max-time 3 http://127.0.0.1:2283/api/server/ping)\"; docker inspect --format 'VPN|{{if .State.Health}}{{.State.Health.Status}}{{else}}sin chequeo{{end}}' gluetun 2>/dev/null; echo \"TUNEL|$(docker exec gluetun wget -q -O- -T 5 https://ipinfo.io/ip 2>/dev/null)\"; echo \"PANEL|$(curl -s --max-time 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:8085/)\"")
 	if err != nil && strings.TrimSpace(salida) == "" {
 		detalle := "sin pulso por SSH: " + err.Error()
 		return []contrato.Servicio{
@@ -32,6 +33,7 @@ func (b *Brazo) ServiciosRemotos(ctx context.Context) []contrato.Servicio {
 			{Nombre: "poste", Estado: "desconocido", Detalle: detalle},
 			{Nombre: "jellyfin", Estado: "desconocido", Detalle: detalle},
 			{Nombre: "immich", Estado: "desconocido", Detalle: detalle},
+			{Nombre: "qbittorrent", Estado: "desconocido", Detalle: detalle},
 		}
 	}
 	return interpretarServicios(salida)
@@ -84,7 +86,8 @@ func textoServicios(lista []contrato.Servicio) string {
 // contenedores como nombre|estado, la línea HOST del servidor,
 // las líneas SHARE| de los compartidos de Samba, la línea
 // ENGINE| del motor Docker, las líneas HEALTH| y MAIL| de
-// poste y las líneas IMMICH| y PING| de Immich.
+// poste, las líneas IMMICH| y PING| de Immich y las líneas
+// VPN|, TUNEL| y PANEL| de las descargas.
 func interpretarServicios(salida string) []contrato.Servicio {
 	var lineas []string
 	for _, l := range strings.Split(salida, "\n") {
@@ -113,6 +116,7 @@ func interpretarServicios(salida string) []contrato.Servicio {
 		componerPoste(estadoContenedor(lineas, "poste"), lineas),
 		estadoContenedor(lineas, "jellyfin"),
 		componerImmich(lineas),
+		componerQbittorrent(lineas),
 	}
 	if omv, ok := estadoServidor(lineas); ok {
 		servicios = append([]contrato.Servicio{omv}, servicios...)
@@ -407,6 +411,85 @@ func saludesImmich(lineas []string) map[string]string {
 		saludes[strings.TrimPrefix(nombre, "/")] = salud
 	}
 	return saludes
+}
+
+// componerQbittorrent compone el servicio de descargas desde
+// sus dos contenedores y el túnel que los envuelve: qbittorrent
+// vive dentro de la red de gluetun, así que el servicio es los
+// dos en pie, gluetun sano, el túnel saliendo a internet por
+// Proton y el panel contestando. Sin túnel no hay descargas:
+// es el interruptor de seguridad de la casa, verificado en
+// campo — túnel apagado, cero salida.
+func componerQbittorrent(lineas []string) contrato.Servicio {
+	s := contrato.Servicio{Nombre: "qbittorrent", Estado: "activo"}
+	qbit := estadoContenedor(lineas, "qbittorrent")
+	if qbit.Estado == "desconocido" {
+		s.Estado, s.Detalle = "desconocido", "sin contenedor qbittorrent"
+		return s
+	}
+	if qbit.Estado == "caido" {
+		s.Estado, s.Detalle = "caido", "qbittorrent: "+qbit.Detalle
+		return s
+	}
+	tunel := estadoContenedor(lineas, "gluetun")
+	if tunel.Estado == "desconocido" {
+		s.Estado, s.Detalle = "desconocido", "sin contenedor gluetun"
+		return s
+	}
+	if tunel.Estado == "caido" {
+		s.Estado, s.Detalle = "caido", "gluetun caído: sin túnel no hay descargas"
+		return s
+	}
+	if saludGluetun(lineas) == "unhealthy" {
+		s.Estado, s.Detalle = "caido", "gluetun se dice no sano"
+		return s
+	}
+	ip := lineaTunel(lineas)
+	if ip == "" {
+		s.Estado, s.Detalle = "desconocido", "los contenedores corren pero el túnel no contestó"
+		return s
+	}
+	if lineaPanel(lineas) != "200" {
+		s.Estado, s.Detalle = "desconocido", "el túnel vive (sale por "+ip+") pero el panel no contesta"
+		return s
+	}
+	s.Detalle = "túnel Proton en pie · sale por " + ip + " · panel en el 8085"
+	return s
+}
+
+// saludGluetun lee la línea VPN|salud del pulso: la salud que
+// gluetun se da a sí mismo; sin línea, cadena vacía.
+func saludGluetun(lineas []string) string {
+	for _, l := range lineas {
+		if resto, ok := strings.CutPrefix(l, "VPN|"); ok {
+			return resto
+		}
+	}
+	return ""
+}
+
+// lineaTunel lee la línea TUNEL|ip del pulso: la IP pública por
+// la que el túnel sale a internet, pedida desde dentro de
+// gluetun. Sin salida no hay línea: el interruptor de seguridad
+// corta la red cuando el túnel cae.
+func lineaTunel(lineas []string) string {
+	for _, l := range lineas {
+		if resto, ok := strings.CutPrefix(l, "TUNEL|"); ok && strings.Contains(resto, ".") && !strings.Contains(resto, " ") {
+			return resto
+		}
+	}
+	return ""
+}
+
+// lineaPanel lee la línea PANEL|código del pulso: el código
+// HTTP con que el panel de qbittorrent contesta en el 8085.
+func lineaPanel(lineas []string) string {
+	for _, l := range lineas {
+		if resto, ok := strings.CutPrefix(l, "PANEL|"); ok {
+			return resto
+		}
+	}
+	return ""
 }
 
 // pingImmich dice si la API de Immich contestó pong a su ping.

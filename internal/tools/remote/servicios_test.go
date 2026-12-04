@@ -6,11 +6,11 @@ import "testing"
 // salida cruda: unidades systemd en las dos primeras líneas y
 // los contenedores detrás.
 func TestInterpretarServicios(t *testing.T) {
-	sanos := interpretarServicios("active\nactive\njellyfin|running\nposte|running\nllama|running\nimmich_server|running\nimmich_postgres|running\nimmich_machine_learning|running\nimmich_redis|running\nSHARE|global\nSHARE|G-DRIVE\nENGINE|29.10.1|10|10|0\nHEALTH|healthy\nMAIL|220 mail.penabarro.com ESMTP Haraka ready\nIMMICH|/immich_server|healthy\nIMMICH|/immich_postgres|healthy\nIMMICH|/immich_machine_learning|healthy\nIMMICH|/immich_redis|healthy\nPING|{\"res\":\"pong\"}\n")
+	sanos := interpretarServicios("active\nactive\njellyfin|running\nposte|running\nllama|running\nimmich_server|running\nimmich_postgres|running\nimmich_machine_learning|running\nimmich_redis|running\nqbittorrent|running\ngluetun|running\nSHARE|global\nSHARE|G-DRIVE\nENGINE|29.10.1|10|10|0\nHEALTH|healthy\nMAIL|220 mail.penabarro.com ESMTP Haraka ready\nIMMICH|/immich_server|healthy\nIMMICH|/immich_postgres|healthy\nIMMICH|/immich_machine_learning|healthy\nIMMICH|/immich_redis|healthy\nPING|{\"res\":\"pong\"}\nVPN|healthy\nTUNEL|95.173.217.40\nPANEL|200\n")
 	if sanos[0].Estado != "activo" || sanos[1].Estado != "activo" || sanos[2].Estado != "activo" {
 		t.Fatalf("todo activo: %+v", sanos)
 	}
-	if len(sanos) != 5 || sanos[3].Nombre != "jellyfin" || sanos[3].Estado != "activo" {
+	if len(sanos) != 6 || sanos[3].Nombre != "jellyfin" || sanos[3].Estado != "activo" {
 		t.Fatalf("el brazo también lee el contenedor de jellyfin: %+v", sanos)
 	}
 	caidos := interpretarServicios("active\ninactive\nposte|exited\n")

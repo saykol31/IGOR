@@ -24,6 +24,7 @@ func TestNombraServicioDeLaCasa(t *testing.T) {
 		"¿cómo está qbittorrent?",
 		"¿cómo está el cerebro?",
 		"¿cómo está nwaku?",
+		"¿hay actualizaciones pendientes?",
 		"¿cómo está el servidor?",
 		"la legion no responde",
 		"el poste no responde",

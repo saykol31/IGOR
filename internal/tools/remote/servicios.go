@@ -20,12 +20,13 @@ import (
 // sonda, immich como servicio de cuatro piezas con su ping y
 // qbittorrent como servicio de dos contenedores con su túnel
 // y llama como contenedor cruzado con su salud y su respuesta
-// y nwaku como contenedor cruzado con su API local.
+// nwaku como contenedor cruzado con su API local y el conteo
+// de actualizaciones pendientes leído de las listas de apt.
 // Es lectura pura por SSH; si el brazo no llega, todos se
 // declaran desconocidos con el motivo — el hueco se registra,
 // nunca se disfraza (R-6).
 func (b *Brazo) ServiciosRemotos(ctx context.Context) []contrato.Servicio {
-	salida, err := b.EjecutarSSH(ctx, "systemctl is-active docker; systemctl is-active smbd; docker ps -a --format '{{.Names}}|{{.State}}'; echo \"HOST|$(cut -d' ' -f1 /proc/uptime)|$(cut -d' ' -f1 /proc/loadavg)\"; testparm -s 2>/dev/null | sed -n 's/^\\[\\(.*\\)\\]$/SHARE|\\1/p'; docker info --format 'ENGINE|{{.ServerVersion}}|{{.Containers}}|{{.ContainersRunning}}|{{.ContainersStopped}}' 2>/dev/null; docker inspect --format 'HEALTH|{{if .State.Health}}{{.State.Health.Status}}{{end}}' poste 2>/dev/null; timeout 3 bash -c 'exec 3<>/dev/tcp/127.0.0.1/25; IFS= read -r l <&3; echo \"MAIL|$l\"' 2>/dev/null; docker inspect --format 'IMMICH|{{.Name}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}sin chequeo{{end}}' immich_server immich_postgres immich_machine_learning immich_redis 2>/dev/null; echo \"PING|$(curl -s --max-time 3 http://127.0.0.1:2283/api/server/ping)\"; docker inspect --format 'VPN|{{if .State.Health}}{{.State.Health.Status}}{{else}}sin chequeo{{end}}' gluetun 2>/dev/null; echo \"TUNEL|$(docker exec gluetun wget -q -O- -T 5 https://ipinfo.io/ip 2>/dev/null)\"; echo \"PANEL|$(curl -s --max-time 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:8085/)\"; docker inspect --format 'LLAMA|{{if .State.Health}}{{.State.Health.Status}}{{else}}sin chequeo{{end}}' llama 2>/dev/null; echo \"CEREBRO|$(curl -s --max-time 3 http://127.0.0.1:8081/health)\"; echo \"MODELO|$(curl -s --max-time 3 http://127.0.0.1:8081/props | jq -r '.model_path // empty' 2>/dev/null | sed 's/.*\\///')\"; echo \"WAKU|$(curl -s --max-time 3 http://127.0.0.1:8646/health)\"; echo \"INFO|$(curl -s --max-time 3 http://127.0.0.1:8646/debug/v1/info | grep -o 'tcp/60000' | head -1)\"")
+	salida, err := b.EjecutarSSH(ctx, "systemctl is-active docker; systemctl is-active smbd; docker ps -a --format '{{.Names}}|{{.State}}'; echo \"HOST|$(cut -d' ' -f1 /proc/uptime)|$(cut -d' ' -f1 /proc/loadavg)\"; testparm -s 2>/dev/null | sed -n 's/^\\[\\(.*\\)\\]$/SHARE|\\1/p'; docker info --format 'ENGINE|{{.ServerVersion}}|{{.Containers}}|{{.ContainersRunning}}|{{.ContainersStopped}}' 2>/dev/null; docker inspect --format 'HEALTH|{{if .State.Health}}{{.State.Health.Status}}{{end}}' poste 2>/dev/null; timeout 3 bash -c 'exec 3<>/dev/tcp/127.0.0.1/25; IFS= read -r l <&3; echo \"MAIL|$l\"' 2>/dev/null; docker inspect --format 'IMMICH|{{.Name}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}sin chequeo{{end}}' immich_server immich_postgres immich_machine_learning immich_redis 2>/dev/null; echo \"PING|$(curl -s --max-time 3 http://127.0.0.1:2283/api/server/ping)\"; docker inspect --format 'VPN|{{if .State.Health}}{{.State.Health.Status}}{{else}}sin chequeo{{end}}' gluetun 2>/dev/null; echo \"TUNEL|$(docker exec gluetun wget -q -O- -T 5 https://ipinfo.io/ip 2>/dev/null)\"; echo \"PANEL|$(curl -s --max-time 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:8085/)\"; docker inspect --format 'LLAMA|{{if .State.Health}}{{.State.Health.Status}}{{else}}sin chequeo{{end}}' llama 2>/dev/null; echo \"CEREBRO|$(curl -s --max-time 3 http://127.0.0.1:8081/health)\"; echo \"MODELO|$(curl -s --max-time 3 http://127.0.0.1:8081/props | jq -r '.model_path // empty' 2>/dev/null | sed 's/.*\\///')\"; echo \"WAKU|$(curl -s --max-time 3 http://127.0.0.1:8646/health)\"; echo \"INFO|$(curl -s --max-time 3 http://127.0.0.1:8646/debug/v1/info | grep -o 'tcp/60000' | head -1)\"; a=$(apt list --upgradable 2>/dev/null) && echo \"APT|$(echo \"$a\" | grep -c upgradable)|$(echo \"$a\" | grep upgradable | grep -c security)\"")
 	if err != nil && strings.TrimSpace(salida) == "" {
 		detalle := "sin pulso por SSH: " + err.Error()
 		return []contrato.Servicio{
@@ -38,6 +39,7 @@ func (b *Brazo) ServiciosRemotos(ctx context.Context) []contrato.Servicio {
 			{Nombre: "qbittorrent", Estado: "desconocido", Detalle: detalle},
 			{Nombre: "llama", Estado: "desconocido", Detalle: detalle},
 			{Nombre: "nwaku", Estado: "desconocido", Detalle: detalle},
+			{Nombre: "actualizaciones", Estado: "desconocido", Detalle: detalle},
 		}
 	}
 	return interpretarServicios(salida)
@@ -93,7 +95,7 @@ func textoServicios(lista []contrato.Servicio) string {
 // poste, las líneas IMMICH| y PING| de Immich y las líneas
 // VPN|, TUNEL| y PANEL| de las descargas y las líneas LLAMA|,
 // CEREBRO| y MODELO| del cerebro y las líneas WAKU| e INFO|
-// del nodo de la isla.
+// del nodo de la isla y la línea APT|pendientes|seguridad.
 func interpretarServicios(salida string) []contrato.Servicio {
 	var lineas []string
 	for _, l := range strings.Split(salida, "\n") {
@@ -125,6 +127,7 @@ func interpretarServicios(salida string) []contrato.Servicio {
 		componerQbittorrent(lineas),
 		componerLlama(lineas),
 		componerNwaku(lineas),
+		componerActualizaciones(lineas),
 	}
 	if omv, ok := estadoServidor(lineas); ok {
 		servicios = append([]contrato.Servicio{omv}, servicios...)
@@ -637,6 +640,57 @@ func escuchaNodo(lineas []string) bool {
 		}
 	}
 	return false
+}
+
+// componerActualizaciones compone el reporte de
+// actualizaciones del servidor desde la línea APT| del pulso:
+// cuántos paquetes esperan y cuántos son de seguridad, leídos
+// de las listas de apt tal como están. Es un reporte, no una
+// orden: Igor dice las pendientes; aplicarlas es otra pieza,
+// con aprobación.
+func componerActualizaciones(lineas []string) contrato.Servicio {
+	s := contrato.Servicio{Nombre: "actualizaciones", Estado: "activo"}
+	n, seg, ok := lineaAPT(lineas)
+	if !ok {
+		s.Estado, s.Detalle = "desconocido", "no pude leer las actualizaciones pendientes"
+		return s
+	}
+	if n == 0 {
+		s.Detalle = "al día"
+		return s
+	}
+	if n == 1 {
+		s.Detalle = "1 pendiente"
+	} else {
+		s.Detalle = fmt.Sprintf("%d pendientes", n)
+	}
+	if seg > 0 {
+		s.Detalle += fmt.Sprintf(" · %d de seguridad", seg)
+	}
+	return s
+}
+
+// lineaAPT lee la línea APT|pendientes|seguridad del pulso y
+// devuelve los dos conteos; ok es falso si la línea no vino o
+// no trae dos números.
+func lineaAPT(lineas []string) (int, int, bool) {
+	for _, l := range lineas {
+		resto, ok := strings.CutPrefix(l, "APT|")
+		if !ok {
+			continue
+		}
+		partes := strings.Split(resto, "|")
+		if len(partes) != 2 {
+			return 0, 0, false
+		}
+		n, err1 := strconv.Atoi(partes[0])
+		seg, err2 := strconv.Atoi(partes[1])
+		if err1 != nil || err2 != nil {
+			return 0, 0, false
+		}
+		return n, seg, true
+	}
+	return 0, 0, false
 }
 
 // pingImmich dice si la API de Immich contestó pong a su ping.

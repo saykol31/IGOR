@@ -1,0 +1,28 @@
+# Degradación sin cerebro
+
+## Qué hace
+Cuando el cerebro no responde, Igor no se queda mudo ni inventa:
+baja a modo script y sigue sirviendo lo determinista.
+
+## Qué la dispara
+Que ningún extremo de Qwen pase su chequeo de salud al atender
+una petición abierta, o que el cerebro no esté configurado al
+arrancar (Igor nace en modo script y lo declara en el registro).
+
+## Qué lee y qué toca
+Lo mismo que la revisión de la casa: el plan cerrado, con las
+herramientas de lectura de siempre. Sin escrituras nuevas.
+
+## Qué devuelve
+El informe de la revisión con su marca honesta delante: «Sin
+cerebro, informe básico.» En las instantáneas, el informe seco
+lleva la misma marca y las alertas de los umbrales duros.
+
+## Cuándo calla y cuándo avisa
+El paso a modo script queda avisado en la bitácora
+(«coordinador: cerebro no disponible; modo script»).
+
+## Límites y leyes que la gobiernan
+La degradación se declara, nunca se disfraza: un informe sin
+cerebro se presenta como lo que es. Lo abierto no se planifica
+sin cerebro; lo cerrado no lo necesita.

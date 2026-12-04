@@ -229,12 +229,26 @@ func nombraServicioDeLaCasa(minusculas string) bool {
 
 // pensarRespuesta arma la arena y pide la respuesta al cerebro.
 func (c *Coordinador) pensarRespuesta(ctx context.Context, convID int64, texto string) (string, error) {
-	// Memoria recuperada: lo que el índice sabe del tema.
+	// Memoria recuperada: lo que el índice sabe del tema —
+	// hechos y documentos, NUNCA mensajes. La conversación
+	// reciente ya tiene su región; recuperar mensajes viejos
+	// como «memoria» es una cámara de eco donde cualquier
+	// respuesta mala se vuelve precedente eterno (la negativa
+	// de la hora, 2026-12-04: Igor se copiaba a sí mismo
+	// negándose, con la voz del propio sistema). Se piden de
+	// más (18) para llenar las 6 líneas con clases que sí son
+	// memoria aunque el índice devuelva ecos primero.
 	var memoriaTxt string
-	if hallazgos, err := c.memoria.Buscar(ctx, texto, 6); err == nil {
+	if hallazgos, err := c.memoria.Buscar(ctx, texto, 18); err == nil {
 		var lineas []string
 		for _, h := range hallazgos {
+			if h.Clase == "mensaje" {
+				continue
+			}
 			lineas = append(lineas, "- ("+h.Clase+") "+h.Texto)
+			if len(lineas) == 6 {
+				break
+			}
 		}
 		memoriaTxt = strings.Join(lineas, "\n")
 	}

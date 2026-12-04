@@ -1,0 +1,388 @@
+{
+  "version": 1,
+  "entradas": [
+    {
+      "nombre": "sistema.cpu",
+      "tipo": "herramienta",
+      "pagina": "herramienta_sistema_cpu.md",
+      "archivos": [
+        "internal/tools/system/system.go"
+      ],
+      "simbolos": [
+        "sistema.cpu"
+      ],
+      "termino": "porcentaje",
+      "huella": "e1076ff8b33187dd69d1596027ce4fb6ac6e6ad43cc926770524a265e989d8b7"
+    },
+    {
+      "nombre": "sistema.ram",
+      "tipo": "herramienta",
+      "pagina": "herramienta_sistema_ram.md",
+      "archivos": [
+        "internal/tools/system/system.go"
+      ],
+      "simbolos": [
+        "sistema.ram"
+      ],
+      "termino": "RAM",
+      "huella": "e1076ff8b33187dd69d1596027ce4fb6ac6e6ad43cc926770524a265e989d8b7"
+    },
+    {
+      "nombre": "sistema.uptime",
+      "tipo": "herramienta",
+      "pagina": "herramienta_sistema_uptime.md",
+      "archivos": [
+        "internal/tools/system/system.go"
+      ],
+      "simbolos": [
+        "sistema.uptime"
+      ],
+      "termino": "encendido",
+      "huella": "e1076ff8b33187dd69d1596027ce4fb6ac6e6ad43cc926770524a265e989d8b7"
+    },
+    {
+      "nombre": "sistema.temperatura",
+      "tipo": "herramienta",
+      "pagina": "herramienta_sistema_temperatura.md",
+      "archivos": [
+        "internal/tools/system/system.go"
+      ],
+      "simbolos": [
+        "sistema.temperatura"
+      ],
+      "termino": "térmicas",
+      "huella": "e1076ff8b33187dd69d1596027ce4fb6ac6e6ad43cc926770524a265e989d8b7"
+    },
+    {
+      "nombre": "discos.lista",
+      "tipo": "herramienta",
+      "pagina": "herramienta_discos_lista.md",
+      "archivos": [
+        "internal/tools/storage/storage.go"
+      ],
+      "simbolos": [
+        "discos.lista"
+      ],
+      "termino": "volúmenes",
+      "huella": "dbdf8650daa977a065a90ec43e537cf9c6edeb2416838d5e6e08c15b9a041d99"
+    },
+    {
+      "nombre": "discos.espacio",
+      "tipo": "herramienta",
+      "pagina": "herramienta_discos_espacio.md",
+      "archivos": [
+        "internal/tools/storage/storage.go"
+      ],
+      "simbolos": [
+        "discos.espacio"
+      ],
+      "termino": "montada",
+      "huella": "dbdf8650daa977a065a90ec43e537cf9c6edeb2416838d5e6e08c15b9a041d99"
+    },
+    {
+      "nombre": "discos.smart",
+      "tipo": "herramienta",
+      "pagina": "herramienta_discos_smart.md",
+      "archivos": [
+        "internal/tools/storage/storage.go"
+      ],
+      "simbolos": [
+        "discos.smart"
+      ],
+      "termino": "SMART",
+      "huella": "dbdf8650daa977a065a90ec43e537cf9c6edeb2416838d5e6e08c15b9a041d99"
+    },
+    {
+      "nombre": "archivos.metadatos",
+      "tipo": "herramienta",
+      "pagina": "herramienta_archivos_metadatos.md",
+      "archivos": [
+        "internal/tools/files/files.go"
+      ],
+      "simbolos": [
+        "archivos.metadatos"
+      ],
+      "termino": "metadatos",
+      "huella": "466d32ee56d55a0ddb1d9b4ffe15c26cccb699e98209c0bd609479a1d6fabca1"
+    },
+    {
+      "nombre": "archivos.buscar",
+      "tipo": "herramienta",
+      "pagina": "herramienta_archivos_buscar.md",
+      "archivos": [
+        "internal/tools/files/files.go"
+      ],
+      "simbolos": [
+        "archivos.buscar"
+      ],
+      "termino": "Busca",
+      "huella": "466d32ee56d55a0ddb1d9b4ffe15c26cccb699e98209c0bd609479a1d6fabca1"
+    },
+    {
+      "nombre": "archivos.duplicados",
+      "tipo": "herramienta",
+      "pagina": "herramienta_archivos_duplicados.md",
+      "archivos": [
+        "internal/tools/files/files.go"
+      ],
+      "simbolos": [
+        "archivos.duplicados"
+      ],
+      "termino": "duplicados",
+      "huella": "466d32ee56d55a0ddb1d9b4ffe15c26cccb699e98209c0bd609479a1d6fabca1"
+    },
+    {
+      "nombre": "servicios.docker",
+      "tipo": "herramienta",
+      "pagina": "herramienta_servicios_docker.md",
+      "archivos": [
+        "internal/tools/services/services.go"
+      ],
+      "simbolos": [
+        "servicios.docker"
+      ],
+      "termino": "contenedores",
+      "huella": "baf6a3f353007e00b300633a94e5c39ce16e248a2c5fd5f262257aa5dfa7b4b3"
+    },
+    {
+      "nombre": "servicios.unidad",
+      "tipo": "herramienta",
+      "pagina": "herramienta_servicios_unidad.md",
+      "archivos": [
+        "internal/tools/services/services.go"
+      ],
+      "simbolos": [
+        "servicios.unidad"
+      ],
+      "termino": "systemd",
+      "huella": "baf6a3f353007e00b300633a94e5c39ce16e248a2c5fd5f262257aa5dfa7b4b3"
+    },
+    {
+      "nombre": "servicios.jellyfin",
+      "tipo": "herramienta",
+      "pagina": "herramienta_servicios_jellyfin.md",
+      "archivos": [
+        "internal/tools/services/services.go"
+      ],
+      "simbolos": [
+        "servicios.jellyfin"
+      ],
+      "termino": "sonda",
+      "huella": "baf6a3f353007e00b300633a94e5c39ce16e248a2c5fd5f262257aa5dfa7b4b3"
+    },
+    {
+      "nombre": "remoto.servicios",
+      "tipo": "herramienta",
+      "pagina": "herramienta_remoto_servicios.md",
+      "archivos": [
+        "internal/tools/remote/remote.go"
+      ],
+      "simbolos": [
+        "remoto.servicios"
+      ],
+      "termino": "tablero",
+      "huella": "fba48b75a45708136c1111d18a77a6dc4e9efc9583ef0af2c4a822924be27d28"
+    },
+    {
+      "nombre": "remoto.instantaneas",
+      "tipo": "herramienta",
+      "pagina": "herramienta_remoto_instantaneas.md",
+      "archivos": [
+        "internal/tools/remote/remote.go"
+      ],
+      "simbolos": [
+        "remoto.instantaneas"
+      ],
+      "termino": "atrasadas",
+      "huella": "fba48b75a45708136c1111d18a77a6dc4e9efc9583ef0af2c4a822924be27d28"
+    },
+    {
+      "nombre": "remoto.leer_instantanea",
+      "tipo": "herramienta",
+      "pagina": "herramienta_remoto_leer_instantanea.md",
+      "archivos": [
+        "internal/tools/remote/remote.go"
+      ],
+      "simbolos": [
+        "remoto.leer_instantanea"
+      ],
+      "termino": "ilegible",
+      "huella": "fba48b75a45708136c1111d18a77a6dc4e9efc9583ef0af2c4a822924be27d28"
+    },
+    {
+      "nombre": "remoto.comando",
+      "tipo": "herramienta",
+      "pagina": "herramienta_remoto_comando.md",
+      "archivos": [
+        "internal/tools/remote/remote.go"
+      ],
+      "simbolos": [
+        "remoto.comando"
+      ],
+      "termino": "destructivo",
+      "huella": "fba48b75a45708136c1111d18a77a6dc4e9efc9583ef0af2c4a822924be27d28"
+    },
+    {
+      "nombre": "revision_de_la_casa",
+      "tipo": "ruta",
+      "pagina": "revision_de_la_casa.md",
+      "archivos": [
+        "internal/planner/planner.go"
+      ],
+      "simbolos": [
+        "PlanRevisionCasa"
+      ],
+      "termino": "vigilias",
+      "huella": "963e6648762d9debda1a7a283b8a7f1b9a9a46bf38ab63bd9cb470cf0246f217"
+    },
+    {
+      "nombre": "estado_de_un_servicio",
+      "tipo": "ruta",
+      "pagina": "estado_de_un_servicio.md",
+      "archivos": [
+        "internal/planner/planner.go"
+      ],
+      "simbolos": [
+        "PlanServicios"
+      ],
+      "termino": "veredicto",
+      "huella": "963e6648762d9debda1a7a283b8a7f1b9a9a46bf38ab63bd9cb470cf0246f217"
+    },
+    {
+      "nombre": "degradacion_sin_cerebro",
+      "tipo": "ruta",
+      "pagina": "degradacion_sin_cerebro.md",
+      "archivos": [
+        "internal/core/coordinator.go"
+      ],
+      "simbolos": [
+        "Sin cerebro, informe básico"
+      ],
+      "termino": "básico",
+      "huella": "f27dd56c8004e62e3035a36ca66cde705cd155e1181b530f353507ea541e8cb8"
+    },
+    {
+      "nombre": "instantaneas",
+      "tipo": "ciclo",
+      "pagina": "instantaneas.md",
+      "archivos": [
+        "internal/core/instantanea.go",
+        "cmd/recolector/snapshot.go"
+      ],
+      "simbolos": [
+        "Instantanea"
+      ],
+      "termino": "umbrales",
+      "huella": "19bf18e08ab931651bec91e507f8a17c75cecd89af5c094f11939de6c04a89e6"
+    },
+    {
+      "nombre": "inventarios_de_fotos",
+      "tipo": "ciclo",
+      "pagina": "inventarios_de_fotos.md",
+      "archivos": [
+        "internal/fotos/inventario.go"
+      ],
+      "simbolos": [
+        "Inventario"
+      ],
+      "termino": "cuadran",
+      "huella": "cf4eb3fb885d8254e6c201e3a2b8f8e2cd4587dc2e2e993f930e36dacc267532"
+    },
+    {
+      "nombre": "puerta_a_ingresos",
+      "tipo": "ciclo",
+      "pagina": "puerta_a_ingresos.md",
+      "archivos": [
+        "internal/fotos/ingreso.go"
+      ],
+      "simbolos": [
+        "Ingreso"
+      ],
+      "termino": "Immich",
+      "huella": "06dcd8bc2b1299e96940d8648ca8266652d3309290ea4ab6da281b0351c95f3e"
+    },
+    {
+      "nombre": "censos_de_red",
+      "tipo": "ciclo",
+      "pagina": "censos_de_red.md",
+      "archivos": [
+        "internal/core/procesar_censos.go"
+      ],
+      "simbolos": [
+        "censo"
+      ],
+      "termino": "censo",
+      "huella": "c628c80e3fee591d6236d3621a75c85a08ae4d6a78630cf6d04a247f73597fed"
+    },
+    {
+      "nombre": "vigia_del_contador",
+      "tipo": "ciclo",
+      "pagina": "vigia_del_contador.md",
+      "archivos": [
+        "internal/monitor/vigia_contador.go"
+      ],
+      "simbolos": [
+        "Contador"
+      ],
+      "termino": "guardia",
+      "huella": "0382db6b67f7987b33ef8c56afc3e0983a30571b431df2c7c73c9c2a5526cda4"
+    },
+    {
+      "nombre": "monitor_de_servicios",
+      "tipo": "ciclo",
+      "pagina": "monitor_de_servicios.md",
+      "archivos": [
+        "internal/monitor/monitor.go",
+        "internal/monitor/alerts.go"
+      ],
+      "simbolos": [
+        "Monitor"
+      ],
+      "termino": "dos fallos",
+      "huella": "00acaba2f44a038c83c9ec0bb1eae13d372311954aaf1b571086c1fa6e6c2d04"
+    },
+    {
+      "nombre": "reloj_y_acuses",
+      "tipo": "sistema",
+      "pagina": "reloj_y_acuses.md",
+      "archivos": [
+        "internal/brain/reloj.go",
+        "internal/communication/acuses.go"
+      ],
+      "simbolos": [
+        "Ahora",
+        "Decir"
+      ],
+      "termino": "sello",
+      "huella": "73e3a590cfadd1e20c90e049fd3f73fad7d21c5153a3f65a9cf5a281a963bd14"
+    },
+    {
+      "nombre": "cuaderno_del_aprendiz",
+      "tipo": "sistema",
+      "pagina": "cuaderno_del_aprendiz.md",
+      "archivos": [
+        "internal/core/lifecycle.go",
+        "internal/memory/markdown.go"
+      ],
+      "simbolos": [
+        "sincronizarMemoriaMarkdown",
+        "ImportarMD"
+      ],
+      "termino": "contextual",
+      "huella": "5a0666fbee42903603270199fe72e929d9891ba313c1a4634da96872e8e3c8ce"
+    },
+    {
+      "nombre": "la_ley_del_libro",
+      "tipo": "sistema",
+      "pagina": "la_ley_del_libro.md",
+      "archivos": [
+        "internal/core/libro_test.go"
+      ],
+      "simbolos": [
+        "TestLibroManifiesto"
+      ],
+      "termino": "manifiesto",
+      "huella": "23f1b9e1e3d52a35b40c2e73fdc9a4425bbb54c30935007fa3ca04605a41eb75"
+    }
+  ]
+}

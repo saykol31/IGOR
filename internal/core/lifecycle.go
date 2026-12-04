@@ -47,16 +47,14 @@ func Arrancar(dirBase string) (*Igor, error) {
 	}
 
 	// La memoria Markdown y el conocimiento entran al arrancar
-	// (M-01, M-02): MEMORY.md se aprende como hechos de la
-	// casa, el diario DAILY/ reflejará lo que Igor aprenda, y
-	// los documentos de knowledge/ quedan indexados para la
-	// búsqueda. Lo que Esequiel escribe a mano, Igor lo sabe.
+	// (M-01, M-02, y el fallo de sincronización del
+	// 2026-12-04): la sincronización importa los archivos
+	// de hechos e indexa el documento contextual, el diario
+	// DAILY/ reflejará lo que Igor aprenda, y los documentos
+	// de knowledge/ quedan indexados para la búsqueda. Lo
+	// que Esequiel escribe a mano, Igor lo sabe.
 	mem.FijarDiario(filepath.Join(cfg.DirMemoria(), "DAILY"))
-	if n, err := mem.ImportarMD(context.Background(), filepath.Join(cfg.DirMemoria(), "MEMORY.md")); err != nil {
-		log.Aviso("memoria: importar MEMORY.md: %v", err)
-	} else if n > 0 {
-		log.Info("memoria: %d líneas leídas de MEMORY.md", n)
-	}
+	sincronizarMemoriaMarkdown(context.Background(), mem, cfg.DirMemoria(), log)
 	ingerirConocimiento(context.Background(), mem, filepath.Join(cfg.BaseDir, "knowledge"), log)
 
 	// El dataset de ejemplos (la pieza del dataset): el
@@ -182,6 +180,34 @@ func Arrancar(dirBase string) (*Igor, error) {
 
 	log.Info("Igor está en pie: %d herramientas registradas", len(registro.Lista()))
 	return ig, nil
+}
+
+// sincronizarMemoriaMarkdown aplica el fallo de
+// sincronización de la memoria (2026-12-04): al arrancar,
+// MEMORY.md, HOUSE.md y DECISIONS.md entran como hechos
+// — lo que Esequiel escribe a mano, Igor lo sabe, y cada
+// hecho guarda de qué archivo vino —. EXPERIENCES.md
+// entra como documento contextual: indexado entero para
+// recuperarlo cuando una conversación lo pida, nunca
+// deshecho en hechos sueltos. TASKS.md no se importa: es
+// histórico humano-solo; la autoridad de las tareas
+// vivas es la base SQLite, no ese archivo.
+func sincronizarMemoriaMarkdown(ctx context.Context, mem *memory.Almacen, dirMemoria string, log *Bitacora) {
+	for _, nombre := range []string{"MEMORY.md", "HOUSE.md", "DECISIONS.md"} {
+		n, err := mem.ImportarMD(ctx, filepath.Join(dirMemoria, nombre))
+		if err != nil {
+			log.Aviso("memoria: importar %s: %v", nombre, err)
+		} else if n > 0 {
+			log.Info("memoria: %d líneas leídas de %s", n, nombre)
+		}
+	}
+	if crudo, err := os.ReadFile(filepath.Join(dirMemoria, "EXPERIENCES.md")); err == nil && len(crudo) > 0 {
+		if err := mem.IndexarDocumento(ctx, "EXPERIENCES.md", string(crudo)); err != nil {
+			log.Aviso("memoria: indexar EXPERIENCES.md: %v", err)
+		} else {
+			log.Info("memoria: EXPERIENCES.md indexado como documento contextual")
+		}
+	}
 }
 
 // ingerirConocimiento mete los documentos de knowledge/ en el

@@ -66,7 +66,7 @@ func (a *Almacen) ImportarMD(ctx context.Context, ruta string) (int, error) {
 		if texto == "" {
 			continue
 		}
-		if err := a.Aprender(ctx, "casa", texto, "MEMORY.md"); err != nil {
+		if err := a.Aprender(ctx, "casa", texto, filepath.Base(ruta)); err != nil {
 			return n, err
 		}
 		n++

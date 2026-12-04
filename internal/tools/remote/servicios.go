@@ -15,12 +15,13 @@ import (
 // destino: la propia máquina (omv) por su /proc, Docker como
 // unidad cruzada con su motor (docker info), Samba como unidad
 // cruzada con los compartidos que su configuración sirve
-// (testparm) y poste y jellyfin como contenedores. Es lectura
-// pura por SSH; si el brazo no llega, todos se declaran
-// desconocidos con el motivo — el hueco se registra, nunca se
-// disfraza (R-6).
+// (testparm), poste como contenedor cruzado con su salud
+// interna y su saludo SMTP y jellyfin como contenedor con su
+// sonda. Es lectura pura por SSH; si el brazo no llega, todos
+// se declaran desconocidos con el motivo — el hueco se
+// registra, nunca se disfraza (R-6).
 func (b *Brazo) ServiciosRemotos(ctx context.Context) []contrato.Servicio {
-	salida, err := b.EjecutarSSH(ctx, "systemctl is-active docker; systemctl is-active smbd; docker ps -a --format '{{.Names}}|{{.State}}'; echo \"HOST|$(cut -d' ' -f1 /proc/uptime)|$(cut -d' ' -f1 /proc/loadavg)\"; testparm -s 2>/dev/null | sed -n 's/^\\[\\(.*\\)\\]$/SHARE|\\1/p'; docker info --format 'ENGINE|{{.ServerVersion}}|{{.Containers}}|{{.ContainersRunning}}|{{.ContainersStopped}}' 2>/dev/null")
+	salida, err := b.EjecutarSSH(ctx, "systemctl is-active docker; systemctl is-active smbd; docker ps -a --format '{{.Names}}|{{.State}}'; echo \"HOST|$(cut -d' ' -f1 /proc/uptime)|$(cut -d' ' -f1 /proc/loadavg)\"; testparm -s 2>/dev/null | sed -n 's/^\\[\\(.*\\)\\]$/SHARE|\\1/p'; docker info --format 'ENGINE|{{.ServerVersion}}|{{.Containers}}|{{.ContainersRunning}}|{{.ContainersStopped}}' 2>/dev/null; docker inspect --format 'HEALTH|{{if .State.Health}}{{.State.Health.Status}}{{end}}' poste 2>/dev/null; timeout 3 bash -c 'exec 3<>/dev/tcp/127.0.0.1/25; IFS= read -r l <&3; echo \"MAIL|$l\"' 2>/dev/null")
 	if err != nil && strings.TrimSpace(salida) == "" {
 		detalle := "sin pulso por SSH: " + err.Error()
 		return []contrato.Servicio{
@@ -79,8 +80,9 @@ func textoServicios(lista []contrato.Servicio) string {
 // interpretarServicios lee la salida del pulso: las dos primeras
 // líneas son las unidades (docker, samba), detrás vienen los
 // contenedores como nombre|estado, la línea HOST del servidor,
-// las líneas SHARE| de los compartidos de Samba y la línea
-// ENGINE| del motor Docker.
+// las líneas SHARE| de los compartidos de Samba, la línea
+// ENGINE| del motor Docker y las líneas HEALTH| y MAIL| de
+// poste.
 func interpretarServicios(salida string) []contrato.Servicio {
 	var lineas []string
 	for _, l := range strings.Split(salida, "\n") {
@@ -106,7 +108,7 @@ func interpretarServicios(salida string) []contrato.Servicio {
 	servicios := []contrato.Servicio{
 		componerDocker(docker, detDocker, lineas),
 		componerSamba(samba, detSamba, lineas),
-		estadoContenedor(lineas, "poste"),
+		componerPoste(estadoContenedor(lineas, "poste"), lineas),
 		estadoContenedor(lineas, "jellyfin"),
 	}
 	if omv, ok := estadoServidor(lineas); ok {
@@ -282,4 +284,61 @@ func lineaMotor(lineas []string) (version string, total, corriendo, parados int,
 		return partes[0], total, corriendo, parados, true
 	}
 	return "", 0, 0, 0, false
+}
+
+// componerPoste cruza el contenedor con la salud que poste se
+// da a sí mismo — su chequeo interno mira sus demonios (SMTP,
+// Dovecot, Rspamd, Redis…) — y con su saludo SMTP en el puerto
+// 25, donde el servidor de correo se presenta por su nombre.
+// Si su chequeo dice no sano, el caído lo dice él mismo; si el
+// contenedor corre pero ni su salud ni su SMTP contestan, es
+// desconocido: correr no es servir.
+func componerPoste(contenedor contrato.Servicio, lineas []string) contrato.Servicio {
+	if contenedor.Estado != "activo" {
+		return contenedor
+	}
+	s := contenedor
+	banner := lineaBanner(lineas)
+	switch lineaSalud(lineas) {
+	case "unhealthy":
+		s.Estado, s.Detalle = "caido", "su chequeo interno dice: no sano"
+		return s
+	case "starting":
+		s.Estado, s.Detalle = "desconocido", "su chequeo interno aún está arrancando"
+		return s
+	case "healthy":
+		s.Detalle = "sano por dentro"
+		if banner != "" {
+			s.Detalle += " · SMTP: " + banner
+		}
+		return s
+	}
+	if banner != "" {
+		s.Detalle = "SMTP: " + banner
+		return s
+	}
+	s.Estado, s.Detalle = "desconocido", "el contenedor corre pero ni su salud ni su SMTP contestaron"
+	return s
+}
+
+// lineaSalud lee la línea HEALTH|estado que el pulso trae del
+// chequeo interno de poste; sin línea, cadena vacía.
+func lineaSalud(lineas []string) string {
+	for _, l := range lineas {
+		if resto, ok := strings.CutPrefix(l, "HEALTH|"); ok {
+			return resto
+		}
+	}
+	return ""
+}
+
+// lineaBanner lee la línea MAIL|saludo del pulso: solo vale el
+// saludo 220, con el que el SMTP se presenta.
+func lineaBanner(lineas []string) string {
+	for _, l := range lineas {
+		if resto, ok := strings.CutPrefix(l, "MAIL|"); ok && strings.HasPrefix(resto, "220") {
+			return resto
+		}
+	}
+	return ""
 }

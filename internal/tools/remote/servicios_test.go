@@ -6,7 +6,7 @@ import "testing"
 // salida cruda: unidades systemd en las dos primeras líneas y
 // los contenedores detrás.
 func TestInterpretarServicios(t *testing.T) {
-	sanos := interpretarServicios("active\nactive\njellyfin|running\nposte|running\nllama|running\nSHARE|global\nSHARE|G-DRIVE\nENGINE|29.10.1|10|10|0\n")
+	sanos := interpretarServicios("active\nactive\njellyfin|running\nposte|running\nllama|running\nSHARE|global\nSHARE|G-DRIVE\nENGINE|29.10.1|10|10|0\nHEALTH|healthy\nMAIL|220 mail.penabarro.com ESMTP Haraka ready\n")
 	if sanos[0].Estado != "activo" || sanos[1].Estado != "activo" || sanos[2].Estado != "activo" {
 		t.Fatalf("todo activo: %+v", sanos)
 	}

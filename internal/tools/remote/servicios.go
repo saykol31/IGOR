@@ -19,12 +19,13 @@ import (
 // interna y su saludo SMTP, jellyfin como contenedor con su
 // sonda, immich como servicio de cuatro piezas con su ping y
 // qbittorrent como servicio de dos contenedores con su túnel
-// y llama como contenedor cruzado con su salud y su respuesta.
+// y llama como contenedor cruzado con su salud y su respuesta
+// y nwaku como contenedor cruzado con su API local.
 // Es lectura pura por SSH; si el brazo no llega, todos se
 // declaran desconocidos con el motivo — el hueco se registra,
 // nunca se disfraza (R-6).
 func (b *Brazo) ServiciosRemotos(ctx context.Context) []contrato.Servicio {
-	salida, err := b.EjecutarSSH(ctx, "systemctl is-active docker; systemctl is-active smbd; docker ps -a --format '{{.Names}}|{{.State}}'; echo \"HOST|$(cut -d' ' -f1 /proc/uptime)|$(cut -d' ' -f1 /proc/loadavg)\"; testparm -s 2>/dev/null | sed -n 's/^\\[\\(.*\\)\\]$/SHARE|\\1/p'; docker info --format 'ENGINE|{{.ServerVersion}}|{{.Containers}}|{{.ContainersRunning}}|{{.ContainersStopped}}' 2>/dev/null; docker inspect --format 'HEALTH|{{if .State.Health}}{{.State.Health.Status}}{{end}}' poste 2>/dev/null; timeout 3 bash -c 'exec 3<>/dev/tcp/127.0.0.1/25; IFS= read -r l <&3; echo \"MAIL|$l\"' 2>/dev/null; docker inspect --format 'IMMICH|{{.Name}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}sin chequeo{{end}}' immich_server immich_postgres immich_machine_learning immich_redis 2>/dev/null; echo \"PING|$(curl -s --max-time 3 http://127.0.0.1:2283/api/server/ping)\"; docker inspect --format 'VPN|{{if .State.Health}}{{.State.Health.Status}}{{else}}sin chequeo{{end}}' gluetun 2>/dev/null; echo \"TUNEL|$(docker exec gluetun wget -q -O- -T 5 https://ipinfo.io/ip 2>/dev/null)\"; echo \"PANEL|$(curl -s --max-time 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:8085/)\"; docker inspect --format 'LLAMA|{{if .State.Health}}{{.State.Health.Status}}{{else}}sin chequeo{{end}}' llama 2>/dev/null; echo \"CEREBRO|$(curl -s --max-time 3 http://127.0.0.1:8081/health)\"; echo \"MODELO|$(curl -s --max-time 3 http://127.0.0.1:8081/props | jq -r '.model_path // empty' 2>/dev/null | sed 's/.*\\///')\"")
+	salida, err := b.EjecutarSSH(ctx, "systemctl is-active docker; systemctl is-active smbd; docker ps -a --format '{{.Names}}|{{.State}}'; echo \"HOST|$(cut -d' ' -f1 /proc/uptime)|$(cut -d' ' -f1 /proc/loadavg)\"; testparm -s 2>/dev/null | sed -n 's/^\\[\\(.*\\)\\]$/SHARE|\\1/p'; docker info --format 'ENGINE|{{.ServerVersion}}|{{.Containers}}|{{.ContainersRunning}}|{{.ContainersStopped}}' 2>/dev/null; docker inspect --format 'HEALTH|{{if .State.Health}}{{.State.Health.Status}}{{end}}' poste 2>/dev/null; timeout 3 bash -c 'exec 3<>/dev/tcp/127.0.0.1/25; IFS= read -r l <&3; echo \"MAIL|$l\"' 2>/dev/null; docker inspect --format 'IMMICH|{{.Name}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}sin chequeo{{end}}' immich_server immich_postgres immich_machine_learning immich_redis 2>/dev/null; echo \"PING|$(curl -s --max-time 3 http://127.0.0.1:2283/api/server/ping)\"; docker inspect --format 'VPN|{{if .State.Health}}{{.State.Health.Status}}{{else}}sin chequeo{{end}}' gluetun 2>/dev/null; echo \"TUNEL|$(docker exec gluetun wget -q -O- -T 5 https://ipinfo.io/ip 2>/dev/null)\"; echo \"PANEL|$(curl -s --max-time 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:8085/)\"; docker inspect --format 'LLAMA|{{if .State.Health}}{{.State.Health.Status}}{{else}}sin chequeo{{end}}' llama 2>/dev/null; echo \"CEREBRO|$(curl -s --max-time 3 http://127.0.0.1:8081/health)\"; echo \"MODELO|$(curl -s --max-time 3 http://127.0.0.1:8081/props | jq -r '.model_path // empty' 2>/dev/null | sed 's/.*\\///')\"; echo \"WAKU|$(curl -s --max-time 3 http://127.0.0.1:8646/health)\"; echo \"INFO|$(curl -s --max-time 3 http://127.0.0.1:8646/debug/v1/info | grep -o 'tcp/60000' | head -1)\"")
 	if err != nil && strings.TrimSpace(salida) == "" {
 		detalle := "sin pulso por SSH: " + err.Error()
 		return []contrato.Servicio{
@@ -36,6 +37,7 @@ func (b *Brazo) ServiciosRemotos(ctx context.Context) []contrato.Servicio {
 			{Nombre: "immich", Estado: "desconocido", Detalle: detalle},
 			{Nombre: "qbittorrent", Estado: "desconocido", Detalle: detalle},
 			{Nombre: "llama", Estado: "desconocido", Detalle: detalle},
+			{Nombre: "nwaku", Estado: "desconocido", Detalle: detalle},
 		}
 	}
 	return interpretarServicios(salida)
@@ -90,7 +92,8 @@ func textoServicios(lista []contrato.Servicio) string {
 // ENGINE| del motor Docker, las líneas HEALTH| y MAIL| de
 // poste, las líneas IMMICH| y PING| de Immich y las líneas
 // VPN|, TUNEL| y PANEL| de las descargas y las líneas LLAMA|,
-// CEREBRO| y MODELO| del cerebro.
+// CEREBRO| y MODELO| del cerebro y las líneas WAKU| e INFO|
+// del nodo de la isla.
 func interpretarServicios(salida string) []contrato.Servicio {
 	var lineas []string
 	for _, l := range strings.Split(salida, "\n") {
@@ -121,6 +124,7 @@ func interpretarServicios(salida string) []contrato.Servicio {
 		componerImmich(lineas),
 		componerQbittorrent(lineas),
 		componerLlama(lineas),
+		componerNwaku(lineas),
 	}
 	if omv, ok := estadoServidor(lineas); ok {
 		servicios = append([]contrato.Servicio{omv}, servicios...)
@@ -574,6 +578,65 @@ func lineaModelo(lineas []string) string {
 		}
 	}
 	return ""
+}
+
+// componerNwaku compone el servicio del nodo de la isla: el
+// contenedor nwaku-casa cruzado con su API local, que dice si
+// el nodo está listo, y con su escucha en el 60000. El nodo no
+// trae chequeo de contenedor ni contador de pares a la vista:
+// su verdad es estar listo y escuchando.
+func componerNwaku(lineas []string) contrato.Servicio {
+	s := contrato.Servicio{Nombre: "nwaku", Estado: "activo"}
+	cont := estadoContenedor(lineas, "nwaku-casa")
+	if cont.Estado == "desconocido" {
+		s.Estado, s.Detalle = "desconocido", "sin contenedor nwaku-casa"
+		return s
+	}
+	if cont.Estado == "caido" {
+		s.Estado, s.Detalle = "caido", "nwaku: "+cont.Detalle
+		return s
+	}
+	switch estadoNodo(lineas) {
+	case "listo":
+		s.Detalle = "el nodo de la isla está listo"
+		if escuchaNodo(lineas) {
+			s.Detalle += " y escuchando en el 60000"
+		}
+		return s
+	case "no listo":
+		s.Estado, s.Detalle = "desconocido", "su API contesta pero el nodo aún no está listo"
+		return s
+	}
+	s.Estado, s.Detalle = "desconocido", "el contenedor corre pero su API no contestó"
+	return s
+}
+
+// estadoNodo lee la línea WAKU| del pulso, la salud que la API
+// local del nodo reporta: "listo" si el nodo se dice Ready,
+// "no listo" si contestó otra cosa, "" si nadie contestó.
+func estadoNodo(lineas []string) string {
+	for _, l := range lineas {
+		resto, ok := strings.CutPrefix(l, "WAKU|")
+		if !ok || resto == "" {
+			continue
+		}
+		if strings.Contains(resto, "\"nodeHealth\":\"Ready\"") {
+			return "listo"
+		}
+		return "no listo"
+	}
+	return ""
+}
+
+// escuchaNodo dice si la línea INFO| del pulso confirma que el
+// nodo escucha en su puerto 60000.
+func escuchaNodo(lineas []string) bool {
+	for _, l := range lineas {
+		if resto, ok := strings.CutPrefix(l, "INFO|"); ok && strings.Contains(resto, "60000") {
+			return true
+		}
+	}
+	return false
 }
 
 // pingImmich dice si la API de Immich contestó pong a su ping.

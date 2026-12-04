@@ -1,28 +1,45 @@
 # Estado de un servicio
 
 ## Qué hace
-Consulta el estado real de un servicio de la Legion en el momento
-de la pregunta: no opina ni recuerda, lee.
+Responde por el estado de los servicios de la Legion que el
+brazo vigila. Si la pregunta nombra **uno en concreto**, lo
+expresa el cerebro con su voz, desde la línea de ese servicio
+puesta como observación en su ventana. Si la pregunta es por
+los servicios en general, devuelve el tablero entero.
 
 ## Qué la dispara
-Nombrar un servicio de la casa en una petición: jellyfin, poste,
-samba, docker, omv, legion, servidor, immich, qbittorrent, llama,
-qwen, cerebro, nwaku, waku, actualizaciones.
+Nombrar un servicio de la casa: jellyfin, poste, samba,
+docker, omv, immich, qbittorrent, llama (el cerebro), nwaku o
+las actualizaciones. «Legion» y «servidor» son el lugar, no un
+servicio.
 
 ## Qué lee y qué toca
-Un solo paso: remoto.servicios — el brazo lee los servicios en la
-Legion por SSH y Jellyfin llega con su veredicto cruzado (sonda
-HTTP × contenedor). Solo lectura.
+La lectura es siempre la misma mano cerrada: el plan de un
+paso con remoto.servicios, que entra por SSH a la Legion y
+trae el tablero con el veredicto cruzado de Jellyfin. No toca
+ningún servicio. Lo que cambia es la respuesta, no la lectura.
 
 ## Qué devuelve
-El estado leído, con el detalle de cada servicio.
+- **Un servicio nombrado:** su línea del tablero entra en la
+  ventana como observación y el cerebro la expresa — «Jellyfin
+  está activo» dicho por Igor, no el informe pegado. El resto
+  del tablero no entra en la ventana.
+- **Sin cerebro:** la degradación honesta es la línea sola de
+  ese servicio, sin el informe entero.
+- **Pregunta general** (ningún servicio, o varios): el
+  informe del tablero completo, como siempre.
+- **Pregunta de dato** («¿cuál es la IP de…?», el hostname):
+  no es esta ruta — se responde de la memoria, de los hechos
+  de la casa.
 
 ## Cuándo calla y cuándo avisa
-Responde a la pregunta; no vigila. La vigilancia continua es del
-monitor de servicios, no de esta ruta.
+No avisa por su cuenta: responde a la pregunta. Las alertas
+de caídas verificadas son del monitor de servicios, no de
+esta ruta.
 
 ## Límites y leyes que la gobiernan
-El estado de un servicio se consulta, no se delibera: esta ruta
-nació porque la pregunta caía al cerebro, que respondía de la
-conversación sin ejecutar herramientas — así nació el informe
-inventado de Jellyfin del 2026-12-03.
+El estado se lee de verdad o no se dice: la mano es cerrada y
+determinista; la voz es del modelo, pero habla desde la
+observación que la mano le puso delante — nunca desde su
+entrenamiento. Dos servicios nombrados no son «uno en
+concreto»: esa pregunta recibe el tablero.

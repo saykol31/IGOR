@@ -240,13 +240,15 @@
       "tipo": "ruta",
       "pagina": "estado_de_un_servicio.md",
       "archivos": [
-        "internal/planner/planner.go"
+        "internal/planner/planner.go",
+        "internal/core/coordinator.go"
       ],
       "simbolos": [
-        "PlanServicios"
+        "PlanServicios",
+        "servicioNombrado"
       ],
       "termino": "veredicto",
-      "huella": "963e6648762d9debda1a7a283b8a7f1b9a9a46bf38ab63bd9cb470cf0246f217"
+      "huella": "36d81a9dd600837230474d3598058a86128f69a93302c6aeac67203259fc0be3"
     },
     {
       "nombre": "degradacion_sin_cerebro",
@@ -259,7 +261,7 @@
         "Sin cerebro, informe básico"
       ],
       "termino": "básico",
-      "huella": "f27dd56c8004e62e3035a36ca66cde705cd155e1181b530f353507ea541e8cb8"
+      "huella": "c81d24c35190b377c27d559af19f1b8029bfb9f5bc6124055b850a7e3b0f6c75"
     },
     {
       "nombre": "instantaneas",

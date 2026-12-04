@@ -199,7 +199,44 @@ func (c *Coordinador) responder(ctx context.Context, pet Peticion, convID int64,
 	// caía al cerebro, que al responder no ejecuta herramientas
 	// y contestaba de la conversación — así nació el informe
 	// inventado de Jellyfin (2026-12-03).
-	if nombraServicioDeLaCasa(minusculas) {
+	// El conteo de las fotos: su respuesta vive en el parte
+	// vigente que el ciclo de inventarios fija al procesar
+	// — un solo estado que pisa al anterior —, no en la
+	// pila de informes de la memoria, donde cada búsqueda
+	// cose un parte distinto (fallo del 2026-12-04). El
+	// parte entra como observación y el cerebro lo expresa;
+	// sin cerebro, el parte tal cual.
+	if preguntaDeFotos(minusculas) {
+		if parte, err := c.memoria.Estado(ctx, "fotos"); err == nil && parte != "" {
+			if c.cerebro != nil {
+				if _, despierto := c.cerebro.Salud(ctx); despierto {
+					return c.pensarRespuestaObs(ctx, convID, texto, parte)
+				}
+			}
+			return parte, nil
+		}
+	}
+	// Un servicio concreto nombrado: su estado se lee con
+	// la misma mano cerrada, pero lo expresa el cerebro
+	// desde la observación — la línea de ese servicio en
+	// su ventana —, no el informe entero (fallo del
+	// 2026-12-04: «no quiero un informe completo; quiero
+	// que sea capaz de expresar uno en concreto a través
+	// del motor de Qwen»). Sin cerebro, la degradación
+	// honesta es la línea sola.
+	if clave, ok := servicioNombrado(minusculas); ok && !esPreguntaDeDato(minusculas) {
+		inf := c.ejecutor.Ejecutar(ctx, pet, planner.PlanServicios())
+		if linea := lineaDelServicio(inf.Texto(), clave); linea != "" {
+			if c.cerebro != nil {
+				if _, despierto := c.cerebro.Salud(ctx); despierto {
+					return c.pensarRespuestaObs(ctx, convID, texto, linea)
+				}
+			}
+			return linea, nil
+		}
+		return inf.Texto(), nil
+	}
+	if nombraServicioDeLaCasa(minusculas) && !esPreguntaDeDato(minusculas) {
 		inf := c.ejecutor.Ejecutar(ctx, pet, planner.PlanServicios())
 		return inf.Texto(), nil
 	}
@@ -227,8 +264,86 @@ func nombraServicioDeLaCasa(minusculas string) bool {
 	return false
 }
 
+// preguntaDeFotos dice si el texto pregunta por el
+// conteo de las fotos de la casa (cuántas, el total, el
+// inventario, las huérfanas…): eso se responde del parte
+// vigente. Preguntar por fotos concretas («las fotos de
+// la playa») no es un conteo y no pasa por aquí.
+func preguntaDeFotos(minusculas string) bool {
+	if !strings.Contains(minusculas, "foto") {
+		return false
+	}
+	for _, palabra := range []string{"cuántas", "cuantas", "cuántos", "cuantos", "total", "inventario", "huérfanas", "huerfanas", "únicas", "unicas", "raras", "registradas"} {
+		if strings.Contains(minusculas, palabra) {
+			return true
+		}
+	}
+	return false
+}
+
+// servicioNombrado devuelve la clave del tablero cuando
+// el texto nombra exactamente un servicio concreto de la
+// Legion. «legion» y «servidor» no son servicios: son el
+// lugar. Dos servicios nombrados tampoco son uno.
+func servicioNombrado(minusculas string) (string, bool) {
+	alias := map[string]string{
+		"jellyfin": "jellyfin", "poste": "poste", "samba": "samba",
+		"docker": "docker", "omv": "omv", "immich": "immich",
+		"qbittorrent": "qbittorrent", "qbitorrent": "qbittorrent",
+		"llama": "llama", "qwen": "llama", "cerebro": "llama",
+		"nwaku": "nwaku", "waku": "nwaku",
+		"actualizaciones": "actualizaciones",
+	}
+	encontrado := ""
+	for nombre, clave := range alias {
+		if strings.Contains(minusculas, nombre) {
+			if encontrado != "" && encontrado != clave {
+				return "", false
+			}
+			encontrado = clave
+		}
+	}
+	return encontrado, encontrado != ""
+}
+
+// esPreguntaDeDato dice si el texto pide un dato de la
+// casa (la IP, el hostname) y no el estado de un servicio:
+// eso se responde de la memoria, no del tablero.
+func esPreguntaDeDato(minusculas string) bool {
+	return strings.Contains(minusculas, " ip ") ||
+		strings.Contains(minusculas, "ip de") ||
+		strings.Contains(minusculas, "hostname") ||
+		strings.Contains(minusculas, "dirección de") ||
+		strings.Contains(minusculas, "direccion de")
+}
+
+// lineaDelServicio extrae del tablero la línea de un
+// servicio («- jellyfin: activo — …»): la observación
+// que el cerebro expresa cuando se le pregunta por uno
+// en concreto.
+func lineaDelServicio(tablero, clave string) string {
+	marca := "- " + clave + ":"
+	i := strings.Index(tablero, marca)
+	if i < 0 {
+		return ""
+	}
+	resto := tablero[i:]
+	if j := strings.Index(resto[len(marca):], "\n- "); j >= 0 {
+		resto = resto[:len(marca)+j]
+	}
+	return strings.TrimSpace(resto)
+}
+
 // pensarRespuesta arma la arena y pide la respuesta al cerebro.
 func (c *Coordinador) pensarRespuesta(ctx context.Context, convID int64, texto string) (string, error) {
+	return c.pensarRespuestaObs(ctx, convID, texto, "")
+}
+
+// pensarRespuestaObs es pensarRespuesta con una
+// observación en la ventana: lo que una mano cerrada
+// acaba de leer — la línea de un servicio — y el cerebro
+// expresa con su voz.
+func (c *Coordinador) pensarRespuestaObs(ctx context.Context, convID int64, texto string, observacion string) (string, error) {
 	// Memoria recuperada: lo que el índice sabe del tema —
 	// hechos y documentos, NUNCA mensajes. La conversación
 	// reciente ya tiene su región; recuperar mensajes viejos
@@ -266,7 +381,7 @@ func (c *Coordinador) pensarRespuesta(ctx context.Context, convID int64, texto s
 		}
 	}
 	sistema, mensajes := c.arena.Ensamblar(brain.Partes{
-		Identidad: c.identidad, Tarea: texto, Memoria: memoriaTxt, Conversacion: conv,
+		Identidad: c.identidad, Tarea: texto, Memoria: memoriaTxt, Observacion: observacion, Conversacion: conv,
 	})
 	resp, err := c.cerebro.Pensar(ctx, brain.Peticion{Sistema: sistema, Mensajes: mensajes, MaxTokens: c.arena.Reserva})
 	if err != nil {
@@ -524,6 +639,7 @@ func (c *Coordinador) ProcesarInventarios(ctx context.Context) (int, error) {
 		// tenga contra qué cruzar.
 		if ya, _ := c.memoria.YaProcesado(ctx, "inventario", nombre); !ya {
 			_ = c.memoria.Aprender(ctx, "inventarios", resumen, "inventario")
+			_ = c.memoria.FijarEstado(ctx, "fotos", textoParteVigente(inv))
 			c.avisar(monitor.Alerta{
 				Nivel:  monitor.NivelInfo,
 				Titulo: "Inventario de fotos listo",
@@ -538,6 +654,17 @@ func (c *Coordinador) ProcesarInventarios(ctx context.Context) (int, error) {
 		anterior = &copia
 	}
 	return procesados, nil
+}
+
+// textoParteVigente compone el parte vigente de las
+// fotos desde un inventario: el único texto que responde
+// por el conteo de la casa hasta que otro inventario lo
+// pise. Lleva las palabras de su pregunta — fotos,
+// registradas, huérfanas, únicas, raras — y su fecha:
+// un parte sin fecha sería una mentira a medias.
+func textoParteVigente(inv contrato.InventarioFotos) string {
+	return fmt.Sprintf("Fotos en la casa — parte vigente del inventario del %s: %d registradas en Immich, %d huérfanas en disco (%d ya en Immich, %d únicas, %d raras). En disco: %d archivos.",
+		inv.Fecha, inv.Registradas, inv.Huerfanas, inv.Duplicadas, inv.Unicas, inv.Raras, inv.EnDisco)
 }
 
 // ProcesarIngresos recoge los ingresos de fotos del brazo y

@@ -71,6 +71,15 @@ CREATE TABLE IF NOT EXISTS task_steps (
     PRIMARY KEY (task_id, idx)
 );
 
+-- El parte vigente de cada cosa: un solo texto por clave
+-- que pisa al anterior. Los hechos son la historia; el
+-- estado es lo que vale ahora.
+CREATE TABLE IF NOT EXISTS estados (
+    clave       TEXT PRIMARY KEY,
+    texto       TEXT NOT NULL,
+    actualizado TEXT NOT NULL
+);
+
 -- El buscador de la casa: texto completo sobre mensajes, hechos y documentos.
 CREATE VIRTUAL TABLE IF NOT EXISTS search_index USING fts5(
     kind,        -- 'mensaje' | 'hecho' | 'documento'

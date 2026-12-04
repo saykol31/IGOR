@@ -3,7 +3,6 @@ package core
 import (
 	"context"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"igor/internal/contrato"
@@ -76,7 +75,7 @@ func TestRutaServiciosConsultaLaHerramienta(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(resp, "Servicios de la Legion") || !strings.Contains(resp, "- jellyfin: activo") {
-		t.Fatalf("la respuesta debe ser el informe de la herramienta: %q", resp)
+	if resp != "- jellyfin: activo" {
+		t.Fatalf("sin cerebro, la respuesta debe ser la línea del servicio nombrado, no el informe entero: %q", resp)
 	}
 }

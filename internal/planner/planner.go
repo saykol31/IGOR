@@ -30,9 +30,10 @@ func NuevoPlanificador(c brain.Cerebro, r *tools.Registro, arena brain.Presupues
 }
 
 // PlanRevisionCasa es el plan cerrado de vigilar la casa: tomar
-// los sentidos locales, el SMART de los discos de esta máquina y
-// las instantáneas que la Legion dejó por procesar. Lo cerrado
-// va a regla, no al modelo.
+// los sentidos locales, el SMART de los discos de esta máquina,
+// las instantáneas que la Legion dejó por procesar y sus
+// servicios con el veredicto de Jellyfin. Lo cerrado va a regla,
+// no al modelo.
 func PlanRevisionCasa() TareaPlan {
 	pasos := []Paso{
 		{Herramienta: "discos.lista", Descripcion: "Volúmenes y su espacio"},
@@ -41,6 +42,7 @@ func PlanRevisionCasa() TareaPlan {
 		{Herramienta: "sistema.uptime", Descripcion: "Tiempo encendida y carga"},
 		{Herramienta: "servicios.docker", Descripcion: "Contenedores"},
 		{Herramienta: "remoto.instantaneas", Descripcion: "Instantáneas de la Legion por procesar"},
+		{Herramienta: "remoto.servicios", Descripcion: "Servicios de la Legion y el veredicto de Jellyfin"},
 	}
 	// El SMART de los discos de esta máquina (R-6): un paso por
 	// disco descubierto, cada uno con su disco nombrado. El de
@@ -57,6 +59,20 @@ func PlanRevisionCasa() TareaPlan {
 		Titulo:   "Revisión de la casa",
 		Objetivo: "Observar el estado de la casa con los sentidos de solo lectura",
 		Pasos:    pasos,
+	}
+}
+
+// PlanServicios es el plan cerrado de consultar los servicios
+// de la Legion: un solo paso, la herramienta que los lee por el
+// brazo con el veredicto cruzado de Jellyfin. El estado de un
+// servicio se consulta, no se delibera.
+func PlanServicios() TareaPlan {
+	return TareaPlan{
+		Titulo:   "Servicios de la Legion",
+		Objetivo: "Consultar el estado de los servicios de la Legion por el brazo",
+		Pasos: []Paso{
+			{Herramienta: "remoto.servicios", Descripcion: "Servicios de la Legion y el veredicto de Jellyfin"},
+		},
 	}
 }
 

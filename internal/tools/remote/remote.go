@@ -37,6 +37,10 @@ type Brazo struct {
 	// con ella (IdentitiesOnly), no con la identidad general
 	// del usuario del sistema.
 	LlaveSSH string
+	// URLJellyfin es la dirección del Jellyfin de la casa: la
+	// sonda HTTP que remoto.servicios cruza con el contenedor
+	// de la Legion para dar un solo veredicto.
+	URLJellyfin string
 }
 
 // Registrar añade las herramientas del brazo al registro.
@@ -80,6 +84,15 @@ func (b *Brazo) Registrar(r *tools.Registro) {
 				return tools.Resultado{}, err
 			}
 			return tools.Resultado{Texto: salida}, nil
+		},
+	})
+	r.DebeRegistrar(tools.HerramientaFunc{
+		NombreH:      "remoto.servicios",
+		DescripcionH: "Estado de los servicios de la Legion leídos por el brazo (SSH): docker, samba, poste y jellyfin. El de jellyfin es el veredicto cruzado de su sonda HTTP y su contenedor. Úsala para responder cómo está un servicio de la Legion; los servicios no viven en esta máquina.",
+		PermisoH:     tools.PermisoLectura,
+		Funcion: func(ctx context.Context, _ tools.Argumentos) (tools.Resultado, error) {
+			lista := b.ServiciosConVeredicto(ctx)
+			return tools.Resultado{Texto: textoServicios(lista), Datos: lista}, nil
 		},
 	})
 }

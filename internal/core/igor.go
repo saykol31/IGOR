@@ -58,12 +58,14 @@ func (i *Igor) Salud(ctx context.Context) monitor.SaludCasa {
 			s.Cerebro = extremo
 		}
 	}
-	// Los servicios que el monitor vigila (R-6): Jellyfin por su
-	// HTTP y los de la Legion por el brazo — Docker, Samba y el
-	// contenedor de poste. Sin brazo, solo va Jellyfin.
-	s.Servicios = append(s.Servicios, monitor.ChequeoJellyfin(ctx, i.URLJellyfin))
+	// Los servicios que el monitor vigila (R-6): los de la
+	// Legion por el brazo, con el veredicto cruzado de Jellyfin
+	// — la misma composición que la herramienta remoto.servicios
+	// le cuenta a Esequiel (una sola fuente del veredicto).
 	if i.Brazo != nil {
-		s.Servicios = append(s.Servicios, i.Brazo.ServiciosRemotos(ctx)...)
+		s.Servicios = i.Brazo.ServiciosConVeredicto(ctx)
+	} else {
+		s.Servicios = append(s.Servicios, monitor.VeredictoJellyfin(monitor.ChequeoJellyfin(ctx, i.URLJellyfin), nil))
 	}
 	return s
 }

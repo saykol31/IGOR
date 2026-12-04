@@ -6,9 +6,12 @@ import "testing"
 // salida cruda: unidades systemd en las dos primeras líneas y
 // los contenedores detrás.
 func TestInterpretarServicios(t *testing.T) {
-	sanos := interpretarServicios("active\nactive\njellyfin|running\nposte|running\nllama|running\n")
+	sanos := interpretarServicios("active\nactive\njellyfin|running\nposte|running\nllama|running\nSHARE|global\nSHARE|G-DRIVE\n")
 	if sanos[0].Estado != "activo" || sanos[1].Estado != "activo" || sanos[2].Estado != "activo" {
 		t.Fatalf("todo activo: %+v", sanos)
+	}
+	if len(sanos) != 4 || sanos[3].Nombre != "jellyfin" || sanos[3].Estado != "activo" {
+		t.Fatalf("el brazo también lee el contenedor de jellyfin: %+v", sanos)
 	}
 	caidos := interpretarServicios("active\ninactive\nposte|exited\n")
 	if caidos[1].Estado != "caido" || caidos[2].Estado != "caido" {
@@ -17,5 +20,12 @@ func TestInterpretarServicios(t *testing.T) {
 	sinPoste := interpretarServicios("active\nactive\n")
 	if sinPoste[2].Estado != "desconocido" {
 		t.Fatalf("sin contenedor poste: desconocido: %+v", sinPoste[2])
+	}
+	if sinPoste[3].Estado != "desconocido" {
+		t.Fatalf("sin contenedor jellyfin: desconocido: %+v", sinPoste[3])
+	}
+	jellyfinCaido := interpretarServicios("active\nactive\njellyfin|exited\nposte|running\n")
+	if jellyfinCaido[3].Estado != "caido" {
+		t.Fatalf("jellyfin parado es caído: %+v", jellyfinCaido[3])
 	}
 }

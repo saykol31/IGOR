@@ -194,6 +194,15 @@ func (c *Coordinador) responder(ctx context.Context, pet Peticion, convID int64,
 		inf := c.ejecutor.Ejecutar(ctx, pet, planner.PlanRevisionCasa())
 		return inf.Texto(), nil
 	}
+	// Lo cerrado también: el estado de un servicio de la casa
+	// se consulta, no se delibera. Sin esta ruta, la pregunta
+	// caía al cerebro, que al responder no ejecuta herramientas
+	// y contestaba de la conversación — así nació el informe
+	// inventado de Jellyfin (2026-12-03).
+	if nombraServicioDeLaCasa(minusculas) {
+		inf := c.ejecutor.Ejecutar(ctx, pet, planner.PlanServicios())
+		return inf.Texto(), nil
+	}
 	// Lo abierto: el cerebro interpreta con la arena repartida.
 	if c.cerebro != nil {
 		if _, despierto := c.cerebro.Salud(ctx); despierto {
@@ -204,6 +213,18 @@ func (c *Coordinador) responder(ctx context.Context, pet Peticion, convID int64,
 	c.log.Aviso("coordinador: cerebro no disponible; modo script")
 	inf := c.ejecutor.Ejecutar(ctx, pet, planner.PlanRevisionCasa())
 	return "Sin cerebro, informe básico.\n" + inf.Texto(), nil
+}
+
+// nombraServicioDeLaCasa dice si el texto nombra un servicio
+// de los que el brazo vigila en la Legion: su estado es una
+// consulta cerrada, con una herramienta que lo lee de verdad.
+func nombraServicioDeLaCasa(minusculas string) bool {
+	for _, nombre := range []string{"jellyfin", "poste", "samba", "docker", "omv", "legion", "servidor"} {
+		if strings.Contains(minusculas, nombre) {
+			return true
+		}
+	}
+	return false
 }
 
 // pensarRespuesta arma la arena y pide la respuesta al cerebro.

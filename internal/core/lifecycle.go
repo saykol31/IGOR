@@ -111,6 +111,7 @@ func Arrancar(dirBase string) (*Igor, error) {
 		HuellaSSH:       os.Getenv("IGOR_SSH_HUELLA"),
 		ArchivoHosts:    getenv("IGOR_SSH_KNOWN_HOSTS", filepath.Join(cfg.BaseDir, "data", "known_hosts")),
 		LlaveSSH:        os.Getenv("IGOR_SSH_LLAVE"),
+		URLJellyfin:     urlJellyfin,
 	}
 	brazo.Registrar(registro)
 

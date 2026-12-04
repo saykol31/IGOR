@@ -42,6 +42,9 @@ func correr(base string) error {
 	difusor := communication.NuevoDifusor()
 	ig.Monitor.FijarAvisador(difusor)
 	ig.Coordinador.FijarAvisador(difusor)
+	if ig.VigiaContador != nil {
+		ig.VigiaContador.FijarAvisador(difusor)
+	}
 	enrutador := communication.NuevoEnrutador(ig.Coordinador, difusor)
 	// El banco de acuses (patrón de los dos carriles): si
 	// memory/acuses_igor.txt está en la base, el enrutador acusa

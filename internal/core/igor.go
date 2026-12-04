@@ -43,6 +43,10 @@ type Igor struct {
 	Cola         *jobs.Cola
 	Coordinador  *Coordinador
 	Monitor      *monitor.Monitor
+	// VigiaContador es la vigía del contador de la corriente:
+	// recoge su veredicto y pone la voz del aviso. Nace solo
+	// si el entorno configura el contador.
+	VigiaContador *monitor.VigiaContador
 
 	cancelar context.CancelFunc
 	wg       sync.WaitGroup

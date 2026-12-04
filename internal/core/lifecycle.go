@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"igor/internal/brain"
+	"igor/internal/contador"
 	"igor/internal/jobs"
 	"igor/internal/memory"
 	"igor/internal/monitor"
@@ -146,6 +147,17 @@ func Arrancar(dirBase string) (*Igor, error) {
 	}
 	coordinador.FijarDataset(ds)
 	ig.Monitor = monitor.NuevoMonitor(log, ig.Salud, nil, 0)
+	// La vigía del contador de la corriente: nace solo si el
+	// entorno nombra el binario (IGOR_CONTADOR_BIN y su
+	// familia); sin contador configurado no hay vigía, y el
+	// arranque sigue sin ella.
+	if cfgContador := contador.ConfigDesdeEntorno(); cfgContador.Bin != "" {
+		ig.VigiaContador = monitor.NuevaVigiaContador(log,
+			func(ctx context.Context) (contador.Informe, error) {
+				return contador.Leer(ctx, cfgContador)
+			}, 0)
+		log.Info("vigía del contador en pie: %s", cfgContador.Bin)
+	}
 
 	// Los procesos de fondo: trabajador, vigilias y monitor.
 	trabajador := jobs.NuevoTrabajador(cola, ig.Ejecutor, log)
@@ -158,6 +170,10 @@ func Arrancar(dirBase string) (*Igor, error) {
 			filepath.Join(cfg.DirDatos(), "vigilias.json")).Servir(ctx)
 	}()
 	go func() { defer ig.wg.Done(); ig.Monitor.Vigilar(ctx) }()
+	if ig.VigiaContador != nil {
+		ig.wg.Add(1)
+		go func() { defer ig.wg.Done(); ig.VigiaContador.Vigilar(ctx) }()
+	}
 
 	if cauce != nil {
 		ig.wg.Add(1)

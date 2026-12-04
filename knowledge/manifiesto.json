@@ -248,7 +248,7 @@
         "servicioNombrado"
       ],
       "termino": "veredicto",
-      "huella": "36d81a9dd600837230474d3598058a86128f69a93302c6aeac67203259fc0be3"
+      "huella": "40129877916ec92cec5e9ccfedc742e2fcc20c701d0a9d2f3c847b03d4836547"
     },
     {
       "nombre": "degradacion_sin_cerebro",
@@ -261,7 +261,7 @@
         "Sin cerebro, informe básico"
       ],
       "termino": "básico",
-      "huella": "c81d24c35190b377c27d559af19f1b8029bfb9f5bc6124055b850a7e3b0f6c75"
+      "huella": "61c05cee7a114cfa8535ba374a57f58bf6435c1969a1b8d217d08796553b9fb7"
     },
     {
       "nombre": "instantaneas",
@@ -372,6 +372,21 @@
       ],
       "termino": "contextual",
       "huella": "5a0666fbee42903603270199fe72e929d9891ba313c1a4634da96872e8e3c8ce"
+    },
+    {
+      "nombre": "parte_vigente_de_fotos",
+      "tipo": "sistema",
+      "pagina": "parte_vigente_de_fotos.md",
+      "archivos": [
+        "internal/memory/estados.go",
+        "internal/core/coordinator.go"
+      ],
+      "simbolos": [
+        "FijarEstado",
+        "preguntaDeFotos"
+      ],
+      "termino": "parte vigente",
+      "huella": "bd1062e9d4510b6e45092010c1819e92e8de99c3144112707bb1d460baad3049"
     },
     {
       "nombre": "la_ley_del_libro",

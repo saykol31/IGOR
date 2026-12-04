@@ -13,13 +13,14 @@ import (
 
 // ServiciosRemotos toma el pulso de los servicios de la máquina
 // destino: la propia máquina (omv) por su /proc, Docker como
-// unidad de systemd, Samba como unidad cruzada con los
-// compartidos que su configuración sirve (testparm) y poste y
-// jellyfin como contenedores. Es lectura pura por SSH; si el
-// brazo no llega, todos se declaran desconocidos con el motivo
-// — el hueco se registra, nunca se disfraza (R-6).
+// unidad cruzada con su motor (docker info), Samba como unidad
+// cruzada con los compartidos que su configuración sirve
+// (testparm) y poste y jellyfin como contenedores. Es lectura
+// pura por SSH; si el brazo no llega, todos se declaran
+// desconocidos con el motivo — el hueco se registra, nunca se
+// disfraza (R-6).
 func (b *Brazo) ServiciosRemotos(ctx context.Context) []contrato.Servicio {
-	salida, err := b.EjecutarSSH(ctx, "systemctl is-active docker; systemctl is-active smbd; docker ps -a --format '{{.Names}}|{{.State}}'; echo \"HOST|$(cut -d' ' -f1 /proc/uptime)|$(cut -d' ' -f1 /proc/loadavg)\"; testparm -s 2>/dev/null | sed -n 's/^\\[\\(.*\\)\\]$/SHARE|\\1/p'")
+	salida, err := b.EjecutarSSH(ctx, "systemctl is-active docker; systemctl is-active smbd; docker ps -a --format '{{.Names}}|{{.State}}'; echo \"HOST|$(cut -d' ' -f1 /proc/uptime)|$(cut -d' ' -f1 /proc/loadavg)\"; testparm -s 2>/dev/null | sed -n 's/^\\[\\(.*\\)\\]$/SHARE|\\1/p'; docker info --format 'ENGINE|{{.ServerVersion}}|{{.Containers}}|{{.ContainersRunning}}|{{.ContainersStopped}}' 2>/dev/null")
 	if err != nil && strings.TrimSpace(salida) == "" {
 		detalle := "sin pulso por SSH: " + err.Error()
 		return []contrato.Servicio{
@@ -77,8 +78,9 @@ func textoServicios(lista []contrato.Servicio) string {
 
 // interpretarServicios lee la salida del pulso: las dos primeras
 // líneas son las unidades (docker, samba), detrás vienen los
-// contenedores como nombre|estado, la línea HOST del servidor y
-// las líneas SHARE| de los compartidos de Samba.
+// contenedores como nombre|estado, la línea HOST del servidor,
+// las líneas SHARE| de los compartidos de Samba y la línea
+// ENGINE| del motor Docker.
 func interpretarServicios(salida string) []contrato.Servicio {
 	var lineas []string
 	for _, l := range strings.Split(salida, "\n") {
@@ -102,7 +104,7 @@ func interpretarServicios(salida string) []contrato.Servicio {
 	docker, detDocker := estadoUnidad(0)
 	samba, detSamba := estadoUnidad(1)
 	servicios := []contrato.Servicio{
-		{Nombre: "docker", Estado: docker, Detalle: detDocker},
+		componerDocker(docker, detDocker, lineas),
 		componerSamba(samba, detSamba, lineas),
 		estadoContenedor(lineas, "poste"),
 		estadoContenedor(lineas, "jellyfin"),
@@ -229,4 +231,55 @@ func compartidosSamba(lineas []string) (nombres []string, contesto bool) {
 		nombres = append(nombres, nombre)
 	}
 	return nombres, contesto
+}
+
+// componerDocker cruza la unidad dockerd con el motor mismo
+// (la línea ENGINE| del pulso, salida de docker info): que la
+// unidad corra no basta — el servicio es que el motor conteste
+// y lleve la cuenta de su flota. Unidad caída es caído; unidad
+// activa sin respuesta del motor es desconocido. Un contenedor
+// parado no tumba al motor: es el problema de su propio
+// servicio, y aquí solo se cuenta.
+func componerDocker(estadoUnidad, detUnidad string, lineas []string) contrato.Servicio {
+	s := contrato.Servicio{Nombre: "docker", Estado: estadoUnidad, Detalle: detUnidad}
+	if estadoUnidad != "activo" {
+		return s
+	}
+	version, total, corriendo, parados, ok := lineaMotor(lineas)
+	if !ok {
+		s.Estado, s.Detalle = "desconocido", "la unidad corre pero el motor no contestó"
+		return s
+	}
+	s.Detalle = fmt.Sprintf("motor %s · %d contenedores: %d corriendo", version, total, corriendo)
+	if parados > 0 {
+		s.Detalle += fmt.Sprintf(", %d parados", parados)
+	}
+	return s
+}
+
+// lineaMotor lee la línea ENGINE|versión|total|corriendo|
+// parados que el pulso trae de docker info.
+func lineaMotor(lineas []string) (version string, total, corriendo, parados int, ok bool) {
+	for _, l := range lineas {
+		resto, es := strings.CutPrefix(l, "ENGINE|")
+		if !es {
+			continue
+		}
+		partes := strings.Split(resto, "|")
+		if len(partes) != 4 {
+			return "", 0, 0, 0, false
+		}
+		var err error
+		if total, err = strconv.Atoi(partes[1]); err != nil {
+			return "", 0, 0, 0, false
+		}
+		if corriendo, err = strconv.Atoi(partes[2]); err != nil {
+			return "", 0, 0, 0, false
+		}
+		if parados, err = strconv.Atoi(partes[3]); err != nil {
+			return "", 0, 0, 0, false
+		}
+		return partes[0], total, corriendo, parados, true
+	}
+	return "", 0, 0, 0, false
 }

@@ -11,6 +11,7 @@ import (
 	"math"
 	"strings"
 	"sync/atomic"
+	"time"
 )
 
 // Presupuesto es la arena: ventana total y techo por región.
@@ -22,6 +23,10 @@ type Presupuesto struct {
 	// pone quien tiene cerebro (ResumidorConCerebro). Sin él,
 	// la arena recorta con marca: el corte se declara.
 	Resumidor func(texto string, techoTokens int) string
+	// Ahora es el reloj de la casa: lo lee el ensamblador en
+	// cada armado, nunca el modelo. Inyectable para las
+	// pruebas; nil = el reloj del sistema (time.Now).
+	Ahora func() time.Time
 }
 
 // Nombres de las regiones de la arena, como viven en config.json.
@@ -209,6 +214,8 @@ func (p Presupuesto) Ensamblar(partes Partes) (sistema string, mensajes []Mensaj
 
 	var sb strings.Builder
 	sb.WriteString(identidad)
+	sb.WriteString("\n\n## Ahora\n")
+	sb.WriteString(p.lineaAhora())
 	if memoria != "" {
 		sb.WriteString("\n\n## Memoria recuperada\n")
 		sb.WriteString(memoria)

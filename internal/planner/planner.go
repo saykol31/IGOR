@@ -40,7 +40,6 @@ func PlanRevisionCasa() TareaPlan {
 		{Herramienta: "sistema.cpu", Descripcion: "Uso de CPU"},
 		{Herramienta: "sistema.ram", Descripcion: "Uso de RAM"},
 		{Herramienta: "sistema.uptime", Descripcion: "Tiempo encendida y carga"},
-		{Herramienta: "servicios.docker", Descripcion: "Contenedores"},
 		{Herramienta: "remoto.instantaneas", Descripcion: "Instantáneas de la Legion por procesar"},
 		{Herramienta: "remoto.servicios", Descripcion: "Servicios de la Legion y el veredicto de Jellyfin"},
 	}

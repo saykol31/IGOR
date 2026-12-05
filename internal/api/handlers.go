@@ -21,14 +21,18 @@ const accionIngresos = "ingresos"
 // claveEjecutarIngreso es la clave de acción de esa orden.
 const claveEjecutarIngreso = "ejecutar"
 
-// manejarSalud dice si Igor vive y qué cerebro responde.
+// manejarSalud dice si Igor vive, qué cerebro responde y
+// qué servicios vigila: el paso 0 de la batería R-9 pide que
+// /salud los nombre, y Salud() ya los recoge — el handler
+// solo tenía que contarlos.
 func (s *Servidor) manejarSalud(w http.ResponseWriter, r *http.Request) {
 	salud := s.igor.Salud(r.Context())
 	escribirJSON(w, http.StatusOK, map[string]any{
-		"vivo":     true,
-		"memoria":  salud.MemoriaOK,
-		"cerebro":  salud.Cerebro,
-		"servicio": "igor",
+		"vivo":      true,
+		"memoria":   salud.MemoriaOK,
+		"cerebro":   salud.Cerebro,
+		"servicio":  "igor",
+		"servicios": salud.Servicios,
 	})
 }
 

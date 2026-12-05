@@ -129,11 +129,20 @@ func TestCosturaReconecta(t *testing.T) {
 	if err := c.conectar(); err != nil {
 		t.Fatalf("la reconexión: %v", err)
 	}
-	mu.Lock()
-	n := len(conns)
-	mu.Unlock()
-	if n != 2 {
-		t.Fatalf("el servidor debió ver dos conexiones; vio %d", n)
+	// El alta en la lista del servidor corre en su goroutine:
+	// se espera a que la segunda conexión conste, con plazo.
+	tope := time.Now().Add(3 * time.Second)
+	for {
+		mu.Lock()
+		n := len(conns)
+		mu.Unlock()
+		if n == 2 {
+			break
+		}
+		if time.Now().After(tope) {
+			t.Fatalf("el servidor debió ver dos conexiones; vio %d", n)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 

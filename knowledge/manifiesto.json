@@ -448,7 +448,7 @@
     "ProhibidoElComando"
    ],
    "termino": "fail-closed",
-   "huella": "0451e4bb092079040a35e281cd2bd793154ef93069548c517c4b1aa5f2a6a6e6"
+   "huella": "2a2acaf3f7a70cd441cc915ece5b1b4977caf902a5b39752273ecf18e1fcda2c"
   },
   {
    "nombre": "vigilias_de_revision",
@@ -511,6 +511,24 @@
    ],
    "termino": "máscara",
    "huella": "207d7b9be56259bdd708ef9ba98b89a6e839d4276205ab81caa64f8de6af19b6"
+  },
+  {
+   "nombre": "llaves_de_la_api",
+   "pagina": "llaves_de_la_api.md",
+   "archivos": [
+    "internal/memory/llaves.go",
+    "internal/api/llaves.go",
+    "internal/api/auth.go",
+    "internal/memory/schema.sql"
+   ],
+   "simbolos": [
+    "CrearLlave",
+    "RevocarLlave",
+    "quienAutenticado"
+   ],
+   "huella": "c96e0449ada0c9b16f57de1b47ac610b27036be25a3ecb6b13ec7d696ef2acde",
+   "termino": "revocación",
+   "tipo": "sistema"
   }
  ]
 }

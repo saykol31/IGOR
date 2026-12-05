@@ -87,3 +87,15 @@ CREATE VIRTUAL TABLE IF NOT EXISTS search_index USING fts5(
     ref_id,      -- id en su tabla o nombre del documento
     content
 );
+
+-- Las llaves de la API con nombre propio (W): cada
+-- dispositivo o cliente guarda la suya, y revocar una no
+-- toca a las demás. En la base vive solo su huella
+-- SHA-256; la llave en claro existe una vez, al crearla.
+CREATE TABLE IF NOT EXISTS llaves_api (
+    nombre   TEXT PRIMARY KEY,
+    quien    TEXT NOT NULL,
+    huella   TEXT NOT NULL UNIQUE,
+    alta     TEXT NOT NULL,
+    revocada TEXT NOT NULL DEFAULT ''
+);

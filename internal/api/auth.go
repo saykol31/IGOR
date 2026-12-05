@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"igor/internal/core"
+	"igor/internal/memory"
 )
 
 // identidad es lo que la autenticación deja en la petición.
@@ -54,6 +55,15 @@ func (s *Servidor) quienAutenticado(dada string) (string, bool) {
 		return core.QuienEsequiel, true
 	case coincide(s.igor.Cfg.APIKeyClaude):
 		return core.QuienMuse, true
+	}
+	// Las llaves con nombre (W): la base guarda su huella
+	// y dice de quién es y si sigue viva. Una revocada es
+	// una desconocida más.
+	if s.igor.Memoria != nil && dada != "" {
+		l, ok, err := s.igor.Memoria.LlavePorHuella(context.Background(), memory.HuellaLlave(dada))
+		if err == nil && ok && !l.Revocada {
+			return l.Quien, true
+		}
 	}
 	return "", false
 }

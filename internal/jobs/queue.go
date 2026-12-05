@@ -3,7 +3,9 @@ package jobs
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -167,6 +169,48 @@ func (c *Cola) AnotarMayorDelCiclo(ctx context.Context, raiz int64, m mayorCiclo
 		return err
 	}
 	return c.memoria.FijarEstado(ctx, claveMayor(raiz), string(datos))
+}
+
+// Los dos fallos con nombre de la reanudación (N): la
+// ruta de la API los traduce a 404 y 409.
+var (
+	ErrTareaNoExiste   = errors.New("la tarea no existe")
+	ErrTareaNoEnEspera = errors.New("la tarea no está en espera")
+)
+
+// Reanudar devuelve una tarea en espera a la cola (N). Una
+// tarea que la puerta detuvo quedaba en en_espera para
+// siempre: la cola solo reclama pendientes, y ni siquiera
+// la aprobación concedida después la movía. La reanuda
+// Esequiel, por la API, cuando la aprobación ya existe —
+// la tarea vuelve a pendiente y el trabajador la reclama
+// y la pasa otra vez por la puerta, como cualquier otra.
+func (c *Cola) Reanudar(ctx context.Context, id int64) error {
+	t, err := c.memoria.ObtenerTarea(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrTareaNoExiste
+	}
+	if err != nil {
+		return err
+	}
+	if t.Estado != memory.TareaEnEspera {
+		return ErrTareaNoEnEspera
+	}
+	hecho, err := c.memoria.CambiarEstadoTarea(ctx, id,
+		memory.TareaEnEspera, memory.TareaPendiente,
+		"reanudada por Esequiel")
+	if err != nil {
+		return err
+	}
+	if !hecho {
+		return ErrTareaNoEnEspera
+	}
+	c.avisar(id, t.Titulo, EstadoEnCola)
+	select {
+	case c.aviso <- struct{}{}:
+	default:
+	}
+	return nil
 }
 
 // TrabajoDeLaVigiliaDesde dice si la cola ya guarda una

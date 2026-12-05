@@ -145,6 +145,32 @@ func (s *Servidor) manejarCrearTrabajo(w http.ResponseWriter, r *http.Request) {
 	escribirJSON(w, http.StatusCreated, map[string]any{"id": id, "titulo": plan.Titulo, "pasos": len(plan.Pasos)})
 }
 
+// manejarReanudarTrabajo devuelve a la cola una tarea en
+// espera (N): solo Esequiel reanuda, y la tarea vuelve a
+// pasar por la puerta al ejecutarse — reanudar no aprueba
+// nada por sí mismo, solo la pone otra vez en el camino.
+func (s *Servidor) manejarReanudarTrabajo(w http.ResponseWriter, r *http.Request) {
+	if identidadDe(r) != core.QuienEsequiel {
+		escribirError(w, http.StatusForbidden, "solo Esequiel reanuda tareas en espera")
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		escribirError(w, http.StatusBadRequest, "identificador de tarea ilegible")
+		return
+	}
+	switch err := s.igor.Cola.Reanudar(r.Context(), id); {
+	case err == nil:
+		escribirJSON(w, http.StatusOK, map[string]any{"id": id, "estado": "pendiente"})
+	case errors.Is(err, jobs.ErrTareaNoExiste):
+		escribirError(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, jobs.ErrTareaNoEnEspera):
+		escribirError(w, http.StatusConflict, err.Error())
+	default:
+		escribirError(w, http.StatusInternalServerError, err.Error())
+	}
+}
+
 // manejarAprobaciones lista las aprobaciones expresas vigentes.
 func (s *Servidor) manejarAprobaciones(w http.ResponseWriter, r *http.Request) {
 	escribirJSON(w, http.StatusOK, s.igor.Aprobaciones.Pendientes())

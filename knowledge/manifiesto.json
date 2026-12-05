@@ -450,7 +450,7 @@
     "valorDeVerificacion"
    ],
    "termino": "fail-closed",
-   "huella": "2abec80c7bbf4db06a2e59c89067d888830fb94c2f05704e0c94e9675ee5eb94"
+   "huella": "1df4ceccf397cf1e82615da96055a786357ff1cdc4982c1c68321a548d37b70e"
   },
   {
    "nombre": "vigilias_de_revision",
@@ -465,7 +465,7 @@
     "TrabajoDeLaVigiliaDesde"
    ],
    "termino": "deuda",
-   "huella": "cf3893c2a66167021d74f3342563eaa93465b3f0f9c6be9f2f05a0684e182f55"
+   "huella": "ab0d795cdb436f5739d5e7e38bd10d631fbc299fa622f641b1cfa644125fd818"
   },
   {
    "nombre": "cercado_del_cerebro",

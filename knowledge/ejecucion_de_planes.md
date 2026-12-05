@@ -80,6 +80,11 @@ plan se detiene ahí — un efecto sin registro no es recuperable.
   abrió el ciclo la traía para su plan; la vuelta que el ciclo
   encola nace sin ella, y si su plan necesita escribir, para
   en la puerta a esperar el fallo de Esequiel.
+- Una tarea en espera no se reanuda sola: la reanuda
+  Esequiel por la API (POST /trabajos/{id}/reanudar) cuando
+  la aprobación ya existe. Reanudar no aprueba nada — la
+  tarea vuelve a la cola y pasa otra vez por la puerta al
+  ejecutarse (N).
 - Un paso que un corte dejó iniciado no se repite a ciegas: se
   reconcilia por su verificación — si el efecto ya ocurrió se
   cierra, si no ocurrió se ejecuta, y si no se puede saber, el

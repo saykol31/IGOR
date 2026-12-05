@@ -261,18 +261,15 @@ func correr(datos, backend, direccion, rutaClave, nombre, par, peticion, mensaje
 			_ = hijo.Process.Kill()
 			return fmt.Errorf("abriendo el chat con el par: %w", err)
 		}
-		costura, err = conectarIgor(igorURL, claveIgor, outboxMarca, func(texto string) {
+		costura = nuevaCostura(igorURL, claveIgor, outboxMarca, func(texto string) {
 			if err := cli.llamarRPC("wakuext_sendChatMessage", []any{map[string]any{"chatId": par, "text": texto, "contentType": 1}}); err != nil {
 				fmt.Println("puente: no pude contestar en el chat:", err)
 			}
 		})
-		if err != nil {
-			// Sin Igor en pie, el puente sigue escuchando, sin costura.
-			fmt.Println("puente: no pude coser con Igor:", err)
-			costura = nil
-		} else {
-			fmt.Println("puente: costura con Igor en", igorURL)
-		}
+		// La supervisora cose ahora y cose de nuevo tras
+		// cada corte (V): el puente ya no se queda sin
+		// costura hasta que alguien lo relance.
+		go costura.supervisar()
 	}
 
 	go consumirSenales(senales, cli, par, aceptar, costura)

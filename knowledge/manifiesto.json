@@ -503,13 +503,14 @@
    "tipo": "sistema",
    "pagina": "canal_de_eventos.md",
    "archivos": [
-    "internal/api/websocket.go"
+    "internal/api/websocket.go",
+    "cmd/puente/igor.go"
    ],
    "simbolos": [
     "leerMensaje"
    ],
    "termino": "máscara",
-   "huella": "7f77b37698f554b6e5f8a3aa8d56d44d092dd7a84254a91d3271a453bc462f64"
+   "huella": "207d7b9be56259bdd708ef9ba98b89a6e839d4276205ab81caa64f8de6af19b6"
   }
  ]
 }

@@ -54,3 +54,16 @@ los cortes que el servidor sí registra.
   de leer ni en uno que dejó de hablar.
 - Escritor único: todo lo que sale pasa por un solo
   cauce, para que dos tramas nunca se pisen.
+
+El cliente de este canal — la costura del puente —
+reconecta solo (V): una supervisora cose la primera
+vez y cose de nuevo tras cada corte, con la espera
+doblando entre fallos seguidos (5 s, 10 s, 20 s…) hasta
+un techo de un minuto, y volviendo a la base tras cada
+costura lograda. La marca de agua de la outbox hace el
+resto: al reconectar, la costura declara su marca
+(`?desde=N`) y recibe lo que no había confirmado, de
+modo que un reinicio de Igor ya no deja al puente
+muerto ni pierde eventos por el camino. Si el par
+escribe mientras no hay costura, el puente lo dice en
+el chat en vez de callar.

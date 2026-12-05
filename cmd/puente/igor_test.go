@@ -1,6 +1,16 @@
 package main
 
-import "testing"
+import (
+	"bufio"
+	"crypto/sha1"
+	"encoding/base64"
+	"fmt"
+	"net"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
 
 // TestCosturaAcuseYRespuesta: con una petición en vuelo, el acuse se
 // pasa al chat y la respuesta cierra el ciclo por su ID.
@@ -74,5 +84,87 @@ func TestCosturaMarcaContigua(t *testing.T) {
 	c.procesar([]byte(`{"tipo":"alerta","id":2,"titulo":"dos otra vez"}`))
 	if c.marca != 2 {
 		t.Fatalf("marca = %d tras un repetido, quiero 2", c.marca)
+	}
+}
+
+// V: la costura nota el corte y cose de nuevo — el servidor
+// falso corta la primera conexión y acepta la segunda.
+func TestCosturaReconecta(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	var mu sync.Mutex
+	var conns []net.Conn
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			if err := apretónServidorFalso(conn); err != nil {
+				conn.Close()
+				continue
+			}
+			mu.Lock()
+			conns = append(conns, conn)
+			mu.Unlock()
+		}
+	}()
+
+	c := nuevaCostura("http://"+ln.Addr().String(), "clave", "", func(string) {})
+	if err := c.conectar(); err != nil {
+		t.Fatalf("la primera costura: %v", err)
+	}
+	mu.Lock()
+	primera := conns[0]
+	mu.Unlock()
+	primera.Close() // el corte
+	select {
+	case <-c.muertaActual():
+	case <-time.After(3 * time.Second):
+		t.Fatal("la costura no notó el corte")
+	}
+	if err := c.conectar(); err != nil {
+		t.Fatalf("la reconexión: %v", err)
+	}
+	mu.Lock()
+	n := len(conns)
+	mu.Unlock()
+	if n != 2 {
+		t.Fatalf("el servidor debió ver dos conexiones; vio %d", n)
+	}
+}
+
+// apretónServidorFalso responde el 101 que el cliente espera.
+func apretónServidorFalso(conn net.Conn) error {
+	lector := bufio.NewReader(conn)
+	clave := ""
+	for {
+		linea, err := lector.ReadString('\n')
+		if err != nil {
+			return err
+		}
+		if strings.HasPrefix(strings.ToLower(linea), "sec-websocket-key:") {
+			clave = strings.TrimSpace(linea[len("Sec-WebSocket-Key:"):])
+		}
+		if linea == "\r\n" {
+			break
+		}
+	}
+	suma := sha1.Sum([]byte(clave + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
+	aceptar := base64.StdEncoding.EncodeToString(suma[:])
+	_, err := fmt.Fprintf(conn, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n", aceptar)
+	return err
+}
+
+// V: la espera de la supervisora dobla y se queda en el techo.
+func TestSiguienteEspera(t *testing.T) {
+	if e := siguienteEspera(5*time.Second, time.Minute); e != 10*time.Second {
+		t.Fatalf("5s debía doblar a 10s; dio %s", e)
+	}
+	if e := siguienteEspera(40*time.Second, time.Minute); e != time.Minute {
+		t.Fatalf("40s debía quedarse en el techo de 1m; dio %s", e)
 	}
 }

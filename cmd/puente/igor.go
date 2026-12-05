@@ -65,11 +65,21 @@ func (m mensajeIgor) idRespuesta() string {
 	return s
 }
 
-// costuraIgor es la conexión viva con Igor y el paso de mensajes
-// entre su WebSocket y el chat del par.
+// costuraIgor es la costura con Igor y el paso de mensajes
+// entre su WebSocket y el chat del par. La costura es un
+// solo objeto en toda la vida del puente: su conexión va
+// y viene por dentro (V) — cuando Igor cae o la conexión
+// se corta, la supervisora cose de nuevo con espera
+// creciente, y la marca de agua de la outbox hace que la
+// reconexión recupere lo pendiente en vez de perderlo.
 type costuraIgor struct {
-	conn      net.Conn
+	base      string
+	clave     string
 	responder func(texto string)
+
+	muConn sync.Mutex
+	conn   net.Conn
+	muerta chan struct{} // se cierra cuando la conexión viva cae
 
 	mu         sync.Mutex
 	pendientes map[string]bool // peticiones en vuelo, por su ID
@@ -77,35 +87,103 @@ type costuraIgor struct {
 	marca      int64 // marca de agua de la outbox: confirmada hasta aquí, sin huecos
 	vistos     map[int64]bool
 	rutaMarca  string
+
+	esperaBase time.Duration
+	esperaMax  time.Duration
 }
 
-// conectarIgor abre el WebSocket de Igor y deja la escucha corriendo.
-func conectarIgor(base, clave, rutaMarca string, responder func(texto string)) (*costuraIgor, error) {
-	marca := leerMarca(rutaMarca)
-	u, err := url.Parse(strings.TrimSuffix(base, "/") + "/eventos")
-	if err != nil {
-		return nil, fmt.Errorf("dirección de Igor ilegible: %w", err)
+// nuevaCostura compone la costura, sin conectar: la
+// supervisora cose la primera vez y cose de nuevo tras
+// cada corte.
+func nuevaCostura(base, clave, rutaMarca string, responder func(texto string)) *costuraIgor {
+	return &costuraIgor{
+		base: base, clave: clave, responder: responder,
+		pendientes: map[string]bool{}, vistos: map[int64]bool{},
+		marca: leerMarca(rutaMarca), rutaMarca: rutaMarca,
+		esperaBase: 5 * time.Second, esperaMax: time.Minute,
 	}
+}
+
+// conectar abre el WebSocket de Igor y deja la escucha y
+// el pulso corriendo sobre esa conexión.
+func (c *costuraIgor) conectar() error {
+	u, err := url.Parse(strings.TrimSuffix(c.base, "/") + "/eventos")
+	if err != nil {
+		return fmt.Errorf("dirección de Igor ilegible: %w", err)
+	}
+	c.mu.Lock()
+	marca := c.marca
+	c.mu.Unlock()
 	if marca > 0 {
 		u.RawQuery = fmt.Sprintf("desde=%d", marca)
 	}
 	conn, err := net.Dial("tcp", u.Host)
 	if err != nil {
-		return nil, fmt.Errorf("conectando con Igor: %w", err)
+		return fmt.Errorf("conectando con Igor: %w", err)
 	}
 	lector := bufio.NewReader(conn)
-	if err := apretónDeManosIgor(conn, lector, u, clave); err != nil {
+	if err := apretónDeManosIgor(conn, lector, u, c.clave); err != nil {
 		conn.Close()
-		return nil, err
+		return err
 	}
-	c := &costuraIgor{
-		conn: conn, responder: responder,
-		pendientes: map[string]bool{}, vistos: map[int64]bool{},
-		marca: marca, rutaMarca: rutaMarca,
+	muerta := make(chan struct{})
+	c.muConn.Lock()
+	c.conn = conn
+	c.muerta = muerta
+	c.muConn.Unlock()
+	go c.escuchar(lector, conn, muerta)
+	go c.pulso(conn, muerta)
+	return nil
+}
+
+// muertaActual devuelve el canal de caída de la conexión
+// viva (nil si no hay ninguna).
+func (c *costuraIgor) muertaActual() <-chan struct{} {
+	c.muConn.Lock()
+	defer c.muConn.Unlock()
+	return c.muerta
+}
+
+// siguienteEspera dobla la espera tras un fallo, con
+// techo: la supervisora insiste sin martillear.
+func siguienteEspera(actual, tope time.Duration) time.Duration {
+	if actual *= 2; actual > tope {
+		return tope
 	}
-	go c.escuchar(lector)
-	go c.pulso()
-	return c, nil
+	return actual
+}
+
+// supervisar mantiene la costura cosida para siempre:
+// conecta, espera la caída, y cose de nuevo — con la
+// espera creciendo entre fallos seguidos y volviendo a
+// la base tras cada costura lograda.
+func (c *costuraIgor) supervisar() {
+	espera := c.esperaBase
+	for {
+		if err := c.conectar(); err != nil {
+			fmt.Println("puente: no pude coser con Igor:", err, "— reintento en", espera)
+			time.Sleep(espera)
+			espera = siguienteEspera(espera, c.esperaMax)
+			continue
+		}
+		fmt.Println("puente: costura con Igor en", c.base)
+		espera = c.esperaBase
+		<-c.muertaActual()
+		fmt.Println("puente: la costura con Igor se cortó — coso de nuevo")
+		time.Sleep(espera)
+	}
+}
+
+// escribir manda un marco por la conexión viva; sin
+// conexión o con ella rota, devuelve false.
+func (c *costuraIgor) escribir(marco []byte) bool {
+	c.muConn.Lock()
+	defer c.muConn.Unlock()
+	if c.conn == nil {
+		return false
+	}
+	_, err := c.conn.Write(marco)
+	return err == nil
 }
 
 // leerMarca lee la marca de agua guardada; sin archivo o ilegible,
@@ -185,11 +263,11 @@ func (c *costuraIgor) preguntar(texto string) {
 	if err != nil {
 		return
 	}
-	if _, err := c.conn.Write(marcoCliente(1, b)); err != nil {
-		fmt.Println("puente: no pude preguntar a Igor:", err)
+	if !c.escribir(marcoCliente(1, b)) {
 		c.mu.Lock()
 		delete(c.pendientes, id)
 		c.mu.Unlock()
+		c.responder("Igor no está al otro lado de la costura ahora mismo.")
 	}
 }
 
@@ -224,30 +302,45 @@ func (c *costuraIgor) registrarEvento(id int64) {
 	marca := c.marca
 	c.mu.Unlock()
 	c.guardarMarca()
-	if c.conn != nil {
-		b, _ := json.Marshal(map[string]int64{"confirmar_hasta": marca})
-		_, _ = c.conn.Write(marcoCliente(1, b))
-	}
+	b, _ := json.Marshal(map[string]int64{"confirmar_hasta": marca})
+	c.escribir(marcoCliente(1, b))
 }
 
-// pulso mantiene viva la conexión: el servidor da por muerta una
+// pulso mantiene viva su conexión: el servidor da por muerta una
 // conexión sin mensajes del cliente en tres minutos; un texto vacío
 // cada dos la renueva (el servidor lo ignora: no es una petición).
-func (c *costuraIgor) pulso() {
+// Muere con su conexión: cada costura nueva trae su pulso.
+func (c *costuraIgor) pulso(conn net.Conn, muerta <-chan struct{}) {
 	t := time.NewTicker(2 * time.Minute)
 	defer t.Stop()
-	for range t.C {
-		if _, err := c.conn.Write(marcoCliente(1, []byte(`{"texto":""}`))); err != nil {
+	for {
+		select {
+		case <-muerta:
 			return
+		case <-t.C:
+			if _, err := conn.Write(marcoCliente(1, []byte(`{"texto":""}`))); err != nil {
+				return
+			}
 		}
 	}
 }
 
-// escuchar lee el cauce de Igor hasta que se cierra.
-func (c *costuraIgor) escuchar(lector *bufio.Reader) {
+// escuchar lee el cauce de Igor hasta que se cierra; al
+// salir, marca la caída para que la supervisora cosa de
+// nuevo y suelta la conexión si aún es la viva.
+func (c *costuraIgor) escuchar(lector *bufio.Reader, conn net.Conn, muerta chan struct{}) {
+	defer func() {
+		c.muConn.Lock()
+		if c.conn == conn {
+			c.conn = nil
+		}
+		c.muConn.Unlock()
+		conn.Close()
+		close(muerta)
+	}()
 	for {
 		carga, err := leerMensaje(lector, func(marco []byte) error {
-			_, err := c.conn.Write(marco)
+			_, err := conn.Write(marco)
 			return err
 		})
 		if err != nil {

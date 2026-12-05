@@ -1,0 +1,55 @@
+# El vigía de la red
+
+## Qué hace
+Es el vigía de la red: cada cinco minutos juzga el censo
+más nuevo contra la libreta de la casa y avisa si **alguien
+desconocido se conectó**. La libreta no es un inventario:
+es el contraste.
+
+## Qué la dispara
+Su propio reloj: una ronda cada cinco minutos. La ronda
+solo trabaja si el brazo trajo un censo que el vigía aún
+no ha juzgado; sin censo nuevo, calla. Los censos los toma
+el recolector de la Legion en modo red, con su propio
+temporizador.
+
+## Qué lee y qué toca
+Lee el censo nuevo por el brazo y la libreta **en crudo
+desde HOUSE.md** — el archivo manda, no la memoria
+acumulada: lo que se borra de HOUSE deja de ser conocido
+en el censo siguiente. Su memoria entre rondas vive en la
+tabla de estados, clave «red»: el último censo juzgado,
+las MAC aprendidas, los sospechosos en primera vista y
+los ya alertados. El resumen del censo entra en la memoria
+como hecho, como siempre.
+
+## Qué devuelve
+Silencio, salvo un caso: la **alerta** «Alguien nuevo en
+la red», con la IP, la MAC y el nombre anunciado del
+aparato, y la fecha de su primera vista.
+
+## Cuándo calla y cuándo avisa
+El cruce tiene tres pisos:
+1. **MAC conocida** en la libreta → de la casa.
+2. **MAC nueva pero nombre anunciado conocido** → el
+   mismo aparato con la MAC rotada: de la casa, y la MAC
+   nueva se aprende para no volver a dudar de ella.
+3. **MAC nueva y nombre desconocido** → sospechoso: a la
+   primera vista se anota **sin avisar**; si sigue en el
+   censo siguiente, la alerta salta — una sola vez
+   mientras siga; si se va y vuelve, la cuenta empieza
+   de nuevo.
+
+Las ausencias no avisan: que un aparato conocido esté
+apagado o no responda no es asunto de este vigía.
+
+## Límites y leyes que la gobiernan
+Su vista es la red de la casa (192.168.1.0/24): la red
+Invitado está aislada y no se ve desde aquí — el Fire TV
+viejo vive allí y este vigía jamás lo verá, ni a quien se
+conecte por ese lado. Un aparato nuevo *de la casa*
+dispara la alerta una vez: es el sistema trabajando, y
+darlo de alta es escribir su viñeta en la libreta. Quien
+suplante nombre y MAC de un aparato conocido lo engaña:
+este vigía dice quién entró con la contraseña de la casa;
+cerrar la puerta es otro oficio.

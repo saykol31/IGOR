@@ -173,6 +173,14 @@ func Arrancar(dirBase string) (*Igor, error) {
 		go func() { defer ig.wg.Done(); ig.VigiaContador.Vigilar(ctx) }()
 	}
 
+	// El vigía de la red (fallo del 2026-12-04): cada
+	// cinco minutos juzga el censo nuevo contra la
+	// libreta de HOUSE.md y avisa si alguien desconocido
+	// se conectó. Sin brazo no hay censos: la ronda lo
+	// comprueba y calla.
+	ig.wg.Add(1)
+	go func() { defer ig.wg.Done(); ig.Coordinador.VigilarRed(ctx, cfg.DirMemoria()) }()
+
 	if cauce != nil {
 		ig.wg.Add(1)
 		go func() { <-ctx.Done(); cauce.Cerrar(); ig.wg.Done() }()

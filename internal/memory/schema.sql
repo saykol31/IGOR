@@ -23,7 +23,19 @@ CREATE TABLE IF NOT EXISTS facts (
     fact       TEXT NOT NULL,
     source     TEXT,
     learned_at TEXT NOT NULL,
+    version    INTEGER NOT NULL DEFAULT 1,
     UNIQUE(topic, fact)
+);
+
+-- Las versiones salientes de los hechos (Y): corregir un
+-- hecho archiva su texto anterior aquí, con su número.
+CREATE TABLE IF NOT EXISTS fact_versions (
+    fact_id    INTEGER NOT NULL,
+    version    INTEGER NOT NULL,
+    fact       TEXT NOT NULL,
+    source     TEXT,
+    learned_at TEXT NOT NULL,
+    PRIMARY KEY (fact_id, version)
 );
 
 CREATE TABLE IF NOT EXISTS tasks (

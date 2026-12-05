@@ -68,8 +68,39 @@ func Abrir(ruta string) (*Almacen, error) {
 		db.Close()
 		return nil, fmt.Errorf("migrar el diario: %w", err)
 	}
+	if err := migrarHechos(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrar los hechos: %w", err)
+	}
+	// La integridad se comprueba ANTES de despertar (Y):
+	// una memoria rota no se sirve — Igor no se levanta
+	// sobre podredumbre fingiendo que recuerda.
+	if err := comprobarIntegridad(db); err != nil {
+		db.Close()
+		return nil, err
+	}
 	go a.servirEscrituras()
 	return a, nil
+}
+
+// comprobarIntegridad pasa el integrity_check de SQLite
+// entero: cualquier fila que no diga «ok» nombra el daño.
+func comprobarIntegridad(db *sql.DB) error {
+	filas, err := db.Query(`PRAGMA integrity_check`)
+	if err != nil {
+		return fmt.Errorf("comprobar la integridad: %w", err)
+	}
+	defer filas.Close()
+	for filas.Next() {
+		var linea string
+		if err := filas.Scan(&linea); err != nil {
+			return err
+		}
+		if linea != "ok" {
+			return fmt.Errorf("la memoria no está íntegra: %s", linea)
+		}
+	}
+	return filas.Err()
 }
 
 // servirEscrituras es la única goroutine que escribe en la base:

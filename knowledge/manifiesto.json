@@ -420,7 +420,7 @@
     "AnotarNota"
    ],
    "termino": "cuaderno",
-   "huella": "f4fcbb479876c10d19deb94088ca399f18013ae86de9e817e24d7a553a5f429b"
+   "huella": "8a6fcce70ad8e5277f17243019a8ea3b4eae486147ea879592b16929610c9775"
   },
   {
    "nombre": "ejecucion_de_planes",
@@ -449,7 +449,7 @@
     "ProhibidoElComando"
    ],
    "termino": "fail-closed",
-   "huella": "41ac5ed0e4995924e4879036ab6b7238d3925c1ef241f1e76b85cfaeb68bdb6b"
+   "huella": "26daa121bd4aa403960eca1cc41bffb05a721a0dd251f91e3931275dfaaa46c7"
   },
   {
    "nombre": "vigilias_de_revision",
@@ -481,7 +481,7 @@
     "AnotarMensajeConEpoca"
    ],
    "termino": "cercado",
-   "huella": "5988926f1f599adfe3e754c58f089f626206f5f043f7d1cb4d0434f77a21f345"
+   "huella": "9688439a2d8f6fcef374d664dd4ecc05c4986c58173a26638211df4a12ab4676"
   },
   {
    "nombre": "ejecucion_del_ingreso",
@@ -527,9 +527,25 @@
     "RevocarLlave",
     "quienAutenticado"
    ],
-   "huella": "c96e0449ada0c9b16f57de1b47ac610b27036be25a3ecb6b13ec7d696ef2acde",
+   "huella": "f1660d2df6367cf3f912c193969c576f31101efe20ec054e7f4b6fcfbf8ad159",
    "termino": "revocación",
    "tipo": "sistema"
+  },
+  {
+   "nombre": "memoria_integra",
+   "pagina": "memoria_integra.md",
+   "archivos": [
+    "internal/memory/facts.go",
+    "internal/memory/memory.go",
+    "internal/memory/schema.sql"
+   ],
+   "simbolos": [
+    "CorregirHecho",
+    "comprobarIntegridad"
+   ],
+   "termino": "integridad",
+   "tipo": "sistema",
+   "huella": "f5fd72d1dc2d2905830f4b2683073fa9ca894d6c769900bfe35c9cb6cf9eaca6"
   }
  ]
 }

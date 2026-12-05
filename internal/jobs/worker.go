@@ -253,8 +253,18 @@ func (t *Trabajador) seguirCiclo(ctx context.Context, id int64, trabajo Trabajo,
 		return resultado + " — no se pudo anotar el mayor del ciclo: " + err.Error(), destinoFallida
 	}
 	nuevo.ID = 0
+	// La aprobación no se hereda (J): la vuelta que sigue
+	// corre un plan nuevo, replanteado — la aprobación de
+	// la petición que abrió el ciclo cubría su plan, no
+	// los que el ciclo imagine después. Es la misma regla
+	// del camino de recuperación: la aprobación no
+	// sobrevive al acto que la vio nacer. Si una vuelta
+	// futura necesita escribir, parará en la puerta a
+	// esperar el fallo de Esequiel, como manda la casa.
+	peticionSiguiente := trabajo.Peticion
+	peticionSiguiente.ConAprobacion = false
 	idNuevo, err := t.cola.EncolarTrabajo(ctx, Trabajo{
-		Plan: nuevo, Peticion: trabajo.Peticion,
+		Plan: nuevo, Peticion: peticionSiguiente,
 		Ciclo: true, Vuelta: siguiente, CicloRaiz: raiz,
 	})
 	if err != nil {

@@ -76,6 +76,10 @@ plan se detiene ahí — un efecto sin registro no es recuperable.
   comprobadora rinde: si una herramienta no declara su estado
   como dato ni su texto es el valor, el plan debe esperarlo como
   texto completo y exacto.
+- La aprobación no se hereda entre vueltas: la petición que
+  abrió el ciclo la traía para su plan; la vuelta que el ciclo
+  encola nace sin ella, y si su plan necesita escribir, para
+  en la puerta a esperar el fallo de Esequiel.
 - Un paso que un corte dejó iniciado no se repite a ciegas: se
   reconcilia por su verificación — si el efecto ya ocurrió se
   cierra, si no ocurrió se ejecuta, y si no se puede saber, el

@@ -367,24 +367,15 @@ func (e *Ejecutor) anotar(ctx context.Context, paso Paso, pet contrato.Peticion,
 	}
 }
 
-// claveReal deriva la clave de acción de la llamada que de
-// verdad se ejecutaría (S-02): la aprobación se concede para
-// una acción concreta, y lo concreto son los argumentos, no la
-// etiqueta que el paso declara. En remoto.comando la clave ES
-// el comando; una clave declarada distinta del comando, o un
-// paso sin comando, detiene el plan antes de la puerta.
+// claveReal devuelve la clave de acción de un paso (S-02):
+// la aprobación se concede para una acción concreta, y en
+// una operación con nombre lo concreto es la operación y
+// su clave declarada. El caso especial que derivaba la
+// clave del texto libre de un comando se retiró con
+// remoto.comando (S): sin comandos arbitrarios no hay
+// texto libre del que derivarla.
 func claveReal(paso Paso) (string, string) {
-	if paso.Herramienta != "remoto.comando" {
-		return paso.ClaveAccion, ""
-	}
-	comando := paso.Argumentos.Texto("comando")
-	if comando == "" {
-		return "", "remoto.comando sin argumento «comando»: no hay acción concreta que autorizar"
-	}
-	if paso.ClaveAccion != "" && paso.ClaveAccion != comando {
-		return "", "la clave de acción declarada no es el comando real: la aprobación no casa con lo que se ejecutaría"
-	}
-	return comando, ""
+	return paso.ClaveAccion, ""
 }
 
 // observarPrevio corre la verificación declarada de un paso

@@ -74,19 +74,6 @@ func (b *Brazo) Registrar(r *tools.Registro) {
 		},
 	})
 	r.DebeRegistrar(tools.HerramientaFunc{
-		NombreH:      "remoto.comando",
-		DescripcionH: "Ejecuta un comando en la Legion por SSH (argumento: comando). Nivel destructivo: solo con aprobación expresa de Esequiel para ese comando.",
-		PermisoH:     tools.PermisoDestructivo,
-		ArgumentosH:  []tools.ArgumentoSpec{{Nombre: "comando", Tipo: tools.ArgTexto}},
-		Funcion: func(ctx context.Context, args tools.Argumentos) (tools.Resultado, error) {
-			salida, err := b.EjecutarSSH(ctx, args.Texto("comando"))
-			if err != nil {
-				return tools.Resultado{}, err
-			}
-			return tools.Resultado{Texto: salida}, nil
-		},
-	})
-	r.DebeRegistrar(tools.HerramientaFunc{
 		NombreH:      "remoto.servicios",
 		DescripcionH: "Estado de los servicios de la Legion leídos por el brazo (SSH): docker, samba, poste y jellyfin. El de jellyfin es el veredicto cruzado de su sonda HTTP y su contenedor. Úsala para responder cómo está un servicio de la Legion; los servicios no viven en esta máquina.",
 		PermisoH:     tools.PermisoLectura,

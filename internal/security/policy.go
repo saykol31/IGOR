@@ -48,9 +48,8 @@ func (p Politica) Prohibida(nombre string) bool {
 	return p.Prohibidas != nil && p.Prohibidas[nombre]
 }
 
-// ProhibidoElComando dice si la clave de una acción — en
-// remoto.comando, el comando mismo — contiene un patrón de
-// la lista prohibida (R). La puerta lo consulta con la
+// ProhibidoElComando dice si la clave de una acción
+// contiene un patrón de la lista prohibida (R). La puerta lo consulta con la
 // clave real, la que sale de los argumentos (S-02), tanto
 // al autorizar como al consultar en seco: la evaluación
 // previa caza el comando firmado antes del primer efecto.

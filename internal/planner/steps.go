@@ -21,10 +21,8 @@ type Paso struct {
 	// La comparación es de igualdad, nunca de subcadena —
 	// «inactive» no es «active» aunque lo contenga como letras.
 	VerificarEspera string `json:"verificar_espera,omitempty"`
-	// ClaveAccion identifica la acción concreta ante la puerta.
-	// En remoto.comando la clave ES el comando: el ejecutor la
-	// deriva de los argumentos reales y una clave declarada que
-	// no case con ellos detiene el paso (S-02).
+	// ClaveAccion identifica la acción concreta ante la puerta
+	// en una operación con nombre (S-02).
 	ClaveAccion string `json:"clave_accion,omitempty"`
 	Descripcion string `json:"descripcion,omitempty"`
 }

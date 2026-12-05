@@ -181,7 +181,7 @@
     "remoto.servicios"
    ],
    "termino": "tablero",
-   "huella": "fba48b75a45708136c1111d18a77a6dc4e9efc9583ef0af2c4a822924be27d28"
+   "huella": "5a503c7251c0af42746b8b7acd28ad6abad7cac648ec03c6061caf10bb4daae5"
   },
   {
    "nombre": "remoto.instantaneas",
@@ -194,7 +194,7 @@
     "remoto.instantaneas"
    ],
    "termino": "atrasadas",
-   "huella": "fba48b75a45708136c1111d18a77a6dc4e9efc9583ef0af2c4a822924be27d28"
+   "huella": "5a503c7251c0af42746b8b7acd28ad6abad7cac648ec03c6061caf10bb4daae5"
   },
   {
    "nombre": "remoto.leer_instantanea",
@@ -207,20 +207,7 @@
     "remoto.leer_instantanea"
    ],
    "termino": "ilegible",
-   "huella": "fba48b75a45708136c1111d18a77a6dc4e9efc9583ef0af2c4a822924be27d28"
-  },
-  {
-   "nombre": "remoto.comando",
-   "tipo": "herramienta",
-   "pagina": "herramienta_remoto_comando.md",
-   "archivos": [
-    "internal/tools/remote/remote.go"
-   ],
-   "simbolos": [
-    "remoto.comando"
-   ],
-   "termino": "destructivo",
-   "huella": "fba48b75a45708136c1111d18a77a6dc4e9efc9583ef0af2c4a822924be27d28"
+   "huella": "5a503c7251c0af42746b8b7acd28ad6abad7cac648ec03c6061caf10bb4daae5"
   },
   {
    "nombre": "revision_de_la_casa",
@@ -233,7 +220,7 @@
     "PlanRevisionCasa"
    ],
    "termino": "vigilias",
-   "huella": "009afa52207e0522f6c27472fc96013d1beb906035445bbc1206c2b30356a89e"
+   "huella": "7eb226ad1588541c39970a5417734c334e91f51bf870444ae2d78d0b1d148b31"
   },
   {
    "nombre": "estado_de_un_servicio",
@@ -248,7 +235,7 @@
     "servicioNombrado"
    ],
    "termino": "veredicto",
-   "huella": "91572823f95b8ebfef3377462bde8a37f691f4ea2967b0f19d421a54848b2516"
+   "huella": "5d6c577d668ab18c12345338e5ac951625582adcebd3cae97909f4cdff52c2fc"
   },
   {
    "nombre": "degradacion_sin_cerebro",
@@ -459,7 +446,7 @@
     "ProhibidoElComando"
    ],
    "termino": "fail-closed",
-   "huella": "06a2b508a49800f127b4813351ddf2f0acdbb49a6628a575085b2fb218455b5c"
+   "huella": "0451e4bb092079040a35e281cd2bd793154ef93069548c517c4b1aa5f2a6a6e6"
   },
   {
    "nombre": "vigilias_de_revision",

@@ -25,6 +25,15 @@ tercer paso ya no ejecuta los dos primeros. Los pasos que
 el diario trae juzgados no se reevalúan: el hecho no se
 repite ni se vuelve a autorizar.
 
+**Sin comandos arbitrarios** (S): `remoto.comando` se
+retiró del registro — la herramienta que ejecutaba
+cualquier texto por SSH ya no existe, y su página salió
+del libro con ella. Quedan las operaciones con nombre
+del brazo, cada una con su comando fijo escrito en el
+código. El caso especial que derivaba la clave del texto
+libre (S-02) se retiró en la misma rebanada: en una
+operación con nombre, la clave declarada es la acción.
+
 **La lista prohibida** (R) quedó firmada por Esequiel el
 2026-12-05 y vive en la política: nueve fragmentos de
 acción que no pasan nunca, aunque haya aprobación —
@@ -77,9 +86,10 @@ La puerta decide en este orden, y cierra por defecto
 - Nivel desconocido: se rechaza siempre. Un nivel que la ley no
   conoce no cae en ningún «aprobado».
 
-La clave que la puerta juzga sale de la llamada real: en
-`remoto.comando` la clave es el comando mismo, y una clave
-declarada distinta detiene el plan antes de la puerta.
+La clave que la puerta juzga es la de la operación con
+nombre: su clave declarada (S-02). Cuando existía el
+comando libre, la clave era el comando mismo; esa
+derivación se retiró con la herramienta (S).
 
 La ejecución y la verificación corren **por el registro**: la
 validación de esquemas — argumentos obligatorios y sus tipos —

@@ -2,6 +2,7 @@ package planner
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"igor/internal/contrato"
@@ -150,5 +151,25 @@ func TestObservarEsFasePreviaAlEfecto(t *testing.T) {
 	}
 	if b.escritas != 1 {
 		t.Fatalf("el efecto debía ocurrir una vez: %d", b.escritas)
+	}
+}
+
+// S: remoto.comando ya no existe — un plan que lo propone
+// se detiene en la evaluación como herramienta desconocida,
+// sin ejecutar nada. Los comandos arbitrarios se retiraron;
+// quedan las operaciones con nombre.
+func TestComandoArbitrarioYaNoExiste(t *testing.T) {
+	b := nuevoBancoSupervisor()
+	plan := TareaPlan{Titulo: "a la antigua", Pasos: []Paso{
+		{Herramienta: "prueba.leer"},
+		{Herramienta: "remoto.comando", Argumentos: tools.Argumentos{"comando": "ls /Igor"},
+			VerificarCon: "prueba.leer", VerificarEspera: "el archivo existe"},
+	}}
+	inf := b.ejecutor().Ejecutar(context.Background(), petAprobada, plan)
+	if inf.Completo || inf.DetenidoEn != 1 || !strings.Contains(inf.Motivo, "no está en el registro") {
+		t.Fatalf("el comando arbitrario debía morir en la evaluación: %+v", inf)
+	}
+	if b.leidas != 0 {
+		t.Fatalf("ningún paso debía correr: %d", b.leidas)
 	}
 }

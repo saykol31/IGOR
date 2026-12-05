@@ -1,0 +1,79 @@
+# Ejecución de planes: la puerta, el camino y la verificación
+
+## Qué hace
+
+Corre los planes de Igor paso a paso y decide, en cada paso, si la
+herramienta puede moverse y si su efecto quedó comprobado. Tres
+piezas con un solo oficio: la **puerta** autoriza, el **registro**
+valida y despacha, y el **ejecutor** corre el plan anotando cada
+paso en el diario de su tarea.
+
+## Qué la dispara
+
+Todo trabajo que la cola entrega al trabajador: los planes
+cerrados de las rutas conocidas y los planes abiertos del
+planificador, vengan de Esequiel, de Muse o de una vigilia.
+
+## Qué lee y qué toca
+
+Lee el plan (herramienta, argumentos, verificación declarada y
+clave de acción) y el registro de aprobaciones. Toca el mundo
+solo a través de las herramientas del registro, y deja en el
+diario el inicio y el cierre de cada paso.
+
+La puerta decide en este orden, y cierra por defecto
+(**fail-closed**):
+
+- Lista negra: una herramienta prohibida no pasa nunca, ni con
+  aprobación.
+- Lectura: libre.
+- Escritura: la petición trae la aprobación de Esequiel, o hay
+  una aprobación expresa vigente para esa herramienta y clave.
+- Destructivo: exige la aprobación expresa para la acción
+  exacta, y la consume al autorizar — una aprobación, una
+  ejecución.
+- Nivel desconocido: se rechaza siempre. Un nivel que la ley no
+  conoce no cae en ningún «aprobado».
+
+La clave que la puerta juzga sale de la llamada real: en
+`remoto.comando` la clave es el comando mismo, y una clave
+declarada distinta detiene el plan antes de la puerta.
+
+La ejecución y la verificación corren **por el registro**: la
+validación de esquemas — argumentos obligatorios y sus tipos —
+se impone en ese camino, que es el real. Ninguna herramienta se
+llama en directo.
+
+## Qué devuelve
+
+Un informe por plan: los pasos con su resultado y su verificado,
+o la detención con su clase — la puerta lo frenó (espera
+autorización) o la verificación no demostró el efecto (no
+verificable). Lo demás es fallo, dicho como fallo.
+
+La verificación compara **valores, nunca subcadenas**: el valor
+que la comprobación rinde — su estado declarado en los datos
+(`estado`), o su texto completo — debe ser igual al valor
+esperado del paso. «inactive» no es «active» aunque lo contenga
+como letras: un servicio detenido no se declara arrancado.
+
+## Cuándo calla y cuándo avisa
+
+Un paso de lectura se prueba con su propio resultado y no pide
+más. Un paso que escribe o destruye sin verificación declarada
+no se da por hecho: el plan se detiene y el informe lo dice. Si
+el diario no puede anotar el inicio o el cierre de un paso, el
+plan se detiene ahí — un efecto sin registro no es recuperable.
+
+## Límites y leyes
+
+- La verificación vale lo que vale el valor que la herramienta
+  comprobadora rinde: si una herramienta no declara su estado
+  como dato ni su texto es el valor, el plan debe esperarlo como
+  texto completo y exacto.
+- Un paso que un corte dejó iniciado no se repite a ciegas: se
+  reconcilia por su verificación — si el efecto ya ocurrió se
+  cierra, si no ocurrió se ejecuta, y si no se puede saber, el
+  plan se detiene a fallo de Esequiel.
+- La puerta no conoce atajos: ni la identidad sola abre lo
+  destructivo, ni una aprobación sirve para dos ejecuciones.

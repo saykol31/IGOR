@@ -52,23 +52,34 @@ type Veredicto struct {
 //     ejecución. La expresa es la aprobación de Esequiel — nace
 //     de su mano en el registro — y no pide además la bandera de
 //     la petición, que una delegación suya no puede traer (S-06).
+//   - Nivel desconocido: la puerta cierra por defecto (P0).
+//     Un nivel que la ley no conoce no pasa con ninguna
+//     aprobación — ni la de la petición ni una expresa:
+//     fail-closed, sin caída al «aprobado» final.
 func (p *Puerta) Autorizar(pet contrato.Peticion, h tools.Herramienta, claveAccion string) Veredicto {
 	if p.politica.Prohibida(h.Nombre()) {
 		return Veredicto{Permitido: false,
 			Motivo: fmt.Sprintf("«%s» está en la lista negra de la casa: prohibida siempre, aunque haya aprobación", h.Nombre())}
 	}
 	nivel := h.Permiso()
-	switch {
-	case nivel == tools.PermisoLectura:
+	switch nivel {
+	case tools.PermisoLectura:
 		return Veredicto{Permitido: true, Motivo: "lectura libre"}
-	case nivel == tools.PermisoDestructivo:
+	case tools.PermisoDestructivo:
 		if !p.aprobadas.Consumir(h.Nombre(), claveAccion) {
 			return Veredicto{Permitido: false,
 				Motivo: fmt.Sprintf("«%s» es destructiva y no hay aprobación expresa registrada para esta acción", h.Nombre())}
 		}
-	case !pet.PuedeEjecutar() && !p.aprobadas.Vigente(h.Nombre(), claveAccion):
+	case tools.PermisoEscritura:
+		if !pet.PuedeEjecutar() && !p.aprobadas.Vigente(h.Nombre(), claveAccion) {
+			return Veredicto{Permitido: false,
+				Motivo: fmt.Sprintf("«%s» es de nivel %s y no hay aprobación de Esequiel: ni la petición la trae ni el registro guarda una expresa vigente", h.Nombre(), nivel)}
+		}
+	default:
+		// Fail-closed (P0): un nivel que la ley no conoce no
+		// cae al «aprobado» final; se rechaza siempre.
 		return Veredicto{Permitido: false,
-			Motivo: fmt.Sprintf("«%s» es de nivel %s y no hay aprobación de Esequiel: ni la petición la trae ni el registro guarda una expresa vigente", h.Nombre(), nivel)}
+			Motivo: fmt.Sprintf("«%s» declara un nivel de permiso desconocido (%d): la puerta cierra por defecto", h.Nombre(), int(nivel))}
 	}
 	return Veredicto{Permitido: true, Motivo: "aprobado"}
 }

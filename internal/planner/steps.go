@@ -15,9 +15,11 @@ type Paso struct {
 	// (S-01): sin ella el paso no se da por hecho.
 	VerificarCon  string           `json:"verificar_con,omitempty"`
 	VerificarArgs tools.Argumentos `json:"verificar_args,omitempty"`
-	// VerificarEspera es el texto que la salida de la verificación
-	// debe contener para dar el efecto por comprobado (S-01): la
-	// puerta no acepta «la comprobación corrió» como prueba.
+	// VerificarEspera es el valor exacto que la verificación
+	// debe rendir para dar el efecto por comprobado (S-01, P0):
+	// su estado declarado en los datos, o su texto completo.
+	// La comparación es de igualdad, nunca de subcadena —
+	// «inactive» no es «active» aunque lo contenga como letras.
 	VerificarEspera string `json:"verificar_espera,omitempty"`
 	// ClaveAccion identifica la acción concreta ante la puerta.
 	// En remoto.comando la clave ES el comando: el ejecutor la

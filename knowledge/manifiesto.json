@@ -233,7 +233,7 @@
     "PlanRevisionCasa"
    ],
    "termino": "vigilias",
-   "huella": "963e6648762d9debda1a7a283b8a7f1b9a9a46bf38ab63bd9cb470cf0246f217"
+   "huella": "84cf5fe8824585e5d465a275fa45eb48f9e0dba1b95feed10cd54bda20f724d5"
   },
   {
    "nombre": "estado_de_un_servicio",
@@ -248,7 +248,7 @@
     "servicioNombrado"
    ],
    "termino": "veredicto",
-   "huella": "922009d27c7860855aa5b1ebb2c91c3c32e4363def7d4f351446f4c967b0a049"
+   "huella": "50df0669828731291a5990be37ac456214a291e54364f7aaa383416bcd92fa97"
   },
   {
    "nombre": "degradacion_sin_cerebro",
@@ -432,6 +432,22 @@
    ],
    "termino": "cuaderno",
    "huella": "440efaabb5e599ca2fa021ec7d4f1d7806e293cbf632a348cb53ce977c826cce"
+  },
+  {
+   "nombre": "ejecucion_de_planes",
+   "tipo": "sistema",
+   "pagina": "ejecucion_de_planes.md",
+   "archivos": [
+    "internal/planner/executor.go",
+    "internal/security/security.go",
+    "internal/tools/registry.go"
+   ],
+   "simbolos": [
+    "Autorizar",
+    "valorDeVerificacion"
+   ],
+   "termino": "fail-closed",
+   "huella": "822e13e8cd1339689ed19a5ec44893ff7594a7705d557f24149afc934a11bc29"
   }
  ]
 }

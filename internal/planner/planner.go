@@ -85,7 +85,7 @@ func (p *Planificador) Planificar(ctx context.Context, objetivo string) (TareaPl
 	}
 	tarea := "Objetivo: " + objetivo + "\n\nHerramientas disponibles:\n" + p.catalogo() +
 		"\nDevuelve SOLO un JSON con esta forma, sin texto alrededor:\n" +
-		`{"titulo": "...", "pasos": [{"herramienta": "nombre", "argumentos": {}, "descripcion": "...", "clave_accion": "...", "verificar_con": "herramienta de lectura", "verificar_args": {}, "verificar_espera": "texto que la salida de la verificación debe contener"}]}` +
+		`{"titulo": "...", "pasos": [{"herramienta": "nombre", "argumentos": {}, "descripcion": "...", "clave_accion": "...", "verificar_con": "herramienta de lectura", "verificar_args": {}, "verificar_espera": "valor exacto que la verificación debe rendir: su estado o su texto completo"}]}` +
 		"\nUsa únicamente herramientas de la lista. Si el objetivo se cumple solo observando, usa herramientas de lectura." +
 		"\nTodo paso que escriba o destruya debe declarar verificar_con y verificar_espera: sin efecto comprobado, el plan se detiene. En remoto.comando, clave_accion es el comando exacto."
 	return p.pedirPlan(ctx, tarea, objetivo)
@@ -129,7 +129,7 @@ func (p *Planificador) Replanificar(ctx context.Context, objetivo, informe strin
 		"\nSi el objetivo YA está cumplido con lo ejecutado, devuelve un plan sin pasos y el campo \"final\" con el resumen para Esequiel." +
 		"\nSi falta algo, propón SOLO los pasos siguientes: no repitas los ya ejecutados." +
 		"\nDevuelve SOLO un JSON con esta forma, sin texto alrededor:\n" +
-		`{"titulo": "...", "final": "...", "pasos": [{"herramienta": "nombre", "argumentos": {}, "descripcion": "...", "clave_accion": "...", "verificar_con": "herramienta de lectura", "verificar_args": {}, "verificar_espera": "texto que la salida de la verificación debe contener"}]}` +
+		`{"titulo": "...", "final": "...", "pasos": [{"herramienta": "nombre", "argumentos": {}, "descripcion": "...", "clave_accion": "...", "verificar_con": "herramienta de lectura", "verificar_args": {}, "verificar_espera": "valor exacto que la verificación debe rendir: su estado o su texto completo"}]}` +
 		"\nUsa únicamente herramientas de la lista. Todo paso que escriba o destruya debe declarar verificar_con y verificar_espera: sin efecto comprobado, el plan se detiene. En remoto.comando, clave_accion es el comando exacto."
 	return p.pedirPlan(ctx, tarea, objetivo)
 }

@@ -121,14 +121,36 @@ func (e *Ejecutor) verificar(ctx context.Context, pet contrato.Peticion, paso Pa
 	if v := e.puerta.Autorizar(pet, verif, ""); !v.Permitido {
 		return verifIncierta, "la verificación no pasó la puerta: " + v.Motivo
 	}
-	vres, verr := verif.Ejecutar(ctx, paso.VerificarArgs)
+	// La verificación corre por el registro (P1): la
+	// validación de esquemas vive ahí, y este es el camino
+	// real — en directo se la saltaba, como la del paso.
+	vres, verr := e.registro.Ejecutar(ctx, paso.VerificarCon, paso.VerificarArgs)
 	if verr != nil {
 		return verifIncierta, "la verificación falló: " + verr.Error()
 	}
-	if !strings.Contains(vres.Texto, paso.VerificarEspera) {
-		return verifAusente, "la verificación no confirma el efecto: su salida no contiene «" + paso.VerificarEspera + "»"
+	if valor := valorDeVerificacion(vres); valor != strings.TrimSpace(paso.VerificarEspera) {
+		return verifAusente, "la verificación no confirma el efecto: rindió «" + valor + "» y se esperaba «" + paso.VerificarEspera + "»"
 	}
 	return verifConfirmada, ""
+}
+
+// valorDeVerificacion extrae el valor que una verificación
+// rinde (P0): el estado declarado en sus datos, si lo trae;
+// si no, su texto completo ya recortado. La comparación del
+// ejecutor es de igualdad contra ese valor — nunca una
+// búsqueda de subcadena: «inactive» contiene «active» como
+// letras, no como estado, y dar por verificado un servicio
+// detenido era declarar correcto un resultado incorrecto.
+func valorDeVerificacion(r tools.Resultado) string {
+	if m, ok := r.Datos.(map[string]any); ok {
+		if estado, ok := m["estado"].(string); ok {
+			return estado
+		}
+	}
+	if s, ok := r.Datos.(string); ok {
+		return s
+	}
+	return strings.TrimSpace(r.Texto)
 }
 
 // EjecutarConDiario corre el plan con el diario por paso de
@@ -244,7 +266,11 @@ func (e *Ejecutor) EjecutarConDiario(ctx context.Context, pet contrato.Peticion,
 				return inf
 			}
 		}
-		res, err := h.Ejecutar(ctx, paso.Argumentos)
+		// La ejecución corre por el registro (P1): la
+		// validación de esquemas (T-02) vive ahí, y este es
+		// el camino real de los planes — llamando a la
+		// herramienta en directo, el ejecutor se la saltaba.
+		res, err := e.registro.Ejecutar(ctx, paso.Herramienta, paso.Argumentos)
 		if err != nil {
 			rp.Error = err.Error()
 			inf.Pasos = append(inf.Pasos, rp)

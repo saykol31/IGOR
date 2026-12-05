@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sync"
+	"time"
 
 	"igor/internal/memory"
 	"igor/internal/planner"
@@ -166,6 +167,35 @@ func (c *Cola) AnotarMayorDelCiclo(ctx context.Context, raiz int64, m mayorCiclo
 		return err
 	}
 	return c.memoria.FijarEstado(ctx, claveMayor(raiz), string(datos))
+}
+
+// TrabajoDeLaVigiliaDesde dice si la cola ya guarda una
+// tarea nacida de la vigilia nombrada en el objetivo,
+// creada desde el instante dado. Es la pieza con la que
+// una deuda de vigilia cuya confirmación se perdió en un
+// corte se reconoce como entregada, sin encolar una
+// copia (F).
+func (c *Cola) TrabajoDeLaVigiliaDesde(ctx context.Context, objetivo string, desde time.Time) (bool, error) {
+	for _, estado := range []string{
+		memory.TareaPendiente, memory.TareaReclamada, memory.TareaEnEspera,
+		memory.TareaVerificada, memory.TareaNoVerificable, memory.TareaFallida,
+	} {
+		tareas, err := c.memoria.TareasPorEstado(ctx, estado, 50)
+		if err != nil {
+			return false, err
+		}
+		for _, t := range tareas {
+			creada, err := time.Parse(time.RFC3339, t.Creada)
+			if err != nil || creada.Before(desde) {
+				continue
+			}
+			var sobre sobreTrabajo
+			if json.Unmarshal([]byte(t.Plan), &sobre) == nil && sobre.Peticion.Objetivo == objetivo {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }
 
 // Recuperar devuelve a la cola las tareas que un proceso

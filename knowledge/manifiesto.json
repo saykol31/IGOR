@@ -450,7 +450,22 @@
     "valorDeVerificacion"
    ],
    "termino": "fail-closed",
-   "huella": "88f95edfe442becfcacb93bd0a079a0b3f316297de08188c1c7c071c8ea44004"
+   "huella": "92144f52c7465e599b8dd7a7da51b53d874c487579a5607fc4a2ebf35a824ae6"
+  },
+  {
+   "nombre": "vigilias_de_revision",
+   "tipo": "sistema",
+   "pagina": "vigilias_de_revision.md",
+   "archivos": [
+    "internal/scheduler/scheduler.go",
+    "internal/jobs/queue.go"
+   ],
+   "simbolos": [
+    "disparar",
+    "TrabajoDeLaVigiliaDesde"
+   ],
+   "termino": "deuda",
+   "huella": "cf3893c2a66167021d74f3342563eaa93465b3f0f9c6be9f2f05a0684e182f55"
   }
  ]
 }

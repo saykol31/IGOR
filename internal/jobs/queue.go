@@ -45,7 +45,7 @@ func (c *Cola) avisar(id int64, titulo, estado string) {
 // EncolarTrabajo registra el plan como tarea pendiente, guarda el
 // plan para su reclamo y despierta a los trabajadores.
 func (c *Cola) EncolarTrabajo(ctx context.Context, t Trabajo) (int64, error) {
-	sobre, err := json.Marshal(sobreTrabajo{Plan: t.Plan, Peticion: t.Peticion, Ciclo: t.Ciclo, Vuelta: t.Vuelta})
+	sobre, err := json.Marshal(sobreTrabajo{Plan: t.Plan, Peticion: t.Peticion, Ciclo: t.Ciclo, Vuelta: t.Vuelta, CicloRaiz: t.CicloRaiz})
 	if err != nil {
 		return 0, fmt.Errorf("persistir el plan: %w", err)
 	}
@@ -108,7 +108,7 @@ func (c *Cola) Reclamar(ctx context.Context) (Trabajo, bool, error) {
 				c.avisar(cand.ID, cand.Titulo, EstadoEsperandoAutorizacion)
 				continue
 			}
-			t = Trabajo{Plan: sobre.Plan, Peticion: sobre.Peticion, Ciclo: sobre.Ciclo, Vuelta: sobre.Vuelta}
+			t = Trabajo{Plan: sobre.Plan, Peticion: sobre.Peticion, Ciclo: sobre.Ciclo, Vuelta: sobre.Vuelta, CicloRaiz: sobre.CicloRaiz}
 			// La aprobación no sobrevive al proceso que la vio
 			// nacer: lo recuperado vuelve sin ella. La vuelta
 			// existe (S-06): la puerta acepta la aprobación
@@ -122,6 +122,50 @@ func (c *Cola) Reclamar(ctx context.Context) (Trabajo, bool, error) {
 		return t, true, nil
 	}
 	return Trabajo{}, false, nil
+}
+
+// mayorCiclo es el libro mayor de un ciclo abierto (B04-3):
+// los pasos ya ejecutados en el ciclo, por su huella, con la
+// vuelta que los corrió, y las vueltas ya encoladas, por su
+// número, con la tarea que las corre (-1: la intención quedó
+// anotada y el encolado no llegó — al recuperarse, se encola
+// entonces). Vive en la tabla de estados, junto al parte
+// vigente y al estado de la red: un registro por ciclo, con
+// clave «ciclo-<raíz>».
+type mayorCiclo struct {
+	Pasos   map[string]int `json:"pasos"`
+	Vueltas map[int]int64  `json:"vueltas"`
+}
+
+func claveMayor(raiz int64) string { return fmt.Sprintf("ciclo-%d", raiz) }
+
+// MayorDelCiclo lee el mayor de un ciclo; un ciclo que aún
+// no tiene mayor nace con uno vacío.
+func (c *Cola) MayorDelCiclo(ctx context.Context, raiz int64) (mayorCiclo, error) {
+	m := mayorCiclo{Pasos: map[string]int{}, Vueltas: map[int]int64{}}
+	texto, err := c.memoria.Estado(ctx, claveMayor(raiz))
+	if err != nil || texto == "" {
+		return m, err
+	}
+	if err := json.Unmarshal([]byte(texto), &m); err != nil {
+		return mayorCiclo{}, fmt.Errorf("mayor del ciclo %d ilegible: %w", raiz, err)
+	}
+	if m.Pasos == nil {
+		m.Pasos = map[string]int{}
+	}
+	if m.Vueltas == nil {
+		m.Vueltas = map[int]int64{}
+	}
+	return m, nil
+}
+
+// AnotarMayorDelCiclo persiste el mayor de un ciclo.
+func (c *Cola) AnotarMayorDelCiclo(ctx context.Context, raiz int64, m mayorCiclo) error {
+	datos, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	return c.memoria.FijarEstado(ctx, claveMayor(raiz), string(datos))
 }
 
 // Recuperar devuelve a la cola las tareas que un proceso

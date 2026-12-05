@@ -233,7 +233,7 @@
     "PlanRevisionCasa"
    ],
    "termino": "vigilias",
-   "huella": "84cf5fe8824585e5d465a275fa45eb48f9e0dba1b95feed10cd54bda20f724d5"
+   "huella": "ed5260e5c9f0f3a52c35fa8b9637a0b25f5735d3f00751d2ca79e042fb76eabe"
   },
   {
    "nombre": "estado_de_un_servicio",
@@ -248,7 +248,7 @@
     "servicioNombrado"
    ],
    "termino": "veredicto",
-   "huella": "50df0669828731291a5990be37ac456214a291e54364f7aaa383416bcd92fa97"
+   "huella": "5baa67f11073de7c26b3adb022af79d7cd1c7829125bb70e35750cdd80a53667"
   },
   {
    "nombre": "degradacion_sin_cerebro",
@@ -440,14 +440,17 @@
    "archivos": [
     "internal/planner/executor.go",
     "internal/security/security.go",
-    "internal/tools/registry.go"
+    "internal/tools/registry.go",
+    "internal/jobs/worker.go",
+    "internal/jobs/queue.go",
+    "internal/planner/planner.go"
    ],
    "simbolos": [
     "Autorizar",
     "valorDeVerificacion"
    ],
    "termino": "fail-closed",
-   "huella": "822e13e8cd1339689ed19a5ec44893ff7594a7705d557f24149afc934a11bc29"
+   "huella": "88f95edfe442becfcacb93bd0a079a0b3f316297de08188c1c7c071c8ea44004"
   }
  ]
 }

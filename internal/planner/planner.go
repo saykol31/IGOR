@@ -83,12 +83,15 @@ func (p *Planificador) Planificar(ctx context.Context, objetivo string) (TareaPl
 	if p.cerebro == nil {
 		return TareaPlan{}, fmt.Errorf("sin cerebro: no se puede planificar lo abierto")
 	}
-	tarea := "Objetivo: " + objetivo + "\n\nHerramientas disponibles:\n" + p.catalogo() +
+	tarea := "Objetivo: " + objetivo +
 		"\nDevuelve SOLO un JSON con esta forma, sin texto alrededor:\n" +
 		`{"titulo": "...", "pasos": [{"herramienta": "nombre", "argumentos": {}, "descripcion": "...", "clave_accion": "...", "verificar_con": "herramienta de lectura", "verificar_args": {}, "verificar_espera": "valor exacto que la verificación debe rendir: su estado o su texto completo"}]}` +
-		"\nUsa únicamente herramientas de la lista. Si el objetivo se cumple solo observando, usa herramientas de lectura." +
+		"\nUsa únicamente herramientas de la lista (están en tu memoria, como referencia). Si el objetivo se cumple solo observando, usa herramientas de lectura." +
 		"\nTodo paso que escriba o destruya debe declarar verificar_con y verificar_espera: sin efecto comprobado, el plan se detiene. En remoto.comando, clave_accion es el comando exacto."
-	return p.pedirPlan(ctx, tarea, objetivo)
+	return p.pedirPlan(ctx, brain.Partes{
+		Tarea:   tarea,
+		Memoria: "Herramientas disponibles:\n" + p.catalogo(),
+	}, objetivo)
 }
 
 // catalogo rinde las herramientas del registro como la
@@ -101,11 +104,17 @@ func (p *Planificador) catalogo() string {
 	return sb.String()
 }
 
-// pedirPlan ensambla la tarea en la arena, la piensa y
+// pedirPlan ensambla las partes en la arena, lo piensa y
 // valida el plan devuelto: el camino común de planificar y
-// replanificar.
-func (p *Planificador) pedirPlan(ctx context.Context, tarea, objetivo string) (TareaPlan, error) {
-	sistema, mensajes := p.arena.Ensamblar(brain.Partes{Identidad: p.identidad, Tarea: tarea})
+// replanificar. Las partes llegan repartidas por su
+// naturaleza (B04-5): el catálogo es referencia y viaja en
+// la región de memoria; el informe de la vuelta anterior
+// es lo observado y viaja en la de observación; en la de
+// tarea quedan el objetivo y las instrucciones, que sí
+// caben en sus 192.
+func (p *Planificador) pedirPlan(ctx context.Context, partes brain.Partes, objetivo string) (TareaPlan, error) {
+	partes.Identidad = p.identidad
+	sistema, mensajes := p.arena.Ensamblar(partes)
 	resp, err := p.cerebro.Pensar(ctx, brain.Peticion{Sistema: sistema, Mensajes: mensajes, MaxTokens: p.arena.Reserva})
 	if err != nil {
 		return TareaPlan{}, err
@@ -124,14 +133,17 @@ func (p *Planificador) Replanificar(ctx context.Context, objetivo, informe strin
 	if p.cerebro == nil {
 		return TareaPlan{}, fmt.Errorf("sin cerebro: no se puede replanificar")
 	}
-	tarea := "Objetivo: " + objetivo + "\n\nInforme de la ejecución anterior:\n" + informe +
-		"\n\nHerramientas disponibles:\n" + p.catalogo() +
+	tarea := "Objetivo: " + objetivo +
 		"\nSi el objetivo YA está cumplido con lo ejecutado, devuelve un plan sin pasos y el campo \"final\" con el resumen para Esequiel." +
 		"\nSi falta algo, propón SOLO los pasos siguientes: no repitas los ya ejecutados." +
 		"\nDevuelve SOLO un JSON con esta forma, sin texto alrededor:\n" +
 		`{"titulo": "...", "final": "...", "pasos": [{"herramienta": "nombre", "argumentos": {}, "descripcion": "...", "clave_accion": "...", "verificar_con": "herramienta de lectura", "verificar_args": {}, "verificar_espera": "valor exacto que la verificación debe rendir: su estado o su texto completo"}]}` +
-		"\nUsa únicamente herramientas de la lista. Todo paso que escriba o destruya debe declarar verificar_con y verificar_espera: sin efecto comprobado, el plan se detiene. En remoto.comando, clave_accion es el comando exacto."
-	return p.pedirPlan(ctx, tarea, objetivo)
+		"\nUsa únicamente herramientas de la lista (están en tu memoria, como referencia). Todo paso que escriba o destruya debe declarar verificar_con y verificar_espera: sin efecto comprobado, el plan se detiene. En remoto.comando, clave_accion es el comando exacto."
+	return p.pedirPlan(ctx, brain.Partes{
+		Tarea:       tarea,
+		Memoria:     "Herramientas disponibles:\n" + p.catalogo(),
+		Observacion: "Informe de la ejecución anterior:\n" + informe,
+	}, objetivo)
 }
 
 // interpretarPlan extrae y valida el JSON del plan propuesto.
@@ -144,6 +156,12 @@ func (p *Planificador) interpretarPlan(texto, objetivo string) (TareaPlan, error
 	var plan TareaPlan
 	if err := json.Unmarshal([]byte(texto[inicio:fin+1]), &plan); err != nil {
 		return TareaPlan{}, fmt.Errorf("plan ilegible: %w", err)
+	}
+	if len(plan.Pasos) == 0 && plan.Final == "" {
+		// Un plan sin pasos y sin declaración no es un plan
+		// (B04-1): la ausencia de trabajo no prueba el
+		// cumplimiento de nada.
+		return TareaPlan{}, fmt.Errorf("plan vacío: sin pasos y sin declaración de cumplimiento")
 	}
 	if plan.Titulo == "" {
 		plan.Titulo = objetivo

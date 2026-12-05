@@ -67,6 +67,19 @@ func HuellaPaso(paso Paso) string {
 	return huellaDe(paso, clave)
 }
 
+// RepetidoEnCiclo dice si un paso ya consta ejecutado en el
+// mayor de un ciclo (B04-3): solo cuentan los pasos con
+// efecto — escribir o destruir —; leer dos veces es
+// observar dos veces, no repetir una acción.
+func (e *Ejecutor) RepetidoEnCiclo(paso Paso, huellas map[string]int) bool {
+	h, ok := e.registro.Obtener(paso.Herramienta)
+	if !ok || h.Permiso() == tools.PermisoLectura {
+		return false
+	}
+	_, ya := huellas[HuellaPaso(paso)]
+	return ya
+}
+
 func huellaDe(paso Paso, clave string) string {
 	h := sha256.New()
 	for _, parte := range []string{paso.Herramienta, clave, paso.VerificarCon, paso.VerificarEspera} {

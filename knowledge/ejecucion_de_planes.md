@@ -8,6 +8,11 @@ piezas con un solo oficio: la **puerta** autoriza, el **registro**
 valida y despacha, y el **ejecutor** corre el plan anotando cada
 paso en el diario de su tarea.
 
+El ciclo abierto — el informe que vuelve al planificador y
+pide otra vuelta — se rige por la misma mano dura: solo
+continúa desde una vuelta completa y verificada, y lleva su
+propio libro mayor.
+
 ## Qué la dispara
 
 Todo trabajo que la cola entrega al trabajador: los planes
@@ -77,3 +82,23 @@ plan se detiene ahí — un efecto sin registro no es recuperable.
   plan se detiene a fallo de Esequiel.
 - La puerta no conoce atajos: ni la identidad sola abre lo
   destructivo, ni una aprobación sirve para dos ejecuciones.
+- El ciclo abierto no continúa desde una vuelta frenada por
+  la puerta, no verificable o fallida: esas paradas cierran
+  el trabajo como lo que son, sin parir otra vuelta.
+- Un plan sin pasos solo cierra el objetivo con su
+  declaración expresa en «final»; el vacío sin declaración
+  no es un plan, y ningún silencio cumple un objetivo.
+- Si la replanificación falla, el trabajo cierra no
+  verificable — el plan se verificó, el objetivo queda sin
+  determinar —; si falla el encolado de la siguiente
+  vuelta, cierra fallida. «Verificada» es solo para el
+  cumplimiento declarado o la vuelta encolada de verdad.
+- El mayor del ciclo anota los pasos ya ejecutados y las
+  vueltas ya encoladas: ningún paso con efecto se repite
+  dentro del ciclo, y una vuelta ya nacida no se duplica
+  aunque un corte recupere la anterior. Leer dos veces es
+  observar dos veces; el mayor solo frena efectos.
+- El planificador recibe el catálogo entero: viaja en la
+  región de memoria, como la referencia que es; el informe
+  de la vuelta anterior, en la de observación; en la de
+  tarea quedan el objetivo y las instrucciones.

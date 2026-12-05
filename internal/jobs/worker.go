@@ -106,8 +106,21 @@ func (t *Trabajador) atenderUno(ctx context.Context) (bool, error) {
 	// siempre, o el del ciclo abierto si el trabajo nació
 	// en él (B-04) — seguirCiclo puede encolar la vuelta
 	// que sigue antes de devolverlo.
-	resultado := t.seguirCiclo(ctx, trabajo, inf)
+	resultado, destino := t.seguirCiclo(ctx, id, trabajo, inf)
 	switch {
+	case destino == destinoNoVerificable:
+		// El ciclo no pudo pronunciarse sobre el objetivo
+		// (B04-2): el plan se verificó, el objetivo no — la
+		// tarea no cierra como verificada.
+		_, _ = t.cola.MarcarNoVerificable(ctx, id, resultado)
+		if t.bitacora != nil {
+			t.bitacora.Aviso("trabajo no verificable «%s»: %s", trabajo.Plan.Titulo, resultado)
+		}
+	case destino == destinoFallida:
+		_, _ = t.cola.MarcarFallida(ctx, id, resultado)
+		if t.bitacora != nil {
+			t.bitacora.Aviso("trabajo detenido «%s»: %s", trabajo.Plan.Titulo, resultado)
+		}
 	case inf.Completo:
 		// El cierre es UNA escritura (C-08): reclamada →
 		// verificada, sin estado intermedio que un corte
@@ -145,49 +158,115 @@ func (t *Trabajador) atenderUno(ctx context.Context) (bool, error) {
 // en el resultado del trabajo.
 const topeVueltas = 3
 
+// Los destinos con los que seguirCiclo cierra el trabajo por
+// encima del veredicto de su plan (B04-2): el ciclo no pudo
+// pronunciarse sobre el objetivo, o se rompió al continuar.
+const (
+	destinoNoVerificable = "noverificable"
+	destinoFallida       = "fallida"
+)
+
 // seguirCiclo corre la vuelta de replán del ciclo abierto
 // (B-04) y devuelve el resultado con el que ESTE trabajo se
-// cierra. La puerta no se toca: la vuelta que sigue pasará
-// por el ejecutor y su puerta, como esta. Sin ciclo, sin
-// planificador conectado o en el tope, devuelve el
+// cierra y, cuando el ciclo no puede pronunciarse sobre el
+// objetivo, el destino que manda sobre el veredicto del
+// plan (B04-2). La puerta no se toca: la vuelta que sigue
+// pasará por el ejecutor y su puerta, como esta. Sin ciclo,
+// sin planificador conectado o en el tope, devuelve el
 // resultado de siempre (con la nota del tope si el ciclo
 // se detuvo en él).
-func (t *Trabajador) seguirCiclo(ctx context.Context, trabajo Trabajo, inf planner.Informe) string {
-	resultado := "plan completo y verificado paso a paso"
+func (t *Trabajador) seguirCiclo(ctx context.Context, id int64, trabajo Trabajo, inf planner.Informe) (string, string) {
+	// El ciclo solo continúa desde una vuelta completa y
+	// verificada (B04-4): si la puerta frenó el plan, si su
+	// verificación falló o si falló, no hay replanificación
+	// — el resultado vuelve tal cual y la tarea cierra como
+	// lo que fue, por el camino de siempre.
 	if !inf.Completo {
-		resultado = inf.Texto()
+		return inf.Texto(), ""
 	}
+	resultado := "plan completo y verificado paso a paso"
 	if !trabajo.Ciclo || t.planificador == nil {
-		return resultado
+		return resultado, ""
 	}
 	if trabajo.Vuelta >= topeVueltas {
-		return resultado + fmt.Sprintf(" (ciclo detenido en el tope de %d vueltas)", topeVueltas)
+		return resultado + fmt.Sprintf(" (ciclo detenido en el tope de %d vueltas)", topeVueltas), ""
+	}
+	// El mayor del ciclo (B04-3): la raíz es la tarea que
+	// abrió el ciclo; esta vuelta anota en él sus pasos ya
+	// verificados antes de pedir la siguiente.
+	raiz := trabajo.CicloRaiz
+	if raiz == 0 {
+		raiz = id
+	}
+	mayor, err := t.cola.MayorDelCiclo(ctx, raiz)
+	if err != nil {
+		return resultado + " — no se pudo leer el mayor del ciclo: " + err.Error(), destinoFallida
+	}
+	for _, rp := range inf.Pasos {
+		if rp.Verificado {
+			mayor.Pasos[planner.HuellaPaso(rp.Paso)] = trabajo.Vuelta
+		}
 	}
 	nuevo, err := t.planificador.Replanificar(ctx, trabajo.Plan.Objetivo, inf.Texto())
 	if err != nil {
 		if t.bitacora != nil {
 			t.bitacora.Aviso("ciclo: la vuelta %d no se pudo replanificar: %v", trabajo.Vuelta, err)
 		}
-		return resultado
+		// El plan se verificó; el objetivo queda sin
+		// determinar (B04-2): no es un trabajo verificado.
+		return resultado + " — la replanificación falló: el objetivo queda sin determinar", destinoNoVerificable
 	}
 	if len(nuevo.Pasos) == 0 {
-		if nuevo.Final != "" {
-			return resultado + " — el planificador declara el objetivo cumplido: " + nuevo.Final
+		// Sin pasos solo cierra la declaración expresa
+		// (B04-1): interpretarPlan ya rechaza el vacío sin
+		// «final», y esta es la segunda puerta — ningún
+		// planificador cierra el objetivo por silencio.
+		if nuevo.Final == "" {
+			return resultado + " — el planificador no propuso pasos ni declaró el cumplimiento: el objetivo queda sin demostrar", destinoNoVerificable
 		}
-		return resultado + " — el planificador no propone más pasos: objetivo cerrado"
+		return resultado + " — el planificador declara el objetivo cumplido: " + nuevo.Final, ""
+	}
+	// Ningún paso con efecto se repite dentro del ciclo
+	// (B04-3): la vuelta propuesta se cruza contra el mayor
+	// antes de encolarla.
+	for _, paso := range nuevo.Pasos {
+		if t.ejecutor.RepetidoEnCiclo(paso, mayor.Pasos) {
+			return resultado + " — el planificador repite un paso ya ejecutado en este ciclo («" + paso.Herramienta + "»): el ciclo se detiene sin repetirlo", destinoNoVerificable
+		}
+	}
+	siguiente := trabajo.Vuelta + 1
+	if idVuelta, ya := mayor.Vueltas[siguiente]; ya && idVuelta > 0 {
+		// La vuelta ya nació en un intento anterior — un
+		// corte entre encolarla y cerrar esta tarea —: no
+		// se duplica.
+		if err := t.cola.AnotarMayorDelCiclo(ctx, raiz, mayor); err != nil {
+			return resultado + " — no se pudo anotar el mayor del ciclo: " + err.Error(), destinoFallida
+		}
+		return resultado + fmt.Sprintf(" — la vuelta %d ya estaba encolada (tarea %d): no se duplica", siguiente, idVuelta), ""
+	}
+	// La intención se anota antes de encolar: si el proceso
+	// cae entre la anotación y el encolado, la recuperación
+	// encuentra la intención sin tarea y encola entonces;
+	// si cae después, encuentra la tarea y no duplica.
+	mayor.Vueltas[siguiente] = -1
+	if err := t.cola.AnotarMayorDelCiclo(ctx, raiz, mayor); err != nil {
+		return resultado + " — no se pudo anotar el mayor del ciclo: " + err.Error(), destinoFallida
 	}
 	nuevo.ID = 0
-	if _, err := t.cola.EncolarTrabajo(ctx, Trabajo{
+	idNuevo, err := t.cola.EncolarTrabajo(ctx, Trabajo{
 		Plan: nuevo, Peticion: trabajo.Peticion,
-		Ciclo: true, Vuelta: trabajo.Vuelta + 1,
-	}); err != nil {
+		Ciclo: true, Vuelta: siguiente, CicloRaiz: raiz,
+	})
+	if err != nil {
 		if t.bitacora != nil {
-			t.bitacora.Aviso("ciclo: encolar la vuelta %d: %v", trabajo.Vuelta+1, err)
+			t.bitacora.Aviso("ciclo: encolar la vuelta %d: %v", siguiente, err)
 		}
-		return resultado
+		return resultado + fmt.Sprintf(" — no se pudo encolar la vuelta %d: el ciclo se detiene", siguiente), destinoFallida
 	}
+	mayor.Vueltas[siguiente] = idNuevo
+	_ = t.cola.AnotarMayorDelCiclo(ctx, raiz, mayor)
 	if t.bitacora != nil {
 		t.bitacora.Evento("trabajo", fmt.Sprintf("ciclo «%s»: vuelta %d encolada", trabajo.Plan.Objetivo, trabajo.Vuelta+1))
 	}
-	return resultado + fmt.Sprintf(" — el ciclo sigue en la vuelta %d («%s»)", trabajo.Vuelta+1, nuevo.Titulo)
+	return resultado + fmt.Sprintf(" — el ciclo sigue en la vuelta %d («%s»)", trabajo.Vuelta+1, nuevo.Titulo), ""
 }

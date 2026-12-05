@@ -43,13 +43,19 @@ type Trabajo struct {
 	// es la 1).
 	Ciclo  bool
 	Vuelta int
+	// CicloRaiz es la tarea que abrió el ciclo (B04-3): la
+	// raíz contra la que el mayor del ciclo anota sus pasos
+	// y sus vueltas. La primera vuelta la deja en cero: su
+	// raíz es ella misma.
+	CicloRaiz int64
 }
 
 // sobreTrabajo es la forma persistida de un Trabajo (R-5): el
 // plan y su petición, en JSON junto a la tarea en la memoria.
 type sobreTrabajo struct {
-	Plan     planner.TareaPlan `json:"plan"`
-	Peticion contrato.Peticion `json:"peticion"`
-	Ciclo    bool              `json:"ciclo"`
-	Vuelta   int               `json:"vuelta"`
+	Plan      planner.TareaPlan `json:"plan"`
+	Peticion  contrato.Peticion `json:"peticion"`
+	Ciclo     bool              `json:"ciclo"`
+	Vuelta    int               `json:"vuelta"`
+	CicloRaiz int64             `json:"ciclo_raiz,omitempty"`
 }

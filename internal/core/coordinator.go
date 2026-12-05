@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"igor/internal/brain"
@@ -42,7 +43,10 @@ type Coordinador struct {
 	// El arrendamiento del cerebro (R-5): qué extremo de Qwen es
 	// el cerebro con autoridad y con qué época escribe.
 	arrend *Arrendamiento
-	epoca  uint64
+	// La época se lee y se escribe desde caminos que corren
+	// en paralelo (peticiones, ciclos, instantáneas): es
+	// atómica, no un entero desnudo (G).
+	epoca atomic.Uint64
 
 	// avisador es el difusor del flujo 2 (R-6): por él salen las
 	// alertas de las instantáneas, como las del monitor. Se lee
@@ -158,12 +162,17 @@ func (c *Coordinador) Atender(ctx context.Context, pet Peticion, texto string) (
 		return "", err
 	}
 	if convID != 0 {
+		// Una sola lectura de la época para todo el cierre
+		// (G): el veredicto y la escritura usan el mismo
+		// número, no dos lecturas de un campo que otros
+		// caminos están moviendo.
+		epoca := c.epoca.Load()
 		switch {
-		case c.epoca == 0:
+		case epoca == 0:
 			// Sin cerebro que haya hablado (modo script), no
 			// hay época que cercar: la respuesta es de la casa.
 			_, _ = c.memoria.AnotarMensaje(ctx, convID, "igor", respuesta)
-		case c.arrend != nil && !c.arrend.Vigente(c.epoca):
+		case c.arrend != nil && !c.arrend.Vigente(epoca):
 			// La época ya no está vigente (C-06): el
 			// arrendamiento caducó o el titular cambió. La
 			// memoria no puede consultar el arrendamiento
@@ -171,11 +180,11 @@ func (c *Coordinador) Atender(ctx context.Context, pet Peticion, texto string) (
 			// caducidad se comprueban aquí, en el punto de
 			// escritura: las palabras de un cerebro relevado
 			// no se anotan por ninguna vía.
-			c.log.Aviso("coordinador: respuesta no anotada: la época %d ya no está vigente", c.epoca)
+			c.log.Aviso("coordinador: respuesta no anotada: la época %d ya no está vigente", epoca)
 		default:
 			// Las palabras del cerebro escriben con su época
 			// (R-5): si ya fue relevado, la memoria las rechaza.
-			if _, err := c.memoria.AnotarMensajeConEpoca(ctx, c.epoca, convID, "igor", respuesta); err != nil {
+			if _, err := c.memoria.AnotarMensajeConEpoca(ctx, epoca, convID, "igor", respuesta); err != nil {
 				c.log.Aviso("coordinador: respuesta no anotada: %v", err)
 			}
 		}
@@ -403,7 +412,12 @@ func (c *Coordinador) pensarRespuestaObs(ctx context.Context, convID int64, text
 	if err != nil {
 		return "", fmt.Errorf("el cerebro no respondió: %w", err)
 	}
-	c.asegurarCerebro(resp.Extremo)
+	if !c.asegurarCerebro(resp.Extremo) {
+		// Respondió un cerebro sin el arrendamiento (G):
+		// sus palabras no son la palabra de la casa y no
+		// se usan, ni siquiera como respuesta.
+		return "", fmt.Errorf("respondió %s sin el arrendamiento vigente: su respuesta no se usa", resp.Extremo)
+	}
 	return resp.Texto, nil
 }
 
@@ -503,21 +517,30 @@ const ttlArrendamiento = 10 * time.Minute
 // asegurarCerebro registra qué extremo respondió como cerebro
 // con autoridad (R-5): si cambió el titular, el arrendamiento
 // sube la época y la memoria levanta el cercado a esa época —
-// las palabras del cerebro relevado ya no escriben.
-func (c *Coordinador) asegurarCerebro(maquina string) {
+// las palabras del cerebro relevado ya no escriben. Dice si
+// el extremo que respondió es ese cerebro con autoridad: sin
+// arrendamiento que lo ampare, su respuesta no se usa (G).
+// Antes el fracaso se tragaba y la respuesta seguía
+// circulando como si fuera de la casa.
+func (c *Coordinador) asegurarCerebro(maquina string) bool {
 	if c.arrend == nil || maquina == "" {
-		return
+		// Sin arrendamiento no hay cercado que pedir: un
+		// solo cerebro, o ninguno.
+		return true
 	}
 	titular, _ := c.arrend.Titular()
-	if titular == maquina && c.epoca != 0 {
-		if c.arrend.Latido(maquina, c.epoca, ttlArrendamiento) {
-			return
+	if titular == maquina {
+		if c.arrend.Latido(maquina, c.epoca.Load(), ttlArrendamiento) {
+			return true
 		}
 	}
 	if epoca, ok := c.arrend.Reclamar(maquina, ttlArrendamiento); ok {
-		c.epoca = epoca
+		c.epoca.Store(epoca)
 		c.memoria.FijarEpocaMinima(epoca)
+		return true
 	}
+	c.log.Aviso("coordinador: %s respondió sin poder reclamar el arrendamiento (titular: %s): su respuesta no se usa", maquina, titular)
+	return false
 }
 
 // ProcesarInstantanea corre el ciclo completo sobre una
@@ -557,8 +580,10 @@ func (c *Coordinador) ProcesarInstantanea(ctx context.Context, inst Instantanea)
 			Observacion: resumen,
 		})
 		resp, err := c.cerebro.Pensar(ctx, brain.Peticion{Sistema: sistema, Mensajes: mensajes, MaxTokens: c.arena.Reserva})
-		if err == nil {
-			c.asegurarCerebro(resp.Extremo)
+		if err == nil && c.asegurarCerebro(resp.Extremo) {
+			// Sin arrendamiento, la interpretación se
+			// descarta (G): el informe sigue sin ella, por
+			// el camino seco de abajo.
 			informe = resp.Texto
 		}
 	}

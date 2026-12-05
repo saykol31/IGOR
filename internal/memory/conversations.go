@@ -61,32 +61,52 @@ func (a *Almacen) AnotarMensaje(ctx context.Context, conversacionID int64, papel
 	// Mensaje e índice son UN encargo de la cola (R-5).
 	var id int64
 	err := a.escribir(ctx, func(db *sql.DB) error {
-		res, err := db.ExecContext(ctx,
-			`INSERT INTO messages (conversation_id, role, content, created_at) VALUES (?, ?, ?, ?)`,
-			conversacionID, papel, contenido, ahora())
-		if err != nil {
-			return err
-		}
-		id, err = res.LastInsertId()
-		if err != nil {
-			return err
-		}
-		if err := indexarEn(ctx, db, "mensaje", fmt.Sprint(id), contenido); err != nil {
-			return fmt.Errorf("indexar el mensaje: %w", err)
-		}
-		return nil
+		var err error
+		id, err = anotarEn(ctx, db, conversacionID, papel, contenido)
+		return err
 	})
 	return id, err
 }
 
-// AnotarMensajeConEpoca anota el mensaje solo si la época de
-// quien lo pensó sigue vigente (R-5): las palabras de un cerebro
-// ya relevado no entran en la memoria.
-func (a *Almacen) AnotarMensajeConEpoca(ctx context.Context, epoca uint64, conversacionID int64, papel, contenido string) (int64, error) {
-	if err := a.ComprobarEpoca(epoca); err != nil {
+// anotarEn inserta el mensaje y su índice dentro de un
+// encargo de escritura ya abierto.
+func anotarEn(ctx context.Context, db *sql.DB, conversacionID int64, papel, contenido string) (int64, error) {
+	res, err := db.ExecContext(ctx,
+		`INSERT INTO messages (conversation_id, role, content, created_at) VALUES (?, ?, ?, ?)`,
+		conversacionID, papel, contenido, ahora())
+	if err != nil {
 		return 0, err
 	}
-	return a.AnotarMensaje(ctx, conversacionID, papel, contenido)
+	id, err := res.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+	if err := indexarEn(ctx, db, "mensaje", fmt.Sprint(id), contenido); err != nil {
+		return 0, fmt.Errorf("indexar el mensaje: %w", err)
+	}
+	return id, nil
+}
+
+// AnotarMensajeConEpoca anota el mensaje solo si la época de
+// quien lo pensó sigue vigente (R-5): las palabras de un cerebro
+// ya relevado no entran en la memoria. La comprobación va
+// DENTRO del encargo de escritura (G): comprobar fuera y
+// escribir dentro dejaba una ventana — el cercado podía subir
+// entre la comprobación y la escritura efectiva, y el mensaje
+// aterrizaba igual. Dentro del cauce, la época se comprueba
+// en el instante mismo de escribir, y ninguna subida del
+// cercado se le cuela por en medio.
+func (a *Almacen) AnotarMensajeConEpoca(ctx context.Context, epoca uint64, conversacionID int64, papel, contenido string) (int64, error) {
+	var id int64
+	err := a.escribir(ctx, func(db *sql.DB) error {
+		if err := a.ComprobarEpoca(epoca); err != nil {
+			return err
+		}
+		var err error
+		id, err = anotarEn(ctx, db, conversacionID, papel, contenido)
+		return err
+	})
+	return id, err
 }
 
 // UltimosMensajes devuelve los mensajes recientes de una conversación,

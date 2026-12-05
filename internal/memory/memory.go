@@ -64,6 +64,10 @@ func Abrir(ruta string) (*Almacen, error) {
 		db.Close()
 		return nil, fmt.Errorf("migrar la base: %w", err)
 	}
+	if err := migrarDiario(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrar el diario: %w", err)
+	}
 	go a.servirEscrituras()
 	return a, nil
 }
@@ -240,9 +244,23 @@ func (a *Almacen) RegistrarOperacion(ctx context.Context, herramienta, accion st
 		aut = 1
 	}
 	return a.escribir(ctx, func(db *sql.DB) error {
-		_, err := db.ExecContext(ctx,
-			`INSERT INTO operations (tool, action, authorized, result, created_at) VALUES (?, ?, ?, ?, ?)`,
-			herramienta, accion, aut, resultado, ahora())
+		// El asiento nace encadenado (X): dentro de la
+		// misma escritura se lee la última huella y se
+		// calcula la propia — la escritora única hace
+		// que la cadena no tenga carreras.
+		var previa string
+		err := db.QueryRowContext(ctx,
+			`SELECT huella FROM operations WHERE huella != '' ORDER BY id DESC LIMIT 1`).Scan(&previa)
+		if err == sql.ErrNoRows {
+			previa = genesisDiario
+		} else if err != nil {
+			return err
+		}
+		creada := ahora()
+		huella := huellaOperacion(previa, herramienta, accion, autorizada, resultado, creada)
+		_, err = db.ExecContext(ctx,
+			`INSERT INTO operations (tool, action, authorized, result, created_at, previa, huella) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			herramienta, accion, aut, resultado, creada, previa, huella)
 		return err
 	})
 }

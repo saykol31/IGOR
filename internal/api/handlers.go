@@ -384,3 +384,15 @@ func (s *Servidor) manejarCancelarIngreso(w http.ResponseWriter, r *http.Request
 	}
 	escribirJSON(w, http.StatusOK, map[string]any{"estado": "cancelando"})
 }
+
+// manejarAuditoria recorre la cadena del diario de
+// operaciones (X) y dice si está intacta: cuántos
+// asientos la forman y, si se rompió, en qué fila.
+func (s *Servidor) manejarAuditoria(w http.ResponseWriter, r *http.Request) {
+	v, err := s.igor.Memoria.VerificarDiario(r.Context())
+	if err != nil {
+		escribirError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	escribirJSON(w, http.StatusOK, v)
+}

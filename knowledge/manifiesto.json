@@ -420,7 +420,7 @@
     "AnotarNota"
    ],
    "termino": "cuaderno",
-   "huella": "60b11e46071d9d5b2f4ac4d5f65e545a46ec39a050aa12f57b6a80d882a4f31d"
+   "huella": "f4fcbb479876c10d19deb94088ca399f18013ae86de9e817e24d7a553a5f429b"
   },
   {
    "nombre": "ejecucion_de_planes",
@@ -437,7 +437,8 @@
     "internal/memory/pasos.go",
     "internal/memory/schema.sql",
     "internal/memory/memory.go",
-    "internal/security/policy.go"
+    "internal/security/policy.go",
+    "internal/memory/diario.go"
    ],
    "simbolos": [
     "Autorizar",
@@ -448,7 +449,7 @@
     "ProhibidoElComando"
    ],
    "termino": "fail-closed",
-   "huella": "2a2acaf3f7a70cd441cc915ece5b1b4977caf902a5b39752273ecf18e1fcda2c"
+   "huella": "41ac5ed0e4995924e4879036ab6b7238d3925c1ef241f1e76b85cfaeb68bdb6b"
   },
   {
    "nombre": "vigilias_de_revision",
@@ -480,7 +481,7 @@
     "AnotarMensajeConEpoca"
    ],
    "termino": "cercado",
-   "huella": "0922fac24091d338f1878aafc33faf47df0fe7593d49bb98986a6bb89a64ae94"
+   "huella": "5988926f1f599adfe3e754c58f089f626206f5f043f7d1cb4d0434f77a21f345"
   },
   {
    "nombre": "ejecucion_del_ingreso",

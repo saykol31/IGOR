@@ -117,6 +117,21 @@ func TestCosturaReconecta(t *testing.T) {
 	if err := c.conectar(); err != nil {
 		t.Fatalf("la primera costura: %v", err)
 	}
+	// El alta en la lista corre en la goroutine del
+	// servidor: se espera a que la primera conexión conste.
+	tope1 := time.Now().Add(3 * time.Second)
+	for {
+		mu.Lock()
+		hay := len(conns)
+		mu.Unlock()
+		if hay >= 1 {
+			break
+		}
+		if time.Now().After(tope1) {
+			t.Fatal("el servidor no registró la primera conexión")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	mu.Lock()
 	primera := conns[0]
 	mu.Unlock()

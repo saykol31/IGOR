@@ -25,6 +25,17 @@ tercer paso ya no ejecuta los dos primeros. Los pasos que
 el diario trae juzgados no se reevalúan: el hecho no se
 repite ni se vuelve a autorizar.
 
+**El diario encadenado** (X): cada asiento de la tabla
+de operaciones nace con la huella SHA-256 del asiento
+anterior y la suya propia calculada sobre su contenido
+entero — la escritora única de la memoria hace que la
+cadena no tenga carreras. Editar un asiento, o cambiar
+un eslabón, rompe la cadena en la fila exacta, y
+`GET /auditoria` lo dice: cuántos asientos la forman y
+si está intacta. Las filas anteriores a X quedan fuera
+de la cadena: su contenido no se puede encadenar con
+verdad a toro pasado.
+
 **Sin comandos arbitrarios** (S): `remoto.comando` se
 retiró del registro — la herramienta que ejecutaba
 cualquier texto por SSH ya no existe, y su página salió

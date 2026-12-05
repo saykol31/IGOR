@@ -44,6 +44,17 @@ local que nace en la propia MSI, nunca en el repo:
 con las dos llaves generadas en la máquina (o por entorno, con
 `IGOR_API_KEY_ESEQUIEL` e `IGOR_API_KEY_CLAUDE`).
 
+Ese archivo es la excepción a la regla de la base: no basta
+con que Igor lo lea — nadie más debe leerlo. Las llaves de la
+API quedan dentro, y un archivo legible por cualquier usuario
+local las regala. Nace con dueño y modo expresos:
+
+    sudo chown igor:igor /Igor/config.local.json
+    sudo chmod 600 /Igor/config.local.json
+
+(600: solo el dueño lee y escribe. El servicio corre como
+`igor`, así que el dueño es él.)
+
 ## 2. El usuario igor
 
     sudo useradd --system --home-dir /Igor --shell /usr/sbin/nologin igor
@@ -137,6 +148,27 @@ nodo y el de la tailnet los da `tailscale status` en la MSI). La
 escucha sigue en `127.0.0.1`: sin Serve no hay acceso desde
 ninguna máquina, y fuera de la tailnet la API no existe.
 
+### Las variables de la casa (MSI–Legion)
+
+Igor vive en la MSI, pero su casa está repartida: dos valores
+que el código trae de fábrica apuntan a la máquina donde Igor
+corre, y en esta distribución eso es la máquina equivocada. Se
+fijan en el mismo override de la unidad que el brazo:
+
+    [Service]
+    Environment=IGOR_JELLYFIN_URL=http://192.168.1.72:8096
+    Environment=IGOR_BIBLIOTECA_IMMICH=<la biblioteca de Immich en la Legion>
+
+- `IGOR_JELLYFIN_URL` — dónde Igor pregunta por Jellyfin. Sin
+  fijarla vale `http://127.0.0.1:8096`: la MSI, donde no hay
+  ningún Jellyfin. El de la casa está en la Legion
+  (192.168.1.72, puerto 8096).
+- `IGOR_BIBLIOTECA_IMMICH` — la carpeta raíz de la biblioteca
+  de Immich **en el disco de la Legion**: es allí donde el
+  recolector trabaja cuando Igor le ordena un ingreso o el
+  inventario posterior. Sin fijarla, el brazo se niega a
+  lanzar la mano y el ingreso no existe.
+
 ## 4. El cerebro en la Legion
 
 llama.cpp corre en Docker (contenedor `llama`, compose en
@@ -160,6 +192,19 @@ Igor lo busca por su nombre de la tailnet,
 
 Corrida corta cada 5 días y larga mensual; las instantáneas caen
 en `/Igor/instantaneas`, que es donde el brazo de Igor las lee.
+
+El modo ingresar necesita además la llave de la API de Immich
+— la que se crea en el panel de Immich, en la cuenta
+administradora — guardada en la propia Legion:
+
+    sudo sh -c 'umask 077; printf %s "<la llave de Immich>" > /Igor/immich.key'
+    sudo chmod 600 /Igor/immich.key
+
+El archivo por defecto es `/Igor/immich.key` (la variable
+`INVENTARIO_LLAVE` lo muda). 600 porque es una llave: la lee
+solo quien corre los temporizadores. Sin ella, el recolector
+inventaría igual, pero no podría chequear ni subir una sola
+foto.
 
 ## 6. Respaldo
 

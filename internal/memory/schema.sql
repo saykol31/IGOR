@@ -82,7 +82,7 @@ CREATE TABLE IF NOT EXISTS estados (
 
 -- El buscador de la casa: texto completo sobre mensajes, hechos y documentos.
 CREATE VIRTUAL TABLE IF NOT EXISTS search_index USING fts5(
-    kind,        -- 'mensaje' | 'hecho' | 'documento'
+    kind,        -- 'mensaje' | 'hecho' | 'documento' | 'nota'
     ref_id,      -- id en su tabla o nombre del documento
     content
 );

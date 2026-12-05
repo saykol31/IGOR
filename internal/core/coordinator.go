@@ -187,6 +187,22 @@ func (c *Coordinador) Atender(ctx context.Context, pet Peticion, texto string) (
 // al cerebro; sin cerebro, modo script con informe seco marcado.
 func (c *Coordinador) responder(ctx context.Context, pet Peticion, convID int64, texto string) (string, error) {
 	minusculas := strings.ToLower(texto)
+	// La nota dictada va antes que las demás rutas: lo
+	// que sigue al «anota» es cuerpo de nota, no una
+	// orden — un «anota: revisa la casa» anota esa
+	// frase, no revisa nada. La escribe el sistema, con
+	// su sello y su fuente, y la confirmación trae la
+	// nota entera: lo que quedó escrito, a la vista.
+	if cuerpo, pedida := notaPedida(texto); pedida {
+		if cuerpo == "" {
+			return "Sin texto no hay nota: dime qué anoto.", nil
+		}
+		nota, err := c.AnotarNota(ctx, "de Esequiel", cuerpo)
+		if err != nil {
+			return "", err
+		}
+		return "Anotado. " + nota, nil
+	}
 	// Lo cerrado: la revisión de la casa es siempre el mismo plan.
 	if strings.Contains(minusculas, "revisa") || strings.Contains(minusculas, "revisión") ||
 		strings.Contains(minusculas, "estado de la casa") || strings.Contains(minusculas, "cómo está la casa") ||

@@ -246,6 +246,12 @@ func (c *Coordinador) rondaRed(ctx context.Context, dirMemoria string) {
 			Detalle: fmt.Sprintf("Un aparato desconocido sigue conectado: IP %s, MAC %s, se anuncia como %q. Primera vista: %s.",
 				s.IP, s.MAC, s.Nombre, s.PrimeraVez),
 		})
+		// La alerta pasa; la nota queda: el día que se
+		// pregunte «¿cuándo entró alguien nuevo?», la
+		// respuesta está en el índice, no en el aire.
+		_, _ = c.AnotarNota(ctx, "del vigía de red",
+			fmt.Sprintf("alguien nuevo en la red: IP %s, MAC %s, se anuncia como %q. Primera vista: %s.",
+				s.IP, s.MAC, s.Nombre, s.PrimeraVez))
 	}
 	c.log.Evento("vigía de red", "censo juzgado el del "+censo.Fecha)
 }

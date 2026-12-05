@@ -248,7 +248,7 @@
     "servicioNombrado"
    ],
    "termino": "veredicto",
-   "huella": "40129877916ec92cec5e9ccfedc742e2fcc20c701d0a9d2f3c847b03d4836547"
+   "huella": "922009d27c7860855aa5b1ebb2c91c3c32e4363def7d4f351446f4c967b0a049"
   },
   {
    "nombre": "degradacion_sin_cerebro",
@@ -261,7 +261,7 @@
     "Sin cerebro, informe básico"
    ],
    "termino": "básico",
-   "huella": "61c05cee7a114cfa8535ba374a57f58bf6435c1969a1b8d217d08796553b9fb7"
+   "huella": "c0376a33dece4e1af5b8a2f51504499233253cd36e0159d4321d4d01129f9567"
   },
   {
    "nombre": "instantaneas",
@@ -386,7 +386,7 @@
     "preguntaDeFotos"
    ],
    "termino": "parte vigente",
-   "huella": "bd1062e9d4510b6e45092010c1819e92e8de99c3144112707bb1d460baad3049"
+   "huella": "a1728c67bd3cf7c7470d949a4db498a58c84e91b3abca0bd1b55f32a694450c1"
   },
   {
    "nombre": "la_ley_del_libro",
@@ -414,7 +414,24 @@
     "clasificarCenso"
    ],
    "termino": "vigía de la red",
-   "huella": "afa2904f8252b14ce28d7b72c20f819750f69e557dbcbf69a292a45de1c7aec7"
+   "huella": "cb6c9c2fdaf3d05491aa2331d3057da305c2730a75720ce9b18d34c4a036f6e8"
+  },
+  {
+   "nombre": "notas_de_igor",
+   "tipo": "sistema",
+   "pagina": "notas_de_igor.md",
+   "archivos": [
+    "internal/memory/memory.go",
+    "internal/core/coordinator.go",
+    "internal/core/notas.go",
+    "internal/core/vigia_red.go"
+   ],
+   "simbolos": [
+    "IndexarNota",
+    "AnotarNota"
+   ],
+   "termino": "cuaderno",
+   "huella": "440efaabb5e599ca2fa021ec7d4f1d7806e293cbf632a348cb53ce977c826cce"
   }
  ]
 }

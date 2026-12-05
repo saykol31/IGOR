@@ -145,7 +145,7 @@ func (a *Almacen) ComprobarEpoca(epoca uint64) error {
 
 // ResultadoBusqueda es un hallazgo del índice de texto completo.
 type ResultadoBusqueda struct {
-	Clase string `json:"clase"` // mensaje | hecho | documento
+	Clase string `json:"clase"` // mensaje | hecho | documento | nota
 	Ref   string `json:"ref"`
 	Texto string `json:"texto"`
 }
@@ -169,6 +169,15 @@ func (a *Almacen) IndexarDocumento(ctx context.Context, nombre, texto string) er
 		}
 		return indexarEn(ctx, db, "documento", nombre, texto)
 	})
+}
+
+// IndexarNota guarda una nota de Igor en el índice, con
+// clase propia: «nota». La nota no se renueva como el
+// documento — cada nota es suya, con su referencia única
+// y su sello dentro del texto —; una nota mala se extirpa
+// por su frase, con la cirugía del reloj.
+func (a *Almacen) IndexarNota(ctx context.Context, ref, texto string) error {
+	return a.Indexar(ctx, "nota", ref, texto)
 }
 
 // indexarEn es el cuerpo de Indexar sobre una conexión dada: lo

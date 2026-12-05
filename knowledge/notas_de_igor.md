@@ -1,0 +1,25 @@
+# Las notas de Igor
+
+## Qué hace
+
+Igor se escribe notas a sí mismo en su cuaderno de notas: textos cortos que el sistema guarda en el índice de texto completo con clase propia, «nota», para encontrarlos después por sus palabras. La nota es materia pensada — no la materia prima de mensajes e informes —: cada una lleva dentro su fecha y su fuente, y dice una sola cosa que vale la pena recordar.
+
+## Qué la dispara
+
+Dos puertas, y ninguna es el modelo. La primera es el dictado: un texto que abre con «anota:», «anota esto:» o «anota que» es una nota, no una orden — la ruta es cerrada y va antes que las demás, así que «anota: revisa la casa» anota esa frase y no revisa nada. La segunda es el sistema tras un ciclo: cuando el vigía de red confirma a alguien nuevo y lanza su alerta, deja también la nota del hecho, para que la alerta pase y el hecho quede.
+
+## Qué lee y qué toca
+
+Escribe en el índice (search_index) con clase «nota» y una referencia única por nota; no toca hechos, mensajes ni documentos. La escritura la hace el coordinador con AnotarNota: compone el texto con su sello — día, fecha y hora de la casa — y la fuente entre paréntesis: «de Esequiel» si fue dictada, «del vigía de red» si nació de su alerta.
+
+## Qué devuelve
+
+Al dictado, la confirmación trae la nota entera tal como quedó escrita: «Anotado. Nota del viernes, 4 de diciembre de 2026 — 19:46 (de Esequiel): …». Después, la nota vive en el índice: la búsqueda la encuentra por sus palabras, y la memoria recuperada que entra en la ventana la trae con su clase — «(nota)» — junto a hechos y documentos.
+
+## Cuándo calla y cuándo avisa
+
+La nota no avisa: no es una alerta ni un acuse, es memoria. Escribirla no interrumpe a nadie. Un dictado sin cuerpo no guarda nada y lo dice: «Sin texto no hay nota».
+
+## Límites y leyes
+
+La nota nace de una observación o de la palabra de Esequiel, nunca de una invención del modelo: el modelo no tiene manos, y esta es una mano más, con su puerta — el modelo puede expresar una nota que el sistema escribió, no escribirla él. La clase «nota» está separada de «mensaje» a propósito: ninguna nota vuelve a la ventana como precedente disfrazado, la cámara de eco que se cerró con la hora. Una nota no se renueva como un documento: cada una es suya, con su sello; si una nota resulta mala, se extirpa por su frase con la cirugía del reloj, como cualquier invención que echa raíz.

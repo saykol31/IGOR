@@ -447,17 +447,19 @@
     "internal/planner/supervisor.go",
     "internal/memory/pasos.go",
     "internal/memory/schema.sql",
-    "internal/memory/memory.go"
+    "internal/memory/memory.go",
+    "internal/security/policy.go"
    ],
    "simbolos": [
     "Autorizar",
     "valorDeVerificacion",
     "EvaluarPlan",
     "Consultar",
-    "IniciarPasoTarea"
+    "IniciarPasoTarea",
+    "ProhibidoElComando"
    ],
    "termino": "fail-closed",
-   "huella": "02c17bee07beef09339c8b0dcecea6f636f4e2e834d695dfc68de0ba65232bdb"
+   "huella": "06a2b508a49800f127b4813351ddf2f0acdbb49a6628a575085b2fb218455b5c"
   },
   {
    "nombre": "vigilias_de_revision",

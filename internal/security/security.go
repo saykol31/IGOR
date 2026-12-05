@@ -80,6 +80,10 @@ func (p *Puerta) decidir(pet contrato.Peticion, h tools.Herramienta, claveAccion
 		return Veredicto{Permitido: false,
 			Motivo: fmt.Sprintf("«%s» está en la lista negra de la casa: prohibida siempre, aunque haya aprobación", h.Nombre())}
 	}
+	if p.politica.ProhibidoElComando(claveAccion) {
+		return Veredicto{Permitido: false,
+			Motivo: fmt.Sprintf("«%s» trae una acción de la lista prohibida de la casa: prohibida siempre, aunque haya aprobación", h.Nombre())}
+	}
 	nivel := h.Permiso()
 	switch nivel {
 	case tools.PermisoLectura:

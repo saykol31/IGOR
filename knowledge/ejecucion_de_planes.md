@@ -25,6 +25,16 @@ tercer paso ya no ejecuta los dos primeros. Los pasos que
 el diario trae juzgados no se reevalúan: el hecho no se
 repite ni se vuelve a autorizar.
 
+**La lista prohibida** (R) quedó firmada por Esequiel el
+2026-12-05 y vive en la política: nueve fragmentos de
+acción que no pasan nunca, aunque haya aprobación —
+borrar en recursivo sobre rutas absolutas, `mkfs`,
+volcar sobre dispositivos, `shutdown`, `reboot` y
+cambios recursivos de permisos o dueño sobre rutas
+absolutas. La puerta los busca en la clave real de la
+acción al autorizar y al consultar en seco. Lo que no
+está en la lista no está prohibido.
+
 **OBSERVAR** (Q) es la primera ley del plan con efectos:
 ningún paso que escriba o destruya pasa la evaluación si
 antes, en el mismo plan, no hay un paso de lectura que

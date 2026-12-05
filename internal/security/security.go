@@ -57,6 +57,25 @@ type Veredicto struct {
 //     aprobación — ni la de la petición ni una expresa:
 //     fail-closed, sin caída al «aprobado» final.
 func (p *Puerta) Autorizar(pet contrato.Peticion, h tools.Herramienta, claveAccion string) Veredicto {
+	return p.decidir(pet, h, claveAccion, true)
+}
+
+// Consultar es el veredicto en seco de la puerta (O): la
+// misma ley que Autorizar, pero sin gastar nada — la
+// aprobación expresa destructiva se mira, no se consume.
+// Es la consulta del supervisor al evaluar un plan entero
+// antes del primer efecto. Consultar no autoriza a
+// ejecutar: la puerta sigue siendo la única que decide, y
+// la ejecución volverá a pasar por Autorizar, que es quien
+// consume.
+func (p *Puerta) Consultar(pet contrato.Peticion, h tools.Herramienta, claveAccion string) Veredicto {
+	return p.decidir(pet, h, claveAccion, false)
+}
+
+// decidir aplica la ley de la puerta; consumir dice si una
+// autorización destructiva gasta su aprobación expresa (la
+// ejecución) o solo la comprueba (la evaluación previa).
+func (p *Puerta) decidir(pet contrato.Peticion, h tools.Herramienta, claveAccion string, consumir bool) Veredicto {
 	if p.politica.Prohibida(h.Nombre()) {
 		return Veredicto{Permitido: false,
 			Motivo: fmt.Sprintf("«%s» está en la lista negra de la casa: prohibida siempre, aunque haya aprobación", h.Nombre())}
@@ -66,9 +85,12 @@ func (p *Puerta) Autorizar(pet contrato.Peticion, h tools.Herramienta, claveAcci
 	case tools.PermisoLectura:
 		return Veredicto{Permitido: true, Motivo: "lectura libre"}
 	case tools.PermisoDestructivo:
-		if !p.aprobadas.Consumir(h.Nombre(), claveAccion) {
+		if !p.aprobadas.Vigente(h.Nombre(), claveAccion) {
 			return Veredicto{Permitido: false,
 				Motivo: fmt.Sprintf("«%s» es destructiva y no hay aprobación expresa registrada para esta acción", h.Nombre())}
+		}
+		if consumir {
+			p.aprobadas.Consumir(h.Nombre(), claveAccion)
 		}
 	case tools.PermisoEscritura:
 		if !pet.PuedeEjecutar() && !p.aprobadas.Vigente(h.Nombre(), claveAccion) {

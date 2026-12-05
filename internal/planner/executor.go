@@ -188,6 +188,14 @@ func (e *Ejecutor) EjecutarConDiario(ctx context.Context, pet contrato.Peticion,
 		}
 		previos = p
 	}
+	// La fase EVALUAR del ciclo (O): el supervisor pasa el
+	// plan entero por la puerta, los esquemas y la
+	// verificación exigible antes de que el primer paso
+	// toque el mundo. Un plan que va a ser denegado en su
+	// tercer paso no ejecuta los dos primeros.
+	if infE, detenido := e.EvaluarPlan(pet, plan, previos); detenido {
+		return infE
+	}
 	for i, paso := range plan.Pasos {
 		rp := ResultadoPaso{Paso: paso}
 		h, ok := e.registro.Obtener(paso.Herramienta)

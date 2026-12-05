@@ -54,8 +54,14 @@ func TestEjecutorValidaArgumentosDelPaso(t *testing.T) {
 	if inf.Completo {
 		t.Fatal("el plan sin el argumento obligatorio se dio por completo")
 	}
-	if !strings.Contains(inf.Pasos[0].Error, "ruta") {
-		t.Errorf("el error no nombra el argumento que falta: %s", inf.Pasos[0].Error)
+	// Desde O la validación se impone en la evaluación
+	// previa: el plan se detiene antes de correr ningún
+	// paso, y el motivo nombra el argumento que falta.
+	if len(inf.Pasos) != 0 {
+		t.Fatalf("ningún paso debía correr: %d corrieron", len(inf.Pasos))
+	}
+	if !strings.Contains(inf.Motivo, "ruta") {
+		t.Errorf("el motivo no nombra el argumento que falta: %s", inf.Motivo)
 	}
 }
 

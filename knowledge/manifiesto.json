@@ -443,14 +443,17 @@
     "internal/tools/registry.go",
     "internal/jobs/worker.go",
     "internal/jobs/queue.go",
-    "internal/planner/planner.go"
+    "internal/planner/planner.go",
+    "internal/planner/supervisor.go"
    ],
    "simbolos": [
     "Autorizar",
-    "valorDeVerificacion"
+    "valorDeVerificacion",
+    "EvaluarPlan",
+    "Consultar"
    ],
    "termino": "fail-closed",
-   "huella": "1df4ceccf397cf1e82615da96055a786357ff1cdc4982c1c68321a548d37b70e"
+   "huella": "71e2293e46647e51a59f4f363432dc160bbc48dcc97a1e19c505f7aeb3c62c2d"
   },
   {
    "nombre": "vigilias_de_revision",

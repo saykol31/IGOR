@@ -13,6 +13,18 @@ pide otra vuelta — se rige por la misma mano dura: solo
 continúa desde una vuelta completa y verificada, y lleva su
 propio libro mayor.
 
+Antes del primer paso corre el **supervisor** (O): la fase
+EVALUAR del ciclo de operación verificada, como pasada
+completa sobre el plan. De cada paso comprueba la
+herramienta, la clave real, los argumentos contra su
+esquema, la puerta en seco (Consultar: la misma ley, sin
+gastar la aprobación) y — si el paso escribe o destruye —
+su verificación completa y exigible, y que el plan no
+repita el mismo efecto dos veces. Un plan denegado en su
+tercer paso ya no ejecuta los dos primeros. Los pasos que
+el diario trae juzgados no se reevalúan: el hecho no se
+repite ni se vuelve a autorizar.
+
 ## Qué la dispara
 
 Todo trabajo que la cola entrega al trabajador: los planes

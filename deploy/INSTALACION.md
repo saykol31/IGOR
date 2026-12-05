@@ -138,6 +138,13 @@ más. Se crea una vez, a mano, en la Legion:
 
     sudo useradd -m -s /bin/bash igor
     sudo usermod -aG docker igor
+    sudo usermod -aG _ssh igor
+
+En esta casa el sshd solo admite los grupos de su
+`AllowGroups` (`root _ssh`): sin el grupo `_ssh` el
+usuario existe pero no entra — el diario lo dice tal
+cual, «none of user's groups are listed in AllowGroups»,
+y la llave ni se examina.
 
 El grupo `docker` es lo que las lecturas de
 `remoto.servicios` necesitan (el socket de Docker no se

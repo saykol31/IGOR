@@ -4,6 +4,8 @@ package files
 import (
 	"context"
 	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -66,6 +68,77 @@ func resolverReal(ruta string) (string, error) {
 	}
 }
 
+// Acceso es una ruta ya dentro de la jaula, agarrada por
+// el asa (U): la raíz abierta como os.Root y el camino
+// relativo dentro de ella. Todo acceso posterior se decide
+// sobre el asa abierta — el sistema resuelve cada apertura
+// sin salir de la raíz, enlaces incluidos — y no sobre una
+// comprobación de la ruta hecha antes de abrir, que dejaba
+// una ventana en la que un enlace podía cambiar entre el
+// chequeo y la apertura (TOCTOU).
+type Acceso struct {
+	Root *os.Root
+	Rel  string // camino dentro de la raíz, con «/»; «.» es la raíz misma
+	Base string // ruta real absoluta de Rel, para mostrar resultados
+}
+
+// Abrir selecciona la raíz permitida que contiene la ruta
+// y la abre: si la ruta cae fuera, no hay asa.
+func (r Raices) Abrir(ruta string) (*Acceso, error) {
+	real, err := resolverReal(ruta)
+	if err != nil {
+		return nil, err
+	}
+	for _, raiz := range r {
+		raizReal, err := resolverReal(raiz)
+		if err != nil {
+			continue
+		}
+		var rel string
+		switch {
+		case real == raizReal:
+			rel = "."
+		case strings.HasPrefix(real, raizReal+string(filepath.Separator)):
+			relativa, err := filepath.Rel(raizReal, real)
+			if err != nil {
+				continue
+			}
+			rel = filepath.ToSlash(relativa)
+		default:
+			continue
+		}
+		root, err := os.OpenRoot(raizReal)
+		if err != nil {
+			return nil, err
+		}
+		return &Acceso{Root: root, Rel: rel, Base: real}, nil
+	}
+	return nil, fmt.Errorf("ruta fuera de las raíces permitidas: %s", ruta)
+}
+
+// Cerrar suelta el asa.
+func (a *Acceso) Cerrar() error { return a.Root.Close() }
+
+// Mostrar convierte un camino del paseo (relativo a la
+// raíz abierta, empezando en Rel) en la ruta real que se
+// enseña en los resultados.
+func (a *Acceso) Mostrar(caminoFS string) string {
+	sub := caminoFS
+	if a.Rel != "." {
+		sub = strings.TrimPrefix(caminoFS, a.Rel)
+		sub = strings.TrimPrefix(sub, "/")
+	}
+	if sub == "" || sub == "." {
+		return a.Base
+	}
+	return filepath.Join(a.Base, filepath.FromSlash(sub))
+}
+
+// Stat lee la ficha del propio acceso por el asa.
+func (a *Acceso) Stat() (fs.FileInfo, error) {
+	return a.Root.Stat(a.Rel)
+}
+
 // Registrar añade las herramientas de archivos, atadas a sus raíces.
 func Registrar(r *tools.Registro, raices Raices) {
 	r.DebeRegistrar(tools.HerramientaFunc{
@@ -75,12 +148,21 @@ func Registrar(r *tools.Registro, raices Raices) {
 		ArgumentosH:  []tools.ArgumentoSpec{{Nombre: "ruta", Tipo: tools.ArgTexto}},
 		Funcion: func(_ context.Context, args tools.Argumentos) (tools.Resultado, error) {
 			ruta := args.Texto("ruta")
-			if !raices.Permitida(ruta) {
-				return tools.Resultado{}, fmt.Errorf("ruta fuera de las raíces permitidas: %s", ruta)
-			}
-			m, err := Metadatos(ruta)
+			acc, err := raices.Abrir(ruta)
 			if err != nil {
 				return tools.Resultado{}, err
+			}
+			defer acc.Cerrar()
+			info, err := acc.Stat()
+			if err != nil {
+				return tools.Resultado{}, err
+			}
+			m := MetadatosDe{
+				Ruta:         ruta,
+				EsDirectorio: info.IsDir(),
+				Tamano:       info.Size(),
+				Modificado:   info.ModTime().Format("2006-01-02T15:04:05Z07:00"),
+				Permisos:     info.Mode().Perm().String(),
 			}
 			return tools.Resultado{Texto: m.Resumen(), Datos: m}, nil
 		},
@@ -95,10 +177,12 @@ func Registrar(r *tools.Registro, raices Raices) {
 		},
 		Funcion: func(_ context.Context, args tools.Argumentos) (tools.Resultado, error) {
 			raiz := args.Texto("raiz")
-			if !raices.Permitida(raiz) {
-				return tools.Resultado{}, fmt.Errorf("raíz fuera de las permitidas: %s", raiz)
+			acc, err := raices.Abrir(raiz)
+			if err != nil {
+				return tools.Resultado{}, err
 			}
-			hallados, err := Buscar(raiz, args.Texto("patron"), 200)
+			defer acc.Cerrar()
+			hallados, err := acc.Buscar(args.Texto("patron"), 200)
 			if err != nil {
 				return tools.Resultado{}, err
 			}
@@ -115,10 +199,12 @@ func Registrar(r *tools.Registro, raices Raices) {
 		ArgumentosH:  []tools.ArgumentoSpec{{Nombre: "raiz", Tipo: tools.ArgTexto}},
 		Funcion: func(_ context.Context, args tools.Argumentos) (tools.Resultado, error) {
 			raiz := args.Texto("raiz")
-			if !raices.Permitida(raiz) {
-				return tools.Resultado{}, fmt.Errorf("raíz fuera de las permitidas: %s", raiz)
+			acc, err := raices.Abrir(raiz)
+			if err != nil {
+				return tools.Resultado{}, err
 			}
-			grupos, err := Duplicados(raiz)
+			defer acc.Cerrar()
+			grupos, err := acc.Duplicados()
 			if err != nil {
 				return tools.Resultado{}, err
 			}

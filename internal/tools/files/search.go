@@ -6,8 +6,6 @@ import (
 	"encoding/hex"
 	"io"
 	"io/fs"
-	"os"
-	"path/filepath"
 	"strings"
 )
 
@@ -15,27 +13,38 @@ import (
 // techo, como todo en esta casa.
 const maxEscaneo = 20000
 
+// pasear recorre el árbol del acceso desde su Rel, por el
+// asa: el sistema no sigue enlaces fuera de la raíz abierta
+// (U). Los caminos que entrega el paseo son relativos a la
+// raíz, con «/».
+func (a *Acceso) pasear(fn func(caminoFS string, d fs.DirEntry) error) error {
+	return fs.WalkDir(a.Root.FS(), a.Rel, func(camino string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil // un rincón ilegible no tumba el paseo
+		}
+		return fn(camino, d)
+	})
+}
+
 // Buscar encuentra archivos cuyo nombre contiene el patrón
-// (sin distinguir mayúsculas), hasta el límite dado.
-func Buscar(raiz, patron string, limite int) ([]string, error) {
+// (sin distinguir mayúsculas), hasta el límite dado. Las
+// rutas devueltas son las reales, bajo la base del acceso.
+func (a *Acceso) Buscar(patron string, limite int) ([]string, error) {
 	if limite <= 0 {
 		limite = 200
 	}
 	patron = strings.ToLower(patron)
 	var hallados []string
 	vistos := 0
-	err := filepath.WalkDir(raiz, func(ruta string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil // un rincón ilegible no tumba la búsqueda
-		}
+	err := a.pasear(func(camino string, d fs.DirEntry) error {
 		vistos++
 		if vistos > maxEscaneo {
-			return filepath.SkipAll
+			return fs.SkipAll
 		}
 		if !d.IsDir() && strings.Contains(strings.ToLower(d.Name()), patron) {
-			hallados = append(hallados, ruta)
+			hallados = append(hallados, a.Mostrar(camino))
 			if len(hallados) >= limite {
-				return filepath.SkipAll
+				return fs.SkipAll
 			}
 		}
 		return nil
@@ -52,16 +61,13 @@ type GrupoDuplicados struct {
 
 // Duplicados agrupa archivos idénticos: primero por tamaño (barato)
 // y solo los de igual tamaño se confirman con SHA-256.
-func Duplicados(raiz string) ([]GrupoDuplicados, error) {
+func (a *Acceso) Duplicados() ([]GrupoDuplicados, error) {
 	porTamano := map[int64][]string{}
 	vistos := 0
-	err := filepath.WalkDir(raiz, func(ruta string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
+	err := a.pasear(func(camino string, d fs.DirEntry) error {
 		vistos++
 		if vistos > maxEscaneo {
-			return filepath.SkipAll
+			return fs.SkipAll
 		}
 		if d.IsDir() {
 			return nil
@@ -70,7 +76,7 @@ func Duplicados(raiz string) ([]GrupoDuplicados, error) {
 		if err != nil || info.Size() == 0 {
 			return nil
 		}
-		porTamano[info.Size()] = append(porTamano[info.Size()], ruta)
+		porTamano[info.Size()] = append(porTamano[info.Size()], camino)
 		return nil
 	})
 	if err != nil {
@@ -82,12 +88,12 @@ func Duplicados(raiz string) ([]GrupoDuplicados, error) {
 			continue
 		}
 		porHash := map[string][]string{}
-		for _, ruta := range rutas {
-			h, err := hashArchivo(ruta)
+		for _, camino := range rutas {
+			h, err := a.hashArchivo(camino)
 			if err != nil {
 				continue
 			}
-			porHash[h] = append(porHash[h], ruta)
+			porHash[h] = append(porHash[h], a.Mostrar(camino))
 		}
 		for h, rs := range porHash {
 			if len(rs) >= 2 {
@@ -98,9 +104,11 @@ func Duplicados(raiz string) ([]GrupoDuplicados, error) {
 	return grupos, nil
 }
 
-// hashArchivo calcula el SHA-256 de un archivo.
-func hashArchivo(ruta string) (string, error) {
-	f, err := os.Open(ruta)
+// hashArchivo calcula el SHA-256 de un archivo abierto por
+// el asa: lo que se lee es lo que la raíz abierta permite,
+// no lo que una ruta re-comprobada prometa.
+func (a *Acceso) hashArchivo(camino string) (string, error) {
+	f, err := a.Root.Open(camino)
 	if err != nil {
 		return "", err
 	}

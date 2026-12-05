@@ -23,3 +23,10 @@ No avisa por su cuenta: responde dentro del plan que la llamó.
 Solo informa: **borrar es otra decisión** — y es de Esequiel.
 Bajo la ley de etapa, Igor observa, informa y aprende; la mano
 que borra es humana.
+
+Desde la rebanada U el paseo va por el asa: la raíz se
+abre como `os.Root` y el sistema resuelve cada paso sin
+salir de ella — la jaula se decide sobre lo abierto, no
+sobre una ruta comprobada antes de abrir, y la ventana
+TOCTOU en la que un enlace podía cambiar entre el
+chequeo y la apertura ya no existe.

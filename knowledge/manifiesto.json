@@ -103,33 +103,35 @@
     "archivos.metadatos"
    ],
    "termino": "metadatos",
-   "huella": "466d32ee56d55a0ddb1d9b4ffe15c26cccb699e98209c0bd609479a1d6fabca1"
+   "huella": "98386d8d787f53b3beb96ea2aea54a3ee60cc6b51dc6751e5c6061eb173116e2"
   },
   {
    "nombre": "archivos.buscar",
    "tipo": "herramienta",
    "pagina": "herramienta_archivos_buscar.md",
    "archivos": [
-    "internal/tools/files/files.go"
+    "internal/tools/files/files.go",
+    "internal/tools/files/search.go"
    ],
    "simbolos": [
     "archivos.buscar"
    ],
    "termino": "Busca",
-   "huella": "466d32ee56d55a0ddb1d9b4ffe15c26cccb699e98209c0bd609479a1d6fabca1"
+   "huella": "edf38f792c98bf2a69f757a4c6e02e4e356b5ec55e1193dcaf358ddcc0626a76"
   },
   {
    "nombre": "archivos.duplicados",
    "tipo": "herramienta",
    "pagina": "herramienta_archivos_duplicados.md",
    "archivos": [
-    "internal/tools/files/files.go"
+    "internal/tools/files/files.go",
+    "internal/tools/files/search.go"
    ],
    "simbolos": [
     "archivos.duplicados"
    ],
    "termino": "duplicados",
-   "huella": "466d32ee56d55a0ddb1d9b4ffe15c26cccb699e98209c0bd609479a1d6fabca1"
+   "huella": "edf38f792c98bf2a69f757a4c6e02e4e356b5ec55e1193dcaf358ddcc0626a76"
   },
   {
    "nombre": "servicios.docker",

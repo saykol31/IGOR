@@ -22,6 +22,14 @@ const (
 	EstadoNoVerificable         = "no-verificable"
 )
 
+// AvisadorPreguntas es el avisador que además sabe
+// preguntar (Z): cuando una tarea queda no verificable
+// con efectos en juego, la duda llega a Esequiel como
+// pregunta, no solo como estado.
+type AvisadorPreguntas interface {
+	AvisarPregunta(id int64, titulo, detalle string)
+}
+
 // AvisadorTrabajos recibe los cambios de estado de las tareas
 // para anunciarlos fuera (el difusor, por el adaptador de la
 // capa de comunicación). La cola no sabe quién escucha.

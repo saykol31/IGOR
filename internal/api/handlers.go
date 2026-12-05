@@ -396,3 +396,36 @@ func (s *Servidor) manejarAuditoria(w http.ResponseWriter, r *http.Request) {
 	}
 	escribirJSON(w, http.StatusOK, v)
 }
+
+// manejarResolverTrabajo recoge el fallo de Esequiel
+// sobre una tarea no verificable (Z): solo él resuelve,
+// y su respuesta es un acto expreso — confirmado o no —
+// nunca una frase interpretada.
+func (s *Servidor) manejarResolverTrabajo(w http.ResponseWriter, r *http.Request) {
+	if identidadDe(r) != core.QuienEsequiel {
+		escribirError(w, http.StatusForbidden, "solo Esequiel resuelve las dudas de una tarea")
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		escribirError(w, http.StatusBadRequest, "identificador de tarea ilegible")
+		return
+	}
+	var entrada struct {
+		Confirmado bool `json:"confirmado"`
+	}
+	if err := decodificar(r, &entrada); err != nil {
+		escribirError(w, http.StatusBadRequest, "cuerpo ilegible")
+		return
+	}
+	switch err := s.igor.Cola.Resolver(r.Context(), id, entrada.Confirmado); {
+	case err == nil:
+		escribirJSON(w, http.StatusOK, map[string]any{"id": id, "confirmado": entrada.Confirmado})
+	case errors.Is(err, jobs.ErrTareaNoExiste):
+		escribirError(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, jobs.ErrTareaNoDudosa):
+		escribirError(w, http.StatusConflict, err.Error())
+	default:
+		escribirError(w, http.StatusInternalServerError, err.Error())
+	}
+}

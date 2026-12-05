@@ -40,6 +40,21 @@ func NuevoAvisadorDeTrabajos(d *Difusor, b *BancoAcuses) *AvisadorDeTrabajos {
 	return &AvisadorDeTrabajos{difusor: d, banco: b}
 }
 
+// AvisarPregunta publica la duda de una tarea como
+// pregunta a Esequiel (Z): el evento lleva el detalle de
+// lo que no se pudo demostrar y la tarea que espera su
+// fallo — por el cauce de eventos llega al chat como
+// cualquier aviso de Igor llamando.
+func (a *AvisadorDeTrabajos) AvisarPregunta(id int64, titulo, detalle string) {
+	texto := detalle
+	if titulo != "" {
+		texto = "«" + titulo + "» — " + detalle
+	}
+	a.difusor.Publicar(Evento{
+		Tipo: "pregunta", Titulo: "Tengo una duda con un trabajo", Detalle: texto, TrabajoID: id,
+	})
+}
+
 // AvisarTrabajo publica el cambio de estado de una tarea.
 func (a *AvisadorDeTrabajos) AvisarTrabajo(id int64, titulo, estado string) {
 	e, ok := estadosTrabajo[estado]

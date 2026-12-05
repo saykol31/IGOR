@@ -229,10 +229,10 @@ func (e *Ejecutor) EjecutarConDiario(ctx context.Context, pet contrato.Peticion,
 				inf.Motivo = "el paso " + itoa(i+1) + " del plan no es el paso registrado en el diario: el plan cambió tras el corte y no se continúa a ciegas"
 				return inf
 			}
-			if reg.Estado == memory.PasoHecho {
+			if reg.Estado == memory.PasoHecho || reg.Estado == memory.PasoSaldado {
 				inf.Pasos = append(inf.Pasos, ResultadoPaso{
 					Paso:       paso,
-					Resultado:  tools.Resultado{Texto: "ya hecho y registrado en el diario: no se repite"},
+					Resultado:  tools.Resultado{Texto: "ya cerrado en el diario (hecho o saldado por Esequiel): no se repite"},
 					Verificado: reg.Verificado,
 				})
 				continue

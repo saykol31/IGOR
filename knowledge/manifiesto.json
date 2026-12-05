@@ -438,7 +438,8 @@
     "internal/memory/schema.sql",
     "internal/memory/memory.go",
     "internal/security/policy.go",
-    "internal/memory/diario.go"
+    "internal/memory/diario.go",
+    "internal/communication/avisos_trabajo.go"
    ],
    "simbolos": [
     "Autorizar",
@@ -449,7 +450,7 @@
     "ProhibidoElComando"
    ],
    "termino": "fail-closed",
-   "huella": "26daa121bd4aa403960eca1cc41bffb05a721a0dd251f91e3931275dfaaa46c7"
+   "huella": "ae73f5da64162bcf3218a0072b74c453115bf1bad5a68ae0e32c3e076ace2bda"
   },
   {
    "nombre": "vigilias_de_revision",
@@ -464,7 +465,7 @@
     "TrabajoDeLaVigiliaDesde"
    ],
    "termino": "deuda",
-   "huella": "5bf4f0b13ec96713a2b8a2f940a15ff15e28aea7e189f7ea880f9a3f563eb12e"
+   "huella": "94baa5f446b05a1bdcdf97189891f34da9016cbe490aff0e6420b4d15c06d1e1"
   },
   {
    "nombre": "cercado_del_cerebro",

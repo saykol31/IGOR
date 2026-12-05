@@ -25,6 +25,21 @@ tercer paso ya no ejecuta los dos primeros. Los pasos que
 el diario trae juzgados no se reevalúan: el hecho no se
 repite ni se vuelve a autorizar.
 
+**La pregunta ante la duda** (Z): cuando una tarea
+queda no verificable con efectos en juego, Igor no
+decide solo ni repite a ciegas — pregunta. La duda
+llega a Esequiel como evento «pregunta» con el motivo
+entero, y su fallo entra por un acto expreso
+(`POST /trabajos/{id}/resolver`, solo él): si confirma,
+el paso en duda queda **saldado** en el diario — hecho
+a efectos de no repetirse, y marcado para siempre
+como cerrado por una persona, no por una comprobación
+— y la tarea continúa por donde iba; si la duda era el
+objetivo entero, su palabra lo cierra como verificado;
+si no confirma, la tarea se queda aparcada con su
+negativa anotada. Es la última rebanada del pulido:
+con manos en juego, lo indemostrable lo falla el dueño.
+
 **El diario encadenado** (X): cada asiento de la tabla
 de operaciones nace con la huella SHA-256 del asiento
 anterior y la suya propia calculada sobre su contenido

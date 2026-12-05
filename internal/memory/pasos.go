@@ -12,6 +12,11 @@ import (
 const (
 	PasoIniciado = "iniciado"
 	PasoHecho    = "hecho"
+	// PasoSaldado: el paso cuyo efecto no se pudo
+	// verificar y Esequiel saldó con su palabra (Z): en
+	// el diario consta para siempre que lo cerró una
+	// persona, no una comprobación.
+	PasoSaldado = "saldado"
 )
 
 // PasoRegistrado es lo que el diario guarda de una operación:
@@ -60,8 +65,28 @@ func (a *Almacen) CerrarPasoTarea(ctx context.Context, tareaID int64, indice int
 			return err
 		}
 		_, err := db.ExecContext(ctx,
-			`UPDATE tasks SET pasos_hechos = (SELECT COUNT(*) FROM task_steps WHERE task_id = ? AND estado = ?), updated_at = ? WHERE id = ?`,
-			tareaID, PasoHecho, t, tareaID)
+			`UPDATE tasks SET pasos_hechos = (SELECT COUNT(*) FROM task_steps WHERE task_id = ? AND estado IN (?, ?)), updated_at = ? WHERE id = ?`,
+			tareaID, PasoHecho, PasoSaldado, t, tareaID)
+		return err
+	})
+}
+
+// SaldarPasoTarea cierra un paso por la palabra de
+// Esequiel (Z): su efecto no se pudo verificar, él lo da
+// por bueno, y el paso queda «saldado» — hecho a efectos
+// de no repetirse, y marcado para siempre como cerrado
+// por una persona. El contador lo cuenta con los hechos.
+func (a *Almacen) SaldarPasoTarea(ctx context.Context, tareaID int64, indice int) error {
+	return a.escribir(ctx, func(db *sql.DB) error {
+		t := ahora()
+		if _, err := db.ExecContext(ctx,
+			`UPDATE task_steps SET estado = ?, verificado = 1, terminado = ? WHERE task_id = ? AND idx = ?`,
+			PasoSaldado, t, tareaID, indice); err != nil {
+			return err
+		}
+		_, err := db.ExecContext(ctx,
+			`UPDATE tasks SET pasos_hechos = (SELECT COUNT(*) FROM task_steps WHERE task_id = ? AND estado IN (?, ?)), updated_at = ? WHERE id = ?`,
+			tareaID, PasoHecho, PasoSaldado, t, tareaID)
 		return err
 	})
 }

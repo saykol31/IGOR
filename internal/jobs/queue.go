@@ -283,3 +283,88 @@ func PlanDesdeTitulo(titulo string) (planner.TareaPlan, bool) {
 	}
 	return planner.TareaPlan{}, false
 }
+
+// ErrTareaNoDudosa: resolver exige una tarea no
+// verificable; otra cosa es otro camino.
+var ErrTareaNoDudosa = errors.New("la tarea no está en duda: no es no-verificable")
+
+// AvisarPregunta lleva la duda de una tarea a Esequiel
+// (Z) si el avisador sabe preguntar: qué paso, qué se
+// esperaba, qué se vio — y que la tarea espera su fallo
+// sin repetir nada.
+func (c *Cola) AvisarPregunta(ctx context.Context, id int64, detalle string) {
+	if p, ok := c.avisador.(AvisadorPreguntas); ok {
+		p.AvisarPregunta(id, c.tituloDe(ctx, id), detalle)
+	}
+}
+
+// Resolver recoge el fallo de Esequiel sobre una tarea
+// no verificable (Z). Si confirma: el paso en duda queda
+// saldado por su palabra y la tarea vuelve a pendiente
+// para continuar por donde iba — el paso saldado no se
+// repite jamás. Si el plan ya no tenía pasos en duda
+// (la duda era el objetivo entero), su palabra la cierra
+// como verificada. Si no confirma: la tarea se queda
+// aparcada, con su negativa anotada. Nada se re-ejecuta
+// por esta vía: resolver no es reanudar a ciegas.
+func (c *Cola) Resolver(ctx context.Context, id int64, confirmado bool) error {
+	t, err := c.memoria.ObtenerTarea(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrTareaNoExiste
+	}
+	if err != nil {
+		return err
+	}
+	if t.Estado != memory.TareaNoVerificable {
+		return ErrTareaNoDudosa
+	}
+	if !confirmado {
+		_, err := c.memoria.CambiarEstadoTarea(ctx, id,
+			memory.TareaNoVerificable, memory.TareaNoVerificable,
+			"Esequiel no confirmó el efecto: la tarea queda aparcada")
+		return err
+	}
+	pasos, err := c.memoria.PasosDeTarea(ctx, id)
+	if err != nil {
+		return err
+	}
+	dudoso := -1
+	for indice, reg := range pasos {
+		if reg.Estado == memory.PasoIniciado && indice > dudoso {
+			dudoso = indice
+		}
+	}
+	if dudoso < 0 {
+		// Sin paso en duda: la duda era el objetivo; su
+		// palabra es el veredicto y la tarea se cierra.
+		hecho, err := c.memoria.CambiarEstadoTarea(ctx, id,
+			memory.TareaNoVerificable, memory.TareaVerificada,
+			"dada por verificada por Esequiel: su palabra cierra la duda")
+		if err != nil {
+			return err
+		}
+		if !hecho {
+			return ErrTareaNoDudosa
+		}
+		c.avisar(id, t.Titulo, EstadoCumplido)
+		return nil
+	}
+	if err := c.memoria.SaldarPasoTarea(ctx, id, dudoso); err != nil {
+		return err
+	}
+	hecho, err := c.memoria.CambiarEstadoTarea(ctx, id,
+		memory.TareaNoVerificable, memory.TareaPendiente,
+		"el paso en duda quedó saldado por Esequiel: la tarea continúa sin repetirlo")
+	if err != nil {
+		return err
+	}
+	if !hecho {
+		return ErrTareaNoDudosa
+	}
+	c.avisar(id, t.Titulo, EstadoEnCola)
+	select {
+	case c.aviso <- struct{}{}:
+	default:
+	}
+	return nil
+}

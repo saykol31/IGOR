@@ -116,6 +116,9 @@ func (t *Trabajador) atenderUno(ctx context.Context) (bool, error) {
 		if t.bitacora != nil {
 			t.bitacora.Aviso("trabajo no verificable «%s»: %s", trabajo.Plan.Titulo, resultado)
 		}
+		// La pregunta ante la duda (Z): el objetivo quedó
+		// sin demostrar y la decisión es de Esequiel.
+		t.cola.AvisarPregunta(ctx, id, resultado+" — La tarea espera tu fallo: confirmarla la da por buena; no confirmarla la deja aparcada. Nada se repite mientras tanto.")
 	case destino == destinoFallida:
 		_, _ = t.cola.MarcarFallida(ctx, id, resultado)
 		if t.bitacora != nil {
@@ -143,6 +146,9 @@ func (t *Trabajador) atenderUno(ctx context.Context) (bool, error) {
 		if t.bitacora != nil {
 			t.bitacora.Aviso("trabajo no verificable «%s»: %s", trabajo.Plan.Titulo, inf.Motivo)
 		}
+		// La pregunta ante la duda (Z): un efecto quedó
+		// sin demostrar y la decisión es de Esequiel.
+		t.cola.AvisarPregunta(ctx, id, inf.Motivo+" — La tarea espera tu fallo: confirmarla salda el paso y continúa sin repetirlo; no confirmarla la deja aparcada.")
 	default:
 		_, _ = t.cola.MarcarFallida(ctx, id, resultado)
 		if t.bitacora != nil {

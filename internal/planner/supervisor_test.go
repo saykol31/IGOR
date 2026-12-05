@@ -94,6 +94,7 @@ func TestEvaluacionNoConsumeLaAprobacion(t *testing.T) {
 	b := nuevoBancoSupervisor()
 	b.ap.Conceder("prueba.destruir", "", "prueba del supervisor")
 	plan := TareaPlan{Titulo: "destruir una vez", Pasos: []Paso{
+		{Herramienta: "prueba.leer"},
 		{Herramienta: "prueba.destruir", VerificarCon: "prueba.leer", VerificarEspera: "el archivo existe"},
 	}}
 	ej := b.ejecutor()
@@ -118,12 +119,36 @@ func TestEvaluacionNoConsumeLaAprobacion(t *testing.T) {
 func TestEvaluacionEfectoRepetidoEnElPlan(t *testing.T) {
 	b := nuevoBancoSupervisor()
 	paso := Paso{Herramienta: "prueba.escribir", VerificarCon: "prueba.leer", VerificarEspera: "el archivo existe"}
-	plan := TareaPlan{Titulo: "doble efecto", Pasos: []Paso{paso, paso}}
+	plan := TareaPlan{Titulo: "doble efecto", Pasos: []Paso{{Herramienta: "prueba.leer"}, paso, paso}}
 	inf := b.ejecutor().Ejecutar(context.Background(), petAprobada, plan)
-	if inf.Completo || inf.DetenidoEn != 1 {
+	if inf.Completo || inf.DetenidoEn != 2 {
 		t.Fatalf("el efecto repetido debía detener el plan en la evaluación: %+v", inf)
 	}
 	if b.escritas != 0 {
 		t.Fatalf("ningún efecto debía ocurrir: %d", b.escritas)
+	}
+}
+
+// Q: un plan con efectos y sin observación previa se
+// detiene en la evaluación; el mismo plan abriendo con
+// una lectura se completa. OBSERVAR es fase, no consejo.
+func TestObservarEsFasePreviaAlEfecto(t *testing.T) {
+	b := nuevoBancoSupervisor()
+	efecto := Paso{Herramienta: "prueba.escribir", VerificarCon: "prueba.leer", VerificarEspera: "el archivo existe"}
+	sin := b.ejecutor().Ejecutar(context.Background(), petAprobada,
+		TareaPlan{Titulo: "a ciegas", Pasos: []Paso{efecto}})
+	if sin.Completo || sin.Detencion != DetencionVerificacion {
+		t.Fatalf("sin OBSERVAR, el plan no arranca: %+v", sin)
+	}
+	if b.escritas != 0 {
+		t.Fatalf("el efecto no debía ocurrir: %d", b.escritas)
+	}
+	con := b.ejecutor().Ejecutar(context.Background(), petAprobada,
+		TareaPlan{Titulo: "mirando primero", Pasos: []Paso{{Herramienta: "prueba.leer"}, efecto}})
+	if !con.Completo {
+		t.Fatalf("con su observación, el plan debía completarse: %+v", con)
+	}
+	if b.escritas != 1 {
+		t.Fatalf("el efecto debía ocurrir una vez: %d", b.escritas)
 	}
 }

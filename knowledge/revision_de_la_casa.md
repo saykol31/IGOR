@@ -3,6 +3,8 @@
 ## Qué hace
 Recorre la casa entera con los sentidos de solo lectura y rinde un
 informe: es el plan cerrado de vigilar la casa, siempre el mismo.
+Nace cumpliendo OBSERVAR (Q): todo él es lectura antes de
+cualquier efecto — no tiene ninguno.
 
 ## Qué la dispara
 Las frases «revisa», «revisión», «estado de la casa», «cómo está la

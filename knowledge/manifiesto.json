@@ -233,7 +233,7 @@
     "PlanRevisionCasa"
    ],
    "termino": "vigilias",
-   "huella": "5203c635110012e1803c9e1576aab7a43fa4c14c7b0e655b6518419b1ec5bc63"
+   "huella": "009afa52207e0522f6c27472fc96013d1beb906035445bbc1206c2b30356a89e"
   },
   {
    "nombre": "estado_de_un_servicio",
@@ -248,7 +248,7 @@
     "servicioNombrado"
    ],
    "termino": "veredicto",
-   "huella": "0f9fe8e635edcb5a44f68f674689d12f4156faef8beb666f6e419c1fec4afa51"
+   "huella": "91572823f95b8ebfef3377462bde8a37f691f4ea2967b0f19d421a54848b2516"
   },
   {
    "nombre": "degradacion_sin_cerebro",
@@ -457,7 +457,7 @@
     "IniciarPasoTarea"
    ],
    "termino": "fail-closed",
-   "huella": "7d9154801c737c3ba79224f6f4e35188552311b4a6e03de88c455761be2a9ffa"
+   "huella": "02c17bee07beef09339c8b0dcecea6f636f4e2e834d695dfc68de0ba65232bdb"
   },
   {
    "nombre": "vigilias_de_revision",

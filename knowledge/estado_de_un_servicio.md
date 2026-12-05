@@ -5,7 +5,8 @@ Responde por el estado de los servicios de la Legion que el
 brazo vigila. Si la pregunta nombra **uno en concreto**, lo
 expresa el cerebro con su voz, desde la línea de ese servicio
 puesta como observación en su ventana. Si la pregunta es por
-los servicios en general, devuelve el tablero entero.
+los servicios en general, devuelve el tablero entero. Su
+plan es de pura lectura: OBSERVAR (Q) es su única fase.
 
 ## Qué la dispara
 Nombrar un servicio de la casa: jellyfin, poste, samba,

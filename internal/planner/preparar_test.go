@@ -35,6 +35,13 @@ func nuevoBancoPreparar() *bancoPreparar {
 		},
 	})
 	b.registro.DebeRegistrar(tools.HerramientaFunc{
+		NombreH:  "prueba.mirar",
+		PermisoH: tools.PermisoLectura,
+		Funcion: func(context.Context, tools.Argumentos) (tools.Resultado, error) {
+			return tools.Resultado{Texto: "mirado"}, nil
+		},
+	})
+	b.registro.DebeRegistrar(tools.HerramientaFunc{
 		NombreH:  "prueba.escribir",
 		PermisoH: tools.PermisoEscritura,
 		Funcion: func(context.Context, tools.Argumentos) (tools.Resultado, error) {
@@ -56,13 +63,14 @@ func TestPrepararRegistraElEstadoInicial(t *testing.T) {
 	b := nuevoBancoPreparar()
 	diario := nuevoDiarioFalso()
 	plan := TareaPlan{Titulo: "crear", Pasos: []Paso{
+		{Herramienta: "prueba.mirar"},
 		{Herramienta: "prueba.escribir", VerificarCon: "prueba.leer", VerificarEspera: "el archivo existe"},
 	}}
 	inf := b.ejecutor().EjecutarConDiario(context.Background(), petAprobada, plan, diario)
 	if !inf.Completo {
 		t.Fatalf("el plan debía completarse: %+v", inf)
 	}
-	if previo := diario.previosInicio[0]; previo != "no existe" {
+	if previo := diario.previosInicio[1]; previo != "no existe" {
 		t.Fatalf("el diario debía guardar el estado inicial «no existe»: %q", previo)
 	}
 	if b.escritas != 1 {
@@ -77,6 +85,7 @@ func TestPrepararSinObservacionNoHayEfecto(t *testing.T) {
 	b.fallaLeer = true
 	diario := nuevoDiarioFalso()
 	plan := TareaPlan{Titulo: "crear a ciegas", Pasos: []Paso{
+		{Herramienta: "prueba.mirar"},
 		{Herramienta: "prueba.escribir", VerificarCon: "prueba.leer", VerificarEspera: "el archivo existe"},
 	}}
 	inf := b.ejecutor().EjecutarConDiario(context.Background(), petAprobada, plan, diario)

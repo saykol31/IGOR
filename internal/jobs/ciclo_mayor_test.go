@@ -62,12 +62,12 @@ var pasoEscritura = planner.Paso{
 func TestCicloNoRepitePasoConEfecto(t *testing.T) {
 	escrituras := 0
 	c := &cerebroGuion{respuestas: []string{
-		`{"titulo": "otra vez lo mismo", "pasos": [{"herramienta": "prueba.escribir", "verificar_con": "prueba.leer", "verificar_espera": "leído"}]}`,
+		`{"titulo": "otra vez lo mismo", "pasos": [{"herramienta": "prueba.leer"}, {"herramienta": "prueba.escribir", "verificar_con": "prueba.leer", "verificar_espera": "leído"}]}`,
 	}}
 	cola, almacen, trabajador := mundoMayor(t, c, &escrituras)
 	plan := planner.TareaPlan{
 		Titulo: "escribir una vez", Objetivo: "escribir en la casa",
-		Pasos: []planner.Paso{pasoEscritura},
+		Pasos: []planner.Paso{{Herramienta: "prueba.leer"}, pasoEscritura},
 	}
 	encolarPlan(t, cola, plan, contrato.Peticion{Quien: contrato.QuienEsequiel, Canal: "prueba", ConAprobacion: true})
 	drenar(t, trabajador)

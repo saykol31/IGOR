@@ -31,8 +31,9 @@ func TestDetencionClasificada(t *testing.T) {
 	}
 
 	ausente := ej.Ejecutar(context.Background(), petAprobada,
-		TareaPlan{Titulo: "ausente", Pasos: []Paso{{Herramienta: "prueba.escribir",
-			VerificarCon: "prueba.leer", VerificarEspera: "el archivo NO existe"}}})
+		TareaPlan{Titulo: "ausente", Pasos: []Paso{{Herramienta: "prueba.leer"},
+			{Herramienta: "prueba.escribir",
+				VerificarCon: "prueba.leer", VerificarEspera: "el archivo NO existe"}}})
 	if ausente.Completo || ausente.Detencion != "" {
 		t.Fatalf("una verificación que desmiente el efecto es un fallo sin clase: %+v", ausente)
 	}

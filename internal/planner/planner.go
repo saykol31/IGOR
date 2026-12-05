@@ -86,7 +86,7 @@ func (p *Planificador) Planificar(ctx context.Context, objetivo string) (TareaPl
 		"\nDevuelve SOLO un JSON con esta forma, sin texto alrededor:\n" +
 		`{"titulo": "...", "pasos": [{"herramienta": "nombre", "argumentos": {}, "descripcion": "...", "clave_accion": "...", "verificar_con": "herramienta de lectura", "verificar_args": {}, "verificar_espera": "valor exacto que la verificación debe rendir: su estado o su texto completo"}]}` +
 		"\nUsa únicamente herramientas de la lista (están en tu memoria, como referencia). Si el objetivo se cumple solo observando, usa herramientas de lectura." +
-		"\nTodo paso que escriba o destruya debe declarar verificar_con y verificar_espera: sin efecto comprobado, el plan se detiene. En remoto.comando, clave_accion es el comando exacto."
+		"\nTodo paso que escriba o destruya debe declarar verificar_con y verificar_espera: sin efecto comprobado, el plan se detiene. Todo plan con pasos que escriban o destruyan abre observando: al menos un paso de lectura antes del primer efecto (OBSERVAR); sin observación previa en el mismo plan, el supervisor lo detiene. En remoto.comando, clave_accion es el comando exacto."
 	return p.pedirPlan(ctx, brain.Partes{
 		Tarea:   tarea,
 		Memoria: "Herramientas disponibles:\n" + p.catalogo(),
@@ -137,7 +137,7 @@ func (p *Planificador) Replanificar(ctx context.Context, objetivo, informe strin
 		"\nSi falta algo, propón SOLO los pasos siguientes: no repitas los ya ejecutados." +
 		"\nDevuelve SOLO un JSON con esta forma, sin texto alrededor:\n" +
 		`{"titulo": "...", "final": "...", "pasos": [{"herramienta": "nombre", "argumentos": {}, "descripcion": "...", "clave_accion": "...", "verificar_con": "herramienta de lectura", "verificar_args": {}, "verificar_espera": "valor exacto que la verificación debe rendir: su estado o su texto completo"}]}` +
-		"\nUsa únicamente herramientas de la lista (están en tu memoria, como referencia). Todo paso que escriba o destruya debe declarar verificar_con y verificar_espera: sin efecto comprobado, el plan se detiene. En remoto.comando, clave_accion es el comando exacto."
+		"\nUsa únicamente herramientas de la lista (están en tu memoria, como referencia). Todo paso que escriba o destruya debe declarar verificar_con y verificar_espera: sin efecto comprobado, el plan se detiene. Todo plan con pasos que escriban o destruyan abre observando: al menos un paso de lectura antes del primer efecto (OBSERVAR); sin observación previa en el mismo plan, el supervisor lo detiene. En remoto.comando, clave_accion es el comando exacto."
 	return p.pedirPlan(ctx, brain.Partes{
 		Tarea:       tarea,
 		Memoria:     "Herramientas disponibles:\n" + p.catalogo(),

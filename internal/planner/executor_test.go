@@ -252,6 +252,7 @@ func TestEscribirExigeVerificacionConEfecto(t *testing.T) {
 		t.Fatal("una verificación cuya salida no contiene el efecto esperado no debe completar el plan")
 	}
 	con := ej.Ejecutar(context.Background(), petAprobada, TareaPlan{Titulo: "con", Pasos: []Paso{
+		{Herramienta: "prueba.leer"},
 		{Herramienta: "prueba.escribir", VerificarCon: "prueba.leer", VerificarEspera: "el archivo existe"},
 	}})
 	if !con.Completo {
@@ -285,6 +286,7 @@ func TestRemotoComandoClaveEsElComando(t *testing.T) {
 		t.Fatal("la aprobación de un comando no abre otro comando")
 	}
 	real := ej.Ejecutar(context.Background(), petAprobada, TareaPlan{Titulo: "real", Pasos: []Paso{
+		{Herramienta: "prueba.leer"},
 		{Herramienta: "remoto.comando",
 			Argumentos:   tools.Argumentos{"comando": "ls /Igor"},
 			VerificarCon: "prueba.leer", VerificarEspera: "ok"},

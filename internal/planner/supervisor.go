@@ -28,6 +28,7 @@ import (
 func (e *Ejecutor) EvaluarPlan(pet contrato.Peticion, plan TareaPlan, previos map[int]memory.PasoRegistrado) (Informe, bool) {
 	inf := Informe{Tarea: plan.Titulo}
 	efectos := map[string]int{}
+	observado := false
 	for i, paso := range plan.Pasos {
 		if _, existe := previos[i]; existe {
 			// Huella distinta: el bucle principal se detiene
@@ -53,7 +54,16 @@ func (e *Ejecutor) EvaluarPlan(pet contrato.Peticion, plan TareaPlan, previos ma
 				"evaluación previa, paso "+itoa(i+1)+": "+v.Motivo), true
 		}
 		if h.Permiso() == tools.PermisoLectura {
+			observado = true
 			continue
+		}
+		// OBSERVAR (Q): ningún efecto sin una lectura previa
+		// en el mismo plan. El plan toca solo después de
+		// mirar el mundo que va a tocar; la observación de
+		// otro día u otra vuelta no vale como fase.
+		if !observado {
+			return e.falloEvaluacion(inf, i, DetencionVerificacion,
+				"evaluación previa: el paso "+itoa(i+1)+" escribe o destruye y el plan no observa antes de tocar: sin OBSERVAR no hay efectos"), true
 		}
 		// Un paso con efecto sin su verificación completa no
 		// arranca: descubrirlo tras el efecto era llegar

@@ -25,6 +25,13 @@ tercer paso ya no ejecuta los dos primeros. Los pasos que
 el diario trae juzgados no se reevalúan: el hecho no se
 repite ni se vuelve a autorizar.
 
+**OBSERVAR** (Q) es la primera ley del plan con efectos:
+ningún paso que escriba o destruya pasa la evaluación si
+antes, en el mismo plan, no hay un paso de lectura que
+mire el mundo que se va a tocar. El planificador lo
+aprende en su prompt; el supervisor lo impone sin
+excepción.
+
 **PREPARAR** (P) completa el diario: antes del inicio de
 un paso con efecto, el ejecutor corre su verificación
 declarada y guarda en el diario el valor que rinde — el

@@ -35,11 +35,14 @@ func registroTrampa() *tools.Registro {
 }
 
 func pasoUnidad(espera string) TareaPlan {
-	return TareaPlan{Titulo: "arrancar la unidad", Pasos: []Paso{{
-		Herramienta:     "prueba.escribir",
-		VerificarCon:    "prueba.unidad",
-		VerificarEspera: espera,
-	}}}
+	return TareaPlan{Titulo: "arrancar la unidad", Pasos: []Paso{
+		{Herramienta: "prueba.unidad"},
+		{
+			Herramienta:     "prueba.escribir",
+			VerificarCon:    "prueba.unidad",
+			VerificarEspera: espera,
+		},
+	}}
 }
 
 // P0: la trampa de la tercera pasada — esperar «active» ante
@@ -52,7 +55,7 @@ func TestVerificacionNoCaeEnLaTrampaDelContiene(t *testing.T) {
 	if inf.Completo {
 		t.Fatal("el plan se dio por completo con la unidad inactive: la trampa del contiene sigue viva")
 	}
-	if inf.Pasos[0].Verificado {
+	if inf.Pasos[1].Verificado {
 		t.Error("el paso quedó verificado contra un estado que no era el esperado")
 	}
 }
@@ -64,7 +67,7 @@ func TestVerificacionPorValorConfirma(t *testing.T) {
 	ej := NuevoEjecutor(registroTrampa(), security.NuevaPuerta(security.PoliticaDeLaCasa(), security.NuevasAprobaciones()), nil, nil)
 	pet := contrato.Peticion{Quien: contrato.QuienEsequiel, ConAprobacion: true}
 	inf := ej.Ejecutar(context.Background(), pet, pasoUnidad("inactive"))
-	if !inf.Completo || !inf.Pasos[0].Verificado {
+	if !inf.Completo || !inf.Pasos[1].Verificado {
 		t.Fatalf("esperando el valor rendido, el paso no se verificó: %+v", inf)
 	}
 }

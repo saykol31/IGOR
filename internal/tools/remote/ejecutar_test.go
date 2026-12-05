@@ -13,7 +13,8 @@ func TestComandosDeLanzamiento(t *testing.T) {
 		"-biblioteca '/srv/disco/immich-library/library'",
 		"-salida '/Igor/instantaneas'",
 		"ingreso-corrida.log",
-		"& echo lanzado",
+		"& echo $!; sleep 2",
+		"echo arrancado",
 	} {
 		if !strings.Contains(ing, pedazo) {
 			t.Errorf("el comando de ingreso no contiene %q:\n%s", pedazo, ing)

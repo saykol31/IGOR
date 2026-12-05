@@ -108,30 +108,38 @@ func (c *clienteImmich) Subir(ctx context.Context, rutaAbs string, info os.FileI
 	}
 	defer f.Close()
 
-	var cuerpo bytes.Buffer
-	mw := multipart.NewWriter(&cuerpo)
-	fecha := info.ModTime().UTC().Format("2006-01-02T15:04:05.000Z")
-	for campo, valor := range map[string]string{
-		"fileCreatedAt":  fecha,
-		"fileModifiedAt": fecha,
-		"filename":       info.Name(),
-	} {
-		if err := mw.WriteField(campo, valor); err != nil {
-			return "", err
+	// La subida va en streaming (H): el multipart se
+	// escribe en un tubo mientras el HTTP lo va leyendo.
+	// Antes se construía entero en un búfer: un archivo
+	// grande — un vídeo — cargaba su tamaño completo en
+	// la RAM de la Legion antes de enviar el primer byte.
+	pr, pw := io.Pipe()
+	mw := multipart.NewWriter(pw)
+	go func() {
+		fecha := info.ModTime().UTC().Format("2006-01-02T15:04:05.000Z")
+		for campo, valor := range map[string]string{
+			"fileCreatedAt":  fecha,
+			"fileModifiedAt": fecha,
+			"filename":       info.Name(),
+		} {
+			if err := mw.WriteField(campo, valor); err != nil {
+				pw.CloseWithError(err)
+				return
+			}
 		}
-	}
-	parte, err := mw.CreateFormFile("assetData", info.Name())
-	if err != nil {
-		return "", err
-	}
-	if _, err := io.Copy(parte, f); err != nil {
-		return "", err
-	}
-	if err := mw.Close(); err != nil {
-		return "", err
-	}
+		parte, err := mw.CreateFormFile("assetData", info.Name())
+		if err != nil {
+			pw.CloseWithError(err)
+			return
+		}
+		if _, err := io.Copy(parte, f); err != nil {
+			pw.CloseWithError(err)
+			return
+		}
+		pw.CloseWithError(mw.Close())
+	}()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/api/assets", &cuerpo)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/api/assets", pr)
 	if err != nil {
 		return "", err
 	}
@@ -184,6 +192,36 @@ func ultimoInventario(salida string) (nombre, detalle string, err error) {
 		return "", "", fmt.Errorf("el inventario %s no trae detalle", nombre)
 	}
 	return nombre, inv.Detalle, nil
+}
+
+// destinoVeredicto ordena lo que Immich contestó de un
+// archivo en el chequeo.
+type destinoVeredicto int
+
+const (
+	destinoSubir destinoVeredicto = iota
+	destinoYaEstaba
+	destinoFallo
+)
+
+// destinoDe clasifica el veredicto del chequeo (H): solo
+// «accept» sube. «reject» es un no con motivo — duplicate
+// cuenta como ya estaba — y cualquier otro valor,
+// desconocido, vacío o futuro, es un fallo con nombre:
+// nunca una subida por descarte, que era lo que pasaba
+// cuando solo se detenía ante «reject».
+func destinoDe(v resultadoChequeo) (destinoVeredicto, string) {
+	switch v.Action {
+	case "accept":
+		return destinoSubir, ""
+	case "reject":
+		if v.Reason == "duplicate" {
+			return destinoYaEstaba, ""
+		}
+		return destinoFallo, "Immich la rechaza: " + v.Reason
+	default:
+		return destinoFallo, "Immich devolvió un veredicto desconocido: " + v.Action
+	}
 }
 
 // correrIngreso es el modo ingresar completo: lista del
@@ -250,12 +288,12 @@ func correrIngreso(salida, biblioteca, baseAPI, rutaLlave string, limite int) er
 			ing.Fallos = append(ing.Fallos, contrato.FalloIngreso{Ruta: ruta, Motivo: "el chequeo no trajo veredicto"})
 			continue
 		}
-		if v.Action == "reject" {
-			if v.Reason == "duplicate" {
-				ing.YaEstaban++
-			} else {
-				ing.Fallos = append(ing.Fallos, contrato.FalloIngreso{Ruta: ruta, Motivo: "Immich la rechaza: " + v.Reason})
-			}
+		switch destino, motivo := destinoDe(v); destino {
+		case destinoYaEstaba:
+			ing.YaEstaban++
+			continue
+		case destinoFallo:
+			ing.Fallos = append(ing.Fallos, contrato.FalloIngreso{Ruta: ruta, Motivo: motivo})
 			continue
 		}
 		rutaAbs := filepath.Join(biblioteca, filepath.FromSlash(ruta))

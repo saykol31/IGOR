@@ -483,6 +483,22 @@
    ],
    "termino": "cercado",
    "huella": "76d73488b5807433234b46457a20ee99d561857a17242b1ffac73e23563356be"
+  },
+  {
+   "nombre": "ejecucion_del_ingreso",
+   "tipo": "sistema",
+   "pagina": "ejecucion_del_ingreso.md",
+   "archivos": [
+    "internal/core/ejecutar_ingreso.go",
+    "internal/tools/remote/ejecutar.go",
+    "cmd/recolector/ingreso.go"
+   ],
+   "simbolos": [
+    "esperarMano",
+    "Subir"
+   ],
+   "termino": "arranque",
+   "huella": "a1a77515b59be3f638ff7c7a94acac3ca380eb7af8d83093d40ed48593007b15"
   }
  ]
 }

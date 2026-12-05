@@ -116,11 +116,14 @@ func (c *Coordinador) avisarCancelada() {
 // mano (C-02): atan la cuenta a esta corrida.
 func (c *Coordinador) cicloIngreso(ctx context.Context, previo string, previoOK bool) {
 	defer c.finCorrida()
-	if !c.esperarMano(ctx, true, 3*time.Hour) {
-		if ctx.Err() != nil {
-			c.avisarCancelada()
-			return
-		}
+	switch c.esperarMano(ctx, true, 3*time.Hour) {
+	case manoCancelada:
+		c.avisarCancelada()
+		return
+	case manoNoVista:
+		c.avisarFalloCiclo("La mano del ingreso no se vio trabajar tras el lanzamiento: arrancó y murió al nacer, o el vigilante no la encuentra. No hay cuenta de esta corrida.")
+		return
+	case manoSinCerrar:
 		c.avisarFalloCiclo("El ingreso no cerró en 3 horas; la mano puede seguir en la Legion y su cuenta llegará en el ingreso que deje escrito.")
 		return
 	}
@@ -128,11 +131,14 @@ func (c *Coordinador) cicloIngreso(ctx context.Context, previo string, previoOK 
 		c.avisarFalloCiclo("El ingreso terminó pero el inventario posterior no se pudo lanzar: " + err.Error())
 		return
 	}
-	if !c.esperarMano(ctx, false, 45*time.Minute) {
-		if ctx.Err() != nil {
-			c.avisarCancelada()
-			return
-		}
+	switch c.esperarMano(ctx, false, 45*time.Minute) {
+	case manoCancelada:
+		c.avisarCancelada()
+		return
+	case manoNoVista:
+		c.avisarFalloCiclo("La mano del inventario posterior no se vio trabajar tras el lanzamiento: arrancó y murió al nacer, o el vigilante no la encuentra.")
+		return
+	case manoSinCerrar:
 		c.avisarFalloCiclo("El inventario posterior al ingreso no cerró en 45 minutos.")
 		return
 	}
@@ -141,31 +147,65 @@ func (c *Coordinador) cicloIngreso(ctx context.Context, previo string, previoOK 
 	c.presentarCiclo(ctx, previo, previoOK)
 }
 
-// esperarMano vigila hasta que la mano para o vence el
-// plazo. Un fallo de SSH no mata la vigilia: se sigue
-// preguntando hasta el plazo.
-func (c *Coordinador) esperarMano(ctx context.Context, ingresar bool, plazo time.Duration) bool {
-	// La mano tarda un respiro en existir; la espera mira el
-	// contexto (C-03): una cancelación la corta en el acto,
-	// no al vencimiento del plazo ni al final del sueño.
-	select {
-	case <-ctx.Done():
-		return false
-	case <-time.After(10 * time.Second):
-	}
-	limite := time.Now().Add(plazo)
-	for time.Now().Before(limite) {
-		corriendo, err := c.brazo.RecolectorCorriendo(ctx, ingresar)
-		if err == nil && !corriendo {
-			return true
+// resultadoMano es el desenlace de vigilar una mano (H):
+// la ausencia del proceso solo dice «terminó» si antes se
+// la vio trabajar. Si nunca se la vio, el desenlace es
+// otro — arrancó y murió al nacer, o el vigilante no la
+// encuentra — y el ciclo no sigue como si hubiera cuenta
+// que presentar.
+type resultadoMano int
+
+const (
+	manoTerminada resultadoMano = iota
+	manoNoVista
+	manoSinCerrar
+	manoCancelada
+)
+
+// esperarMano vigila la mano del brazo hasta que para o
+// vence el plazo, distinguiendo si llegó a trabajar.
+func (c *Coordinador) esperarMano(ctx context.Context, ingresar bool, plazo time.Duration) resultadoMano {
+	return vigilarMano(ctx, func(ctx context.Context) (bool, error) {
+		return c.brazo.RecolectorCorriendo(ctx, ingresar)
+	}, 5*time.Second, time.Minute, 30*time.Second, plazo)
+}
+
+// vigilarMano corre en dos fases: primero comprueba que la
+// mano EXISTE — se la ve corriendo dentro del plazo de
+// vista —; después espera a que pare dentro del plazo
+// total. Un fallo de SSH no mata la vigilia: se sigue
+// preguntando hasta el plazo que toque. La espera mira el
+// contexto (C-03): una cancelación la corta en el acto.
+func vigilarMano(ctx context.Context, sonda func(context.Context) (bool, error), intervaloVista, plazoVista, intervaloEspera, plazoTotal time.Duration) resultadoMano {
+	limiteVista := time.Now().Add(plazoVista)
+	for {
+		if ctx.Err() != nil {
+			return manoCancelada
+		}
+		if corriendo, err := sonda(ctx); err == nil && corriendo {
+			break
+		}
+		if time.Now().After(limiteVista) {
+			return manoNoVista
 		}
 		select {
 		case <-ctx.Done():
-			return false
-		case <-time.After(30 * time.Second):
+			return manoCancelada
+		case <-time.After(intervaloVista):
 		}
 	}
-	return false
+	limite := time.Now().Add(plazoTotal)
+	for time.Now().Before(limite) {
+		if corriendo, err := sonda(ctx); err == nil && !corriendo {
+			return manoTerminada
+		}
+		select {
+		case <-ctx.Done():
+			return manoCancelada
+		case <-time.After(intervaloEspera):
+		}
+	}
+	return manoSinCerrar
 }
 
 func (c *Coordinador) avisarFalloCiclo(detalle string) {

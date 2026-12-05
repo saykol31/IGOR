@@ -25,24 +25,29 @@ func comillar(s string) string {
 
 // ComandoLanzarIngreso construye el lanzamiento del modo
 // ingresar: segundo plano, registro en la carpeta de salida
-// y retorno inmediato.
+// y prueba de arranque — devuelve el PID y, dos segundos
+// después, si el proceso sigue vivo («arrancado») o no
+// («no-arranco»). Un «lanzado» sin proceso detrás no prueba
+// nada (H): el eco salía bien aunque el binario no
+// existiera, y la aprobación se consumía igual.
 func ComandoLanzarIngreso(dirSalida, biblioteca string) string {
 	return "nohup " + binRecolector +
 		" -ingresar -biblioteca " + comillar(biblioteca) +
 		" -salida " + comillar(dirSalida) +
 		" > " + comillar(dirSalida+"/ingreso-corrida.log") +
-		" 2>&1 < /dev/null & echo lanzado"
+		" 2>&1 < /dev/null & echo $!; sleep 2; kill -0 $! 2>/dev/null && echo arrancado || echo no-arranco"
 }
 
 // ComandoLanzarInventario construye el lanzamiento del modo
 // fotos: el inventario que cierra el ciclo y alimenta la
-// comprobación.
+// comprobación, con la misma prueba de arranque del
+// ingreso (H).
 func ComandoLanzarInventario(dirSalida, biblioteca string) string {
 	return "nohup " + binRecolector +
 		" -fotos -biblioteca " + comillar(biblioteca) +
 		" -salida " + comillar(dirSalida) +
 		" > " + comillar(dirSalida+"/inventario-corrida.log") +
-		" 2>&1 < /dev/null & echo lanzado"
+		" 2>&1 < /dev/null & echo $!; sleep 2; kill -0 $! 2>/dev/null && echo arrancado || echo no-arranco"
 }
 
 // ComandoVigilar pregunta si la mano sigue corriendo. El
@@ -83,8 +88,11 @@ func (b *Brazo) LanzarIngreso(ctx context.Context) error {
 	if b.Biblioteca == "" {
 		return fmt.Errorf("sin biblioteca de Immich configurada (IGOR_BIBLIOTECA_IMMICH): no se puede lanzar el ingreso")
 	}
-	_, err := b.ejecutar(ctx, ComandoLanzarIngreso(b.DirInstantaneas, b.Biblioteca))
-	return err
+	salida, err := b.ejecutar(ctx, ComandoLanzarIngreso(b.DirInstantaneas, b.Biblioteca))
+	if err != nil {
+		return err
+	}
+	return comprobarArranque(salida, "ingreso-corrida.log")
 }
 
 // LanzarInventarioFotos ordena a la mano mirar de nuevo la
@@ -93,8 +101,11 @@ func (b *Brazo) LanzarInventarioFotos(ctx context.Context) error {
 	if b.Biblioteca == "" {
 		return fmt.Errorf("sin biblioteca de Immich configurada (IGOR_BIBLIOTECA_IMMICH): no se puede lanzar el inventario")
 	}
-	_, err := b.ejecutar(ctx, ComandoLanzarInventario(b.DirInstantaneas, b.Biblioteca))
-	return err
+	salida, err := b.ejecutar(ctx, ComandoLanzarInventario(b.DirInstantaneas, b.Biblioteca))
+	if err != nil {
+		return err
+	}
+	return comprobarArranque(salida, "inventario-corrida.log")
 }
 
 // RecolectorCorriendo dice si la mano está en marcha en la
@@ -105,4 +116,15 @@ func (b *Brazo) RecolectorCorriendo(ctx context.Context, ingresar bool) (bool, e
 		return false, err
 	}
 	return InterpretarVigilia(salida), nil
+}
+
+// comprobarArranque lee la vuelta del lanzamiento (H): sin
+// la palabra «arrancado» no hubo proceso vivo tras lanzar,
+// y el lanzamiento es un fracaso con nombre — no un éxito
+// que el ciclo vigila durante horas.
+func comprobarArranque(salida, nombreLog string) error {
+	if strings.Contains(salida, "arrancado") && !strings.Contains(salida, "no-arranco") {
+		return nil
+	}
+	return fmt.Errorf("la mano no llegó a arrancar: sin proceso vivo tras el lanzamiento; su registro es %s", nombreLog)
 }

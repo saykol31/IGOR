@@ -60,6 +60,10 @@ func Abrir(ruta string) (*Almacen, error) {
 		db.Close()
 		return nil, fmt.Errorf("aplicar el esquema: %w", err)
 	}
+	if err := migrar(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrar la base: %w", err)
+	}
 	go a.servirEscrituras()
 	return a, nil
 }

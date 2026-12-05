@@ -431,7 +431,7 @@
     "AnotarNota"
    ],
    "termino": "cuaderno",
-   "huella": "d4e4e1446cde8717983eb728976da20e745fd69b7462e57a1beac6b42128b573"
+   "huella": "60b11e46071d9d5b2f4ac4d5f65e545a46ec39a050aa12f57b6a80d882a4f31d"
   },
   {
    "nombre": "ejecucion_de_planes",
@@ -444,16 +444,20 @@
     "internal/jobs/worker.go",
     "internal/jobs/queue.go",
     "internal/planner/planner.go",
-    "internal/planner/supervisor.go"
+    "internal/planner/supervisor.go",
+    "internal/memory/pasos.go",
+    "internal/memory/schema.sql",
+    "internal/memory/memory.go"
    ],
    "simbolos": [
     "Autorizar",
     "valorDeVerificacion",
     "EvaluarPlan",
-    "Consultar"
+    "Consultar",
+    "IniciarPasoTarea"
    ],
    "termino": "fail-closed",
-   "huella": "71e2293e46647e51a59f4f363432dc160bbc48dcc97a1e19c505f7aeb3c62c2d"
+   "huella": "7d9154801c737c3ba79224f6f4e35188552311b4a6e03de88c455761be2a9ffa"
   },
   {
    "nombre": "vigilias_de_revision",
@@ -468,7 +472,7 @@
     "TrabajoDeLaVigiliaDesde"
    ],
    "termino": "deuda",
-   "huella": "ab0d795cdb436f5739d5e7e38bd10d631fbc299fa622f641b1cfa644125fd818"
+   "huella": "5bf4f0b13ec96713a2b8a2f940a15ff15e28aea7e189f7ea880f9a3f563eb12e"
   },
   {
    "nombre": "cercado_del_cerebro",
@@ -485,7 +489,7 @@
     "AnotarMensajeConEpoca"
    ],
    "termino": "cercado",
-   "huella": "25031ffe67ddb85d4d6432804517e648249bb420da07c124c1e82ad116dd6123"
+   "huella": "0922fac24091d338f1878aafc33faf47df0fe7593d49bb98986a6bb89a64ae94"
   },
   {
    "nombre": "ejecucion_del_ingreso",

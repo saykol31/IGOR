@@ -82,8 +82,8 @@ func (d diarioDeTarea) Registrados(ctx context.Context) (map[int]memory.PasoRegi
 	return d.cola.PasosRegistrados(ctx, d.id)
 }
 
-func (d diarioDeTarea) AnotarInicio(ctx context.Context, indice int, huella string) error {
-	return d.cola.AnotarInicioPaso(ctx, d.id, indice, huella)
+func (d diarioDeTarea) AnotarInicio(ctx context.Context, indice int, huella string, previo string) error {
+	return d.cola.AnotarInicioPaso(ctx, d.id, indice, huella, previo)
 }
 
 func (d diarioDeTarea) AnotarCierre(ctx context.Context, indice int, verificado bool) error {

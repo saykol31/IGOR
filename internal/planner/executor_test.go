@@ -14,17 +14,19 @@ import (
 // diarioFalso es el DiarioPasos de las pruebas: un mapa en
 // memoria con los registros previos que el caso pida.
 type diarioFalso struct {
-	previos   map[int]memory.PasoRegistrado
-	inicios   map[int]string
-	cierres   map[int]bool
-	errInicio error
+	previos       map[int]memory.PasoRegistrado
+	inicios       map[int]string
+	previosInicio map[int]string
+	cierres       map[int]bool
+	errInicio     error
 }
 
 func nuevoDiarioFalso() *diarioFalso {
 	return &diarioFalso{
-		previos: map[int]memory.PasoRegistrado{},
-		inicios: map[int]string{},
-		cierres: map[int]bool{},
+		previos:       map[int]memory.PasoRegistrado{},
+		inicios:       map[int]string{},
+		previosInicio: map[int]string{},
+		cierres:       map[int]bool{},
 	}
 }
 
@@ -32,11 +34,12 @@ func (d *diarioFalso) Registrados(context.Context) (map[int]memory.PasoRegistrad
 	return d.previos, nil
 }
 
-func (d *diarioFalso) AnotarInicio(_ context.Context, indice int, huella string) error {
+func (d *diarioFalso) AnotarInicio(_ context.Context, indice int, huella string, previo string) error {
 	if d.errInicio != nil {
 		return d.errInicio
 	}
 	d.inicios[indice] = huella
+	d.previosInicio[indice] = previo
 	return nil
 }
 

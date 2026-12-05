@@ -19,6 +19,7 @@ const (
 type PasoRegistrado struct {
 	Indice     int
 	Huella     string
+	Previo     string
 	Estado     string
 	Verificado bool
 }
@@ -29,15 +30,15 @@ type PasoRegistrado struct {
 // el efecto por su verificación antes de repetirlo. Anotar
 // el inicio de un paso ya iniciado (la re-ejecución tras una
 // reconciliación que lo halló ausente) refresca su marca.
-func (a *Almacen) IniciarPasoTarea(ctx context.Context, tareaID int64, indice int, huella string) error {
+func (a *Almacen) IniciarPasoTarea(ctx context.Context, tareaID int64, indice int, huella string, previo string) error {
 	return a.escribir(ctx, func(db *sql.DB) error {
 		_, err := db.ExecContext(ctx,
-			`INSERT INTO task_steps (task_id, idx, huella, estado, verificado, iniciado)
-			 VALUES (?, ?, ?, ?, 0, ?)
+			`INSERT INTO task_steps (task_id, idx, huella, previo, estado, verificado, iniciado)
+			 VALUES (?, ?, ?, ?, ?, 0, ?)
 			 ON CONFLICT(task_id, idx) DO UPDATE SET
-			   huella = excluded.huella, estado = excluded.estado,
+			   huella = excluded.huella, previo = excluded.previo, estado = excluded.estado,
 			   verificado = 0, iniciado = excluded.iniciado, terminado = NULL`,
-			tareaID, indice, huella, PasoIniciado, ahora())
+			tareaID, indice, huella, previo, PasoIniciado, ahora())
 		return err
 	})
 }
@@ -69,7 +70,7 @@ func (a *Almacen) CerrarPasoTarea(ctx context.Context, tareaID int64, indice int
 // mapa índice → registro que la recuperación reconcilia.
 func (a *Almacen) PasosDeTarea(ctx context.Context, tareaID int64) (map[int]PasoRegistrado, error) {
 	filas, err := a.db.QueryContext(ctx,
-		`SELECT idx, huella, estado, verificado FROM task_steps WHERE task_id = ?`, tareaID)
+		`SELECT idx, huella, previo, estado, verificado FROM task_steps WHERE task_id = ?`, tareaID)
 	if err != nil {
 		return nil, err
 	}
@@ -78,11 +79,42 @@ func (a *Almacen) PasosDeTarea(ctx context.Context, tareaID int64) (map[int]Paso
 	for filas.Next() {
 		var p PasoRegistrado
 		var v int
-		if err := filas.Scan(&p.Indice, &p.Huella, &p.Estado, &v); err != nil {
+		if err := filas.Scan(&p.Indice, &p.Huella, &p.Previo, &p.Estado, &v); err != nil {
 			return nil, err
 		}
 		p.Verificado = v != 0
 		salida[p.Indice] = p
 	}
 	return salida, filas.Err()
+}
+
+// migrar añade a las bases ya vivas las columnas que el
+// esquema no puede crear sobre una tabla que ya existe (P):
+// el previo de task_steps. Idempotente: si la columna está,
+// no hace nada.
+func migrar(db *sql.DB) error {
+	filas, err := db.Query(`PRAGMA table_info(task_steps)`)
+	if err != nil {
+		return err
+	}
+	defer filas.Close()
+	for filas.Next() {
+		var cid, notnull, pk int
+		var nombre, tipo string
+		var defecto sql.NullString
+		if err := filas.Scan(&cid, &nombre, &tipo, &notnull, &defecto, &pk); err != nil {
+			return err
+		}
+		if nombre == "previo" {
+			return nil
+		}
+	}
+	if err := filas.Err(); err != nil {
+		return err
+	}
+	if err := filas.Close(); err != nil {
+		return err
+	}
+	_, err = db.Exec(`ALTER TABLE task_steps ADD COLUMN previo TEXT NOT NULL DEFAULT ''`)
+	return err
 }

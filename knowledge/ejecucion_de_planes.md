@@ -25,6 +25,14 @@ tercer paso ya no ejecuta los dos primeros. Los pasos que
 el diario trae juzgados no se reevalúan: el hecho no se
 repite ni se vuelve a autorizar.
 
+**PREPARAR** (P) completa el diario: antes del inicio de
+un paso con efecto, el ejecutor corre su verificación
+declarada y guarda en el diario el valor que rinde — el
+**estado inicial** (`previo`), el mundo antes del paso.
+Un paso cuyo estado inicial no se puede observar no se
+ejecuta: sin preparación no hay efecto. Las bases vivas
+reciben la columna por migración al abrir.
+
 ## Qué la dispara
 
 Todo trabajo que la cola entrega al trabajador: los planes

@@ -51,7 +51,7 @@ func (e *Ejecutor) Ejecutar(ctx context.Context, pet contrato.Peticion, plan Tar
 // recuperación: es el camino de los planes de conversación.
 type DiarioPasos interface {
 	Registrados(ctx context.Context) (map[int]memory.PasoRegistrado, error)
-	AnotarInicio(ctx context.Context, indice int, huella string) error
+	AnotarInicio(ctx context.Context, indice int, huella string, previo string) error
 	AnotarCierre(ctx context.Context, indice int, verificado bool) error
 }
 
@@ -279,7 +279,26 @@ func (e *Ejecutor) EjecutarConDiario(ctx context.Context, pet contrato.Peticion,
 			return inf
 		}
 		if diario != nil {
-			if err := diario.AnotarInicio(ctx, i, huella); err != nil {
+			// PREPARAR (P): antes del inicio, el estado
+			// inicial de un paso con efecto se observa por
+			// su propia verificación y queda en el diario.
+			// Sin estado inicial observable no hay efecto:
+			// lo que no se puede mirar antes no se puede
+			// reconciliar después.
+			previo := ""
+			if h.Permiso() != tools.PermisoLectura {
+				p, perr := e.observarPrevio(ctx, pet, paso)
+				if perr != "" {
+					rp.Error = perr
+					inf.Pasos = append(inf.Pasos, rp)
+					inf.DetenidoEn = i
+					inf.Motivo = "el paso " + itoa(i+1) + " no tiene estado inicial observable (" + perr + "): sin preparación no hay efecto"
+					inf.Detencion = DetencionVerificacion
+					return inf
+				}
+				previo = p
+			}
+			if err := diario.AnotarInicio(ctx, i, huella, previo); err != nil {
 				rp.Error = err.Error()
 				inf.Pasos = append(inf.Pasos, rp)
 				inf.DetenidoEn = i
@@ -366,4 +385,25 @@ func claveReal(paso Paso) (string, string) {
 		return "", "la clave de acción declarada no es el comando real: la aprobación no casa con lo que se ejecutaría"
 	}
 	return comando, ""
+}
+
+// observarPrevio corre la verificación declarada de un paso
+// ANTES de su efecto y devuelve el valor que rinde (P): el
+// estado inicial que PREPARAR registra en el diario. Un
+// valor que declara la ausencia del efecto es un estado
+// inicial válido — es el mundo antes del paso —; lo que no
+// vale es no poder mirar.
+func (e *Ejecutor) observarPrevio(ctx context.Context, pet contrato.Peticion, paso Paso) (string, string) {
+	verif, ok := e.registro.Obtener(paso.VerificarCon)
+	if !ok {
+		return "", "verificación desconocida: " + paso.VerificarCon
+	}
+	if v := e.puerta.Autorizar(pet, verif, ""); !v.Permitido {
+		return "", "la observación previa no pasó la puerta: " + v.Motivo
+	}
+	res, err := e.registro.Ejecutar(ctx, paso.VerificarCon, paso.VerificarArgs)
+	if err != nil {
+		return "", "la observación previa falló: " + err.Error()
+	}
+	return valorDeVerificacion(res), ""
 }

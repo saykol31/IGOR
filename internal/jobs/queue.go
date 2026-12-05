@@ -266,8 +266,8 @@ func (c *Cola) PasosRegistrados(ctx context.Context, id int64) (map[int]memory.P
 
 // AnotarInicioPaso registra el inicio de un paso antes de que
 // toque el mundo.
-func (c *Cola) AnotarInicioPaso(ctx context.Context, id int64, indice int, huella string) error {
-	return c.memoria.IniciarPasoTarea(ctx, id, indice, huella)
+func (c *Cola) AnotarInicioPaso(ctx context.Context, id int64, indice int, huella string, previo string) error {
+	return c.memoria.IniciarPasoTarea(ctx, id, indice, huella, previo)
 }
 
 // AnotarCierrePaso registra el cierre verificado de un paso.

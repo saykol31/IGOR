@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS task_steps (
     task_id    INTEGER NOT NULL,
     idx        INTEGER NOT NULL,
     huella     TEXT NOT NULL,
+    previo     TEXT NOT NULL DEFAULT '',
     estado     TEXT NOT NULL,
     verificado INTEGER NOT NULL DEFAULT 0,
     iniciado   TEXT NOT NULL,

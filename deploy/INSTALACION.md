@@ -128,6 +128,59 @@ sistema no entra en el brazo. Sin fijarla, Igor usa las
 llaves por defecto de quien lo ejecuta — funciona, pero
 mezcla la identidad de la persona con la del servicio.
 
+## La cuenta del brazo en la Legion (T)
+
+El destino del brazo no es root ni la cuenta de la
+persona: es un usuario de servicio propio, `igor`, con
+los permisos medidos para lo que el brazo hace — leer el
+estado de los servicios y lanzar el recolector — y nada
+más. Se crea una vez, a mano, en la Legion:
+
+    sudo useradd -m -s /bin/bash igor
+    sudo usermod -aG docker igor
+
+El grupo `docker` es lo que las lecturas de
+`remoto.servicios` necesitan (el socket de Docker no se
+lee sin él). Su precio se dice claro: quien está en ese
+grupo puede mucho dentro de los contenedores. Es el
+residual aceptado de esta casa; la alternativa — guiones
+sonda propiedad de root tras sudoers exactos — queda
+anotada como sellado futuro, no como deuda escondida.
+
+La llave pública de Igor (`clave_igor.pub`, la de la
+sección anterior) se instala en su `authorized_keys`:
+
+    sudo -u igor mkdir -p /home/igor/.ssh
+    sudo -u igor tee /home/igor/.ssh/authorized_keys < /Igor/data/clave_igor.pub
+    sudo chmod 700 /home/igor/.ssh
+    sudo chmod 600 /home/igor/.ssh/authorized_keys
+
+El recolector corre como este usuario cuando el brazo lo
+lanza, así que lo suyo tiene que ser suyo: su carpeta de
+instantáneas y su llave de Immich.
+
+    sudo mkdir -p /Igor/instantaneas
+    sudo chown igor:igor /Igor/instantaneas /Igor/immich.key
+
+Y el entorno del servicio cambia de identidad:
+
+    Environment=IGOR_SSH_DESTINO=igor@omv
+    Environment=IGOR_SSH_LLAVE=/Igor/data/clave_igor
+
+La huella no cambia: es la de la máquina, no la del
+usuario.
+
+La batería de comprobación, antes de darlo por hecho —
+como `igor` tiene que poder lo suyo y no poder lo demás:
+
+    ssh igor@omv 'whoami; docker ps -q | head -1; ls /Igor/instantaneas'
+    ssh igor@omv 'sudo -n true'        # debe NEGAR: no hay sudo
+    ssh igor@omv 'cat /root/.ssh/authorized_keys'   # debe NEGAR
+
+Con la batería en verde, el brazo entra en la Legion con
+nombre propio y la fuerza medida. Root queda para la
+persona.
+
 La prueba se hace COMO el usuario del servicio, con las
 mismas opciones estrictas que Igor usa al conectar (su
 propio known_hosts, sin preguntas):

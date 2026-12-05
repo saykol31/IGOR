@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -24,20 +25,40 @@ import (
 // fragmentados se reensamblan, el ping se contesta con pong,
 // el cierre se contesta con cierre, un ping de mantenimiento
 // sale cada minuto y hay un plazo de lectura: una conexión
-// sin ni una trama en tres minutos se da por muerta.
+// sin ni una trama en tres minutos se da por muerta. La
+// letra del RFC se exige también al cliente (I): trama sin
+// máscara, trama de control fragmentada o larga, bits
+// reservados o código desconocido cierran la conexión con
+// el código 1002; el apretón de manos valida método,
+// cabeceras, versión y llave; y toda escritura lleva su
+// propio plazo, para que una conexión larga no se cuelgue
+// en una escritura que nadie lee.
 const guiaWS = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 const plazoLecturaWS = 3 * time.Minute
 
+const plazoEscrituraWS = 30 * time.Second
+
+// errProtocoloWS marca las violaciones del RFC 6455 por
+// parte del cliente: la conexión se cierra con el código
+// 1002, no se corta sin más (I).
+var errProtocoloWS = errors.New("protocolo websocket violado")
+
 // manejarEventos acepta la conexión abierta.
 func (s *Servidor) manejarEventos(w http.ResponseWriter, r *http.Request) {
-	if !strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
-		escribirError(w, http.StatusBadRequest, "esta ruta exige WebSocket")
+	// El apretón de manos se valida entero (I): método,
+	// cabeceras de ascenso, versión 13 y una llave que sea
+	// de verdad la base64 de 16 bytes que el RFC manda.
+	if r.Method != http.MethodGet ||
+		!strings.EqualFold(r.Header.Get("Upgrade"), "websocket") ||
+		!strings.Contains(strings.ToLower(r.Header.Get("Connection")), "upgrade") ||
+		r.Header.Get("Sec-WebSocket-Version") != "13" {
+		escribirError(w, http.StatusBadRequest, "esta ruta exige WebSocket (RFC 6455)")
 		return
 	}
 	clave := r.Header.Get("Sec-WebSocket-Key")
-	if clave == "" {
-		escribirError(w, http.StatusBadRequest, "falta Sec-WebSocket-Key")
+	if cruda, err := base64.StdEncoding.DecodeString(clave); err != nil || len(cruda) != 16 {
+		escribirError(w, http.StatusBadRequest, "falta una Sec-WebSocket-Key válida")
 		return
 	}
 	secuestrador, ok := w.(http.Hijacker)
@@ -81,6 +102,11 @@ func (s *Servidor) servirEventos(r *http.Request, conn net.Conn, lector *bufio.R
 			select {
 			case t := <-salida:
 				if err := escribirTramaOp(conn, t.op, t.datos); err != nil {
+					return
+				}
+				if t.op == 0x8 {
+					// Tras un cierre, la conexión se
+					// acaba (I): no queda nada que empujar.
 					return
 				}
 			case <-pulso.C:
@@ -137,6 +163,17 @@ func (s *Servidor) servirEventos(r *http.Request, conn net.Conn, lector *bufio.R
 		_ = conn.SetReadDeadline(time.Now().Add(plazoLecturaWS))
 		texto, err := leerMensaje(lector, responder)
 		if err != nil {
+			if errors.Is(err, errProtocoloWS) {
+				// El cliente rompió el protocolo (I): la
+				// conexión se cierra con su código, 1002,
+				// y se espera a que el escritor lo empuje
+				// antes de soltar la conexión.
+				responder(0x8, []byte{0x03, 0xEA})
+				select {
+				case <-salidaMuerta:
+				case <-time.After(time.Second):
+				}
+			}
 			return
 		}
 		var entrada struct {
@@ -178,6 +215,10 @@ type tramaWS struct {
 // escribirTramaOp escribe una trama sin enmascarar (servidor)
 // con el código de operación dado.
 func escribirTramaOp(conn net.Conn, op byte, datos []byte) error {
+	// Toda escritura lleva su plazo (I): una conexión que
+	// puede vivir horas no se cuelga en un cliente que
+	// dejó de leer.
+	_ = conn.SetWriteDeadline(time.Now().Add(plazoEscrituraWS))
 	primero := 0x80 | op
 	var cabecera []byte
 	switch {
@@ -207,12 +248,22 @@ func leerUnaTrama(lector *bufio.Reader) (bool, byte, []byte, error) {
 		return false, 0, nil, err
 	}
 	fin := cab&0x80 != 0
+	if cab&0x70 != 0 {
+		// Sin extensiones negociadas, los bits reservados
+		// deben venir a cero (I).
+		return false, 0, nil, fmt.Errorf("%w: bits reservados sin extensión negociada", errProtocoloWS)
+	}
 	op := cab & 0x0f
 	b2, err := lector.ReadByte()
 	if err != nil {
 		return false, 0, nil, err
 	}
 	enmascarada := b2&0x80 != 0
+	if !enmascarada {
+		// RFC 6455 §5.3: toda trama de cliente viene
+		// enmascarada; la que no, cierra la conexión (I).
+		return false, 0, nil, fmt.Errorf("%w: trama de cliente sin máscara", errProtocoloWS)
+	}
 	longitud := uint64(b2 & 0x7f)
 	switch longitud {
 	case 126:
@@ -261,6 +312,11 @@ func leerMensaje(lector *bufio.Reader, responder func(op byte, datos []byte)) ([
 		if err != nil {
 			return nil, err
 		}
+		if op >= 0x8 && (!fin || len(datos) > 125) {
+			// Las tramas de control no se fragmentan y su
+			// cuerpo no pasa de 125 bytes (I).
+			return nil, fmt.Errorf("%w: trama de control ilegal (fin=%v, %d bytes)", errProtocoloWS, fin, len(datos))
+		}
 		switch op {
 		case 0x8: // cierre: se contesta con cierre y se acaba
 			if responder != nil {
@@ -293,7 +349,9 @@ func leerMensaje(lector *bufio.Reader, responder func(op byte, datos []byte)) ([
 				return mensaje, nil
 			}
 		default:
-			// Códigos desconocidos: se ignoran.
+			// Un código desconocido no se ignora: el RFC
+			// manda fallar la conexión (I).
+			return nil, fmt.Errorf("%w: código de operación desconocido %d", errProtocoloWS, op)
 		}
 	}
 }

@@ -499,6 +499,19 @@
    ],
    "termino": "arranque",
    "huella": "a1a77515b59be3f638ff7c7a94acac3ca380eb7af8d83093d40ed48593007b15"
+  },
+  {
+   "nombre": "canal_de_eventos",
+   "tipo": "sistema",
+   "pagina": "canal_de_eventos.md",
+   "archivos": [
+    "internal/api/websocket.go"
+   ],
+   "simbolos": [
+    "leerMensaje"
+   ],
+   "termino": "máscara",
+   "huella": "7f77b37698f554b6e5f8a3aa8d56d44d092dd7a84254a91d3271a453bc462f64"
   }
  ]
 }

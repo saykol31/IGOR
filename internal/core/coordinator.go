@@ -133,11 +133,21 @@ func extractoPersonalidad(perfil string) string {
 // persona. Por «api» entran Esequiel y Muse, y compartir la
 // conversación mezclaba el historial reciente de uno en el
 // contexto del otro; cada quien tiene la suya.
+//
+// El mapa es solo la caché del proceso: al fallar, el hilo
+// se resucita de la memoria antes de abrir uno nuevo (M).
+// Sin esto, cada reinicio partía la conversación — el
+// historial persistía en SQLite, pero la ventana reciente
+// nacía vacía y el hilo vivo era otro.
 func (c *Coordinador) conversacionDe(ctx context.Context, pet Peticion) int64 {
 	clave := pet.Canal + "|" + pet.Quien
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if id, ok := c.conversaciones[clave]; ok {
+		return id
+	}
+	if id, ok, err := c.memoria.UltimaConversacion(ctx, clave); err == nil && ok {
+		c.conversaciones[clave] = id
 		return id
 	}
 	id, err := c.memoria.NuevaConversacion(ctx, clave)

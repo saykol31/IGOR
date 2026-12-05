@@ -248,7 +248,7 @@
     "servicioNombrado"
    ],
    "termino": "veredicto",
-   "huella": "dfd70b9f62fdfbdffa2acb244cf5a983cd40eea5abcce49746ca89630991bf86"
+   "huella": "0f9fe8e635edcb5a44f68f674689d12f4156faef8beb666f6e419c1fec4afa51"
   },
   {
    "nombre": "degradacion_sin_cerebro",
@@ -261,7 +261,7 @@
     "Sin cerebro, informe básico"
    ],
    "termino": "básico",
-   "huella": "f14fcd0afb91ae8a2191dce2bde667b43a508691bd9fd8c856cefd5ba26143b1"
+   "huella": "611aff7284a70933d0c5aaa316c205b267da786aabd2b34976e35e418db4650e"
   },
   {
    "nombre": "instantaneas",
@@ -386,7 +386,7 @@
     "preguntaDeFotos"
    ],
    "termino": "parte vigente",
-   "huella": "3d8066602dddf1061cb31e26e09402a658d6671ce64e168be62463039e4636fb"
+   "huella": "4ce2eaeddca1c10967be91ba28fd0f7a301323adcc30cf339f1c89337973fb0d"
   },
   {
    "nombre": "la_ley_del_libro",
@@ -431,7 +431,7 @@
     "AnotarNota"
    ],
    "termino": "cuaderno",
-   "huella": "40768f0ecf447eaa67b19c38660c8df9d82b9fe24db647ac4d7510565e8214c4"
+   "huella": "d4e4e1446cde8717983eb728976da20e745fd69b7462e57a1beac6b42128b573"
   },
   {
    "nombre": "ejecucion_de_planes",
@@ -482,7 +482,7 @@
     "AnotarMensajeConEpoca"
    ],
    "termino": "cercado",
-   "huella": "76d73488b5807433234b46457a20ee99d561857a17242b1ffac73e23563356be"
+   "huella": "25031ffe67ddb85d4d6432804517e648249bb420da07c124c1e82ad116dd6123"
   },
   {
    "nombre": "ejecucion_del_ingreso",

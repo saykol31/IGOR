@@ -25,11 +25,12 @@ type filaConsumo struct {
 }
 
 // ResumenConsumo construye el parte vigente del
-// consumo desde los bytes del CSV. El ciclo de la casa
-// abre el día 16 (el contrato de TXU corre de 16 a 15):
-// el acumulado suma las filas desde el último día 16
-// hasta el último día registrado.
-func ResumenConsumo(datos []byte, ahora time.Time) (string, error) {
+// consumo desde los bytes del CSV. El acumulado suma
+// las filas de la ventana del ciclo que contiene al
+// último día registrado — qué ventana es lo decide
+// ventanaDelCiclo, no una regla sola: la casa ha
+// vivido dos cortes y el parte conoce los dos.
+func ResumenConsumo(datos []byte, ahora time.Time, cfg Config) (string, error) {
 	var filas []filaConsumo
 	for _, linea := range strings.Split(string(datos), "\n") {
 		linea = strings.Trim(strings.TrimSpace(linea), "'")
@@ -57,16 +58,13 @@ func ResumenConsumo(datos []byte, ahora time.Time) (string, error) {
 	sort.Slice(filas, func(i, j int) bool { return filas[i].fecha.Before(filas[j].fecha) })
 	ultima := filas[len(filas)-1]
 
-	inicio := time.Date(ultima.fecha.Year(), ultima.fecha.Month(), 16, 0, 0, 0, 0, time.UTC)
-	if ultima.fecha.Day() < 16 {
-		inicio = inicio.AddDate(0, -1, 0)
-	}
+	inicio, fin := ventanaDelCiclo(ultima.fecha, cfg)
 	acumulado := 0.0
 	dias := 0
 	var ayer *filaConsumo
 	fechaAyer := time.Date(ahora.Year(), ahora.Month(), ahora.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, -1)
 	for i := range filas {
-		if !filas[i].fecha.Before(inicio) {
+		if !filas[i].fecha.Before(inicio) && !filas[i].fecha.After(fin) {
 			acumulado += filas[i].kwh
 			dias++
 		}
@@ -84,9 +82,45 @@ func ResumenConsumo(datos []byte, ahora time.Time) (string, error) {
 	} else {
 		fmt.Fprintf(&b, "- Ayer (%s) aún no tiene fila en el CSV.\n", fechaES(fechaAyer))
 	}
-	fmt.Fprintf(&b, "- En lo que va del ciclo (desde el %s): %s kWh en %d días.",
-		fechaES(inicio), numeroES(acumulado), dias)
+	fmt.Fprintf(&b, "- En lo que va del ciclo (del %s al %s): %s kWh en %d días.",
+		fechaES(inicio), fechaES(fin), numeroES(acumulado), dias)
 	return b.String(), nil
+}
+
+// ventanaDelCiclo dice qué ventana de ciclo contiene
+// al día dado, con las dos ventanas que la casa
+// conoce (fallo del 2026-12-05, tras el cotejo con la
+// app oficial de TXU):
+//
+//   - La ventana CONFIGURADA del contador (su inicio
+//     y su fin en el entorno): si el día cae dentro,
+//     ella manda — es el ciclo que el contador juzga.
+//   - Antes de ella, el CORTE VIEJO: el último ciclo
+//     del plan Clear Deal 12 corrió del 13/11/2026 al
+//     15/12/2026 según la app de TXU, y cierra la
+//     víspera de que la configurada abra. Su inicio es
+//     un hecho de esta casa, no una regla: por eso va
+//     escrito aquí y en el libro.
+//   - Sin configuración, la regla general del plan
+//     nuevo: el ciclo abre el día 16 y cierra el 15.
+func ventanaDelCiclo(dia time.Time, cfg Config) (inicio, fin time.Time) {
+	if cfg.Inicio != "" && cfg.Fin != "" {
+		ini, errI := time.Parse("2006-01-02", cfg.Inicio)
+		ffe, errF := time.Parse("2006-01-02", cfg.Fin)
+		if errI == nil && errF == nil {
+			if !dia.Before(ini) && !dia.After(ffe) {
+				return ini, ffe
+			}
+			if dia.Before(ini) {
+				return time.Date(2026, 11, 13, 0, 0, 0, 0, time.UTC), ini.AddDate(0, 0, -1)
+			}
+		}
+	}
+	inicio = time.Date(dia.Year(), dia.Month(), 16, 0, 0, 0, 0, time.UTC)
+	if dia.Day() < 16 {
+		inicio = inicio.AddDate(0, -1, 0)
+	}
+	return inicio, inicio.AddDate(0, 1, 0).AddDate(0, 0, -1)
 }
 
 // fechaES presenta una fecha como se lee en la casa:

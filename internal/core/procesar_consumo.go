@@ -30,7 +30,7 @@ func (c *Coordinador) ProcesarConsumo(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	resumen, err := contador.ResumenConsumo(datos, time.Now())
+	resumen, err := contador.ResumenConsumo(datos, time.Now(), contador.ConfigDesdeEntorno())
 	if err != nil {
 		return 0, err
 	}

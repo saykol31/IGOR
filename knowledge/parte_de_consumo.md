@@ -17,9 +17,25 @@ el formato de la cadena, desde las filas del CSV:
 - **Ayer**: la fila de ayer, si existe; si aún no
   aterrizó, el parte lo dice («aún no tiene fila»),
   sin rellenar con otro día.
-- **Lo que va del ciclo**: el acumulado desde el
-  último día 16 (el ciclo de la casa abre el 16) hasta
-  el último día registrado, con el conteo de días.
+- **Lo que va del ciclo**: el acumulado de la ventana
+  del ciclo que contiene al último día registrado, con
+  sus dos fechas a la vista y el conteo de días.
+
+## Las dos ventanas
+El parte conoce los dos cortes de la casa (fallo del
+2026-12-05, tras el cotejo con la app oficial de
+TXU, que fechó el corte en curso 13/11 → 15/12):
+- **La ventana configurada del contador** — su inicio
+  y su fin en el entorno — manda si el último día cae
+  dentro: es el ciclo que el contador juzga (el
+  primero del plan nuevo: 16/12/2026 → 14/1/2027).
+- **Antes de ella, el corte viejo**: el último ciclo
+  del plan Clear Deal 12 corrió del 13/11/2026 al
+  15/12/2026. Su inicio es un hecho de esta casa
+  (visto en la app de TXU), no una regla — por eso va
+  escrito en el código y aquí.
+- **Sin configuración**, la regla general del plan
+  nuevo: el ciclo abre el día 16 y cierra el 15.
 
 ## Por qué hacía falta
 La vigía del contador habla solo por guardas — un
@@ -39,6 +55,7 @@ por día, que el recolector copia a las 14:05 y el
 brazo trae en la lectura —: entre recogida y recogida
 el parte dice el último día que la Legion tiene, con
 su fecha a la vista, y no inventa el día en curso. El
-acumulado usa la regla del ciclo de la casa (abre el
-16); si el contrato cambia de día de corte, la regla
-se cambia aquí y en el libro, juntos.
+acumulado usa la ventana que le toca al último día
+(las dos ventanas, arriba); si el contrato cambia de
+corte, la ventana se cambia en el código y en el
+libro, juntos.

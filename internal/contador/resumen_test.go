@@ -1,0 +1,54 @@
+package contador
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+// El parte del consumo (2026-12-05): del CSV de la
+// cadena salen el último día, ayer y el acumulado del
+// ciclo que abre el día 16 — las filas anteriores al 16
+// son del ciclo pasado y no suman.
+
+const csvConsumo = `'1008901017166249734100,11/14/2026,11/14/2026 09:00:00,98000.0,98010.0,10.000
+'1008901017166249734100,11/15/2026,11/15/2026 09:00:00,98010.0,98030.0,20.000
+'1008901017166249734100,11/16/2026,11/16/2026 09:00:00,98030.0,98060.0,30.000
+'1008901017166249734100,11/17/2026,11/17/2026 09:00:00,98060.0,98100.0,40.000
+'1008901017166249734100,12/03/2026,12/03/2026 08:57:12,98285.46,98318.478,33.018
+'1008901017166249734100,12/04/2026,12/04/2026 08:33:14,98318.478,98345.48,27.002
+`
+
+func TestResumenConsumo(t *testing.T) {
+	ahora := time.Date(2026, 12, 5, 22, 0, 0, 0, time.Local)
+	parte, err := ResumenConsumo([]byte(csvConsumo), ahora)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, quiere := range []string{
+		"Último día registrado: el 4/12/2026, con 27,002 kWh",
+		"Ayer (4/12/2026): 27,002 kWh",
+		"desde el 16/11/2026): 130,02 kWh en 4 días",
+	} {
+		if !strings.Contains(parte, quiere) {
+			t.Fatalf("el parte debe decir %q:\n%s", quiere, parte)
+		}
+	}
+}
+
+func TestResumenConsumoSinAyer(t *testing.T) {
+	ahora := time.Date(2026, 12, 7, 9, 0, 0, 0, time.Local)
+	parte, err := ResumenConsumo([]byte(csvConsumo), ahora)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(parte, "Ayer (6/12/2026) aún no tiene fila") {
+		t.Fatalf("sin fila de ayer, el parte lo dice:\n%s", parte)
+	}
+}
+
+func TestResumenConsumoSinFilas(t *testing.T) {
+	if _, err := ResumenConsumo([]byte("basura\n"), time.Now()); err == nil {
+		t.Fatal("un CSV sin filas legibles debe fallar")
+	}
+}

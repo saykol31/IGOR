@@ -237,7 +237,7 @@
         "servicioNombrado"
       ],
       "termino": "veredicto",
-      "huella": "d97fa1b3301a794e28a84ea77c2756ebbdbf90cd71b294f9bec163cd092d02b2"
+      "huella": "69b500ec97e659337373f469095988b38d68878ea4b6143862737f647c2a4cfe"
     },
     {
       "nombre": "degradacion_sin_cerebro",
@@ -250,7 +250,7 @@
         "Sin cerebro, informe básico"
       ],
       "termino": "básico",
-      "huella": "6e05af3e0797f72d43224e9c8f680a1bbe1706e338c20f6c5d31e088ac2d252f"
+      "huella": "be36ea97c464d3f64604326454f3c1e03f7ebb9fcbbece8ab8279bc7086cb2e9"
     },
     {
       "nombre": "instantaneas",
@@ -375,7 +375,7 @@
         "preguntaDeFotos"
       ],
       "termino": "parte vigente",
-      "huella": "ac89f6c85cf219bfd63a4d9de81431c197478fa68d16a2dc12751b2b0af25b15"
+      "huella": "12e678d497a2341c1477e4a8743efdbd5aae49ef68482071f62108771249756f"
     },
     {
       "nombre": "la_ley_del_libro",
@@ -420,7 +420,7 @@
         "AnotarNota"
       ],
       "termino": "cuaderno",
-      "huella": "829e8df29af6cb246306f9e6833eb0040296c9ffe4f17ce9980f5f4c2bde7952"
+      "huella": "8b86f1474d685c3b2b1daec549fe8aa76c5fa596c5dbdc5faa02a13f7d754a0f"
     },
     {
       "nombre": "ejecucion_de_planes",
@@ -482,7 +482,7 @@
         "AnotarMensajeConEpoca"
       ],
       "termino": "cercado",
-      "huella": "a6837e9dac56b2c61ca34c00be65ee58c021ac5315819cd5d4952bca3d89b20f"
+      "huella": "121ead22f846143c25417e12ef8c7a3dc181981d5ff0d1549aa93447d5e910a3"
     },
     {
       "nombre": "ejecucion_del_ingreso",
@@ -564,7 +564,7 @@
       ],
       "termino": "multimedia",
       "tipo": "sistema",
-      "huella": "10ec0801325e3bbe81520ee386f0f6d1937b6fdcaa17edc8f9dd0cc5019787e9"
+      "huella": "212914c295e9046e7c455228746de72c874e529454ef0e11bb8fd566c340e911"
     },
     {
       "nombre": "indice_sobrio",
@@ -605,6 +605,15 @@
         "knowledge/datos_de_la_corriente.md"
       ],
       "huella": "b062af4afab065cef48c90dc5e3ef31aa15ee030a4aee761c096d1c483a25845"
+    },
+    {
+      "pagina": "parte_de_consumo.md",
+      "termino": "cuánto se consumió de corriente, ayer y en el ciclo",
+      "tipo": "conocimiento",
+      "archivos": [
+        "knowledge/parte_de_consumo.md"
+      ],
+      "huella": "7c979f7398255e2e5bc7cd800fc48b389a87f28c4375a8f293d25908a6cd60cd"
     }
   ]
 }

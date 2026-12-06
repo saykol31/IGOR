@@ -453,3 +453,15 @@ func (s *Servidor) manejarProcesarCenso(w http.ResponseWriter, r *http.Request) 
 	}
 	escribirJSON(w, http.StatusOK, map[string]any{"procesados": n})
 }
+
+// manejarProcesarConsumo fija el parte vigente del
+// consumo de la corriente desde el CSV que el brazo
+// trae de la Legion (cirugía del reloj del 2026-12-05).
+func (s *Servidor) manejarProcesarConsumo(w http.ResponseWriter, r *http.Request) {
+	n, err := s.igor.Coordinador.ProcesarConsumo(r.Context())
+	if err != nil {
+		escribirError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	escribirJSON(w, http.StatusOK, map[string]any{"procesados": n})
+}

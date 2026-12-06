@@ -285,6 +285,24 @@ func (c *Coordinador) responder(ctx context.Context, pet Peticion, convID int64,
 			return "Aún no hay un parte vigente del censo de red: se fija cuando el recolector barre la red y se procesa.", nil
 		}
 	}
+	// El consumo de la corriente: su respuesta vive en
+	// el parte vigente del consumo, como el conteo de
+	// fotos, el catálogo de Jellyfin y el censo de red
+	// — la ruta es medular (cirugía del reloj del
+	// 2026-12-05): el parte se refresca en cada lectura
+	// trayendo el CSV por el brazo y se dice tal cual;
+	// sin parte, la verdad de script. La vigía del
+	// contador sigue hablando solo por guardas; esta es
+	// la boca que le faltaba, y los números salen del
+	// archivo, nunca del modelo.
+	if preguntaDeConsumo(minusculas) {
+		if parte, err := c.estadoDeConsumo(ctx); err == nil {
+			if parte != "" {
+				return parte, nil
+			}
+			return "Aún no hay un parte vigente del consumo de la corriente: se fija cuando el brazo trae el CSV de la Legion y se procesa.", nil
+		}
+	}
 	// Un servicio concreto nombrado: su estado se lee con
 	// la misma mano cerrada, pero lo expresa el cerebro
 	// desde la observación — la línea de ese servicio en

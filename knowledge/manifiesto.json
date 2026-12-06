@@ -360,7 +360,7 @@
         "ImportarMD"
       ],
       "termino": "contextual",
-      "huella": "3a404254004500c659c0c98a22f2c502e4f93fd174fa79e36efe99141e3cac18"
+      "huella": "6f1cb0554c699ced90986e2ce52f7e491ecf63d4224f9f41ac2e11fafd8a952e"
     },
     {
       "nombre": "parte_vigente_de_fotos",
@@ -403,7 +403,7 @@
         "clasificarCenso"
       ],
       "termino": "vigía de la red",
-      "huella": "cb6c9c2fdaf3d05491aa2331d3057da305c2730a75720ce9b18d34c4a036f6e8"
+      "huella": "648014e16cb0c8620ea2797410a5ee1943b22377d2b072eeed4bebfb4847841a"
     },
     {
       "nombre": "notas_de_igor",
@@ -596,6 +596,15 @@
         "knowledge/servicios_por_instantanea.md"
       ],
       "huella": "8c21c8783a23f3484b6e901955a42a2575450370f06ad898b25bd8f39ec8ac31"
+    },
+    {
+      "pagina": "datos_de_la_corriente.md",
+      "termino": "los datos de la corriente que el brazo trae de la Legion",
+      "tipo": "conocimiento",
+      "archivos": [
+        "knowledge/datos_de_la_corriente.md"
+      ],
+      "huella": "b062af4afab065cef48c90dc5e3ef31aa15ee030a4aee761c096d1c483a25845"
     }
   ]
 }

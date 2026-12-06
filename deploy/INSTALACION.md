@@ -169,6 +169,25 @@ ver la primera instantánea:
     sudo gpasswd -d igor docker
     id igor   # igor y _ssh, nada más
 
+## Los datos de la corriente (el contador)
+
+La cadena de SMT alimenta el CSV en
+`/Igor/contador/DailyData.csv`, como root y con
+permisos 600: la cuenta del brazo no entra ahí. El
+puente es el recolector, con su temporizador diario
+(14:05, tras la recogida de las ~13:48):
+
+    sudo cp deploy/igor-recolector-contador.service deploy/igor-recolector-contador.timer /etc/systemd/system/
+    sudo systemctl enable --now igor-recolector-contador.timer
+
+La corrida deja la copia en
+`/Igor/instantaneas/datos-corriente.csv`, legible por
+la cuenta `igor`. En la MSI, el entorno de Igor
+apunta el contador a la copia local que el brazo
+mantiene fresca en cada lectura de la vigía:
+
+    IGOR_CONTADOR_CSV=/Igor/data/datos-corriente.csv
+
 La llave pública de Igor (`clave_igor.pub`, la de la
 sección anterior) se instala en su `authorized_keys`:
 

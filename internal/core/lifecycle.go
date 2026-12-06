@@ -152,6 +152,11 @@ func Arrancar(dirBase string) (*Igor, error) {
 	if cfgContador := contador.ConfigDesdeEntorno(); cfgContador.Bin != "" {
 		ig.VigiaContador = monitor.NuevaVigiaContador(log,
 			func(ctx context.Context) (contador.Informe, error) {
+				// Cada lectura se alimenta primero de la
+				// Legion: el brazo trae la copia vigente
+				// del CSV y la deja en la ruta local que
+				// el contador come (contador_datos.go).
+				sincronizarDatosCorriente(ctx, brazo, cfgContador.CSV, log)
 				return contador.Leer(ctx, cfgContador)
 			}, 0)
 		log.Info("vigía del contador en pie: %s", cfgContador.Bin)

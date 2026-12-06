@@ -1,0 +1,16 @@
+# Recolector de Igor en la Legion: la copia del CSV de
+# la corriente. La cadena de SMT lo deja como root en
+# /Igor/contador/ con permisos 600; esta corrida lo
+# copia a la carpeta de instantáneas, donde el brazo
+# de Igor lo lee para alimentar a su contador.
+# Instalar junto a su temporizador:
+#   sudo cp deploy/igor-recolector-contador.service deploy/igor-recolector-contador.timer /etc/systemd/system/
+#   sudo systemctl enable --now igor-recolector-contador.timer
+[Unit]
+Description=Igor — recolector de la Legion, copia del CSV de la corriente
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/recolector -contador -salida /Igor/instantaneas

@@ -1,0 +1,16 @@
+# La cadena de SMT alimenta el CSV una vez al día
+# (~13:48); la copia corre a las 14:05, con Persistent
+# para recuperar la corrida si la Legion estaba
+# apagada, y una vez al arrancar para que la copia
+# nunca nazca vieja tras un reinicio.
+[Unit]
+Description=Recolector de Igor: copia del CSV de la corriente, diaria
+
+[Timer]
+OnCalendar=*-*-* 14:05:00
+Persistent=true
+OnBootSec=180
+Unit=igor-recolector-contador.service
+
+[Install]
+WantedBy=timers.target

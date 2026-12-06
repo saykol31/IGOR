@@ -29,6 +29,7 @@ import (
 //	           -salida /Igor/instantaneas [-limite 5]
 //	recolector -red -salida /Igor/instantaneas
 //	recolector -servicios -salida /Igor/instantaneas
+//	recolector -contador -salida /Igor/instantaneas
 func main() {
 	salida := flag.String("salida", getenv("RECOLECTOR_DIR", "instantaneas"), "directorio donde dejar la instantánea")
 	larga := flag.Bool("larga", false, "corrida larga (ventana de diario de 30 días)")
@@ -41,11 +42,21 @@ func main() {
 	modoRed := flag.Bool("red", false, "censar los dispositivos de la red local en vez de tomar la instantánea")
 	modoMultimedia := flag.Bool("multimedia", false, "inventariar el catálogo de Jellyfin por su API en vez de tomar la instantánea")
 	modoServicios := flag.Bool("servicios", false, "tomar el pulso de los servicios de esta máquina y dejarlo como instantánea vigente")
+	modoContador := flag.Bool("contador", false, "dejar una copia del CSV de la corriente en la carpeta de instantáneas, para el brazo")
+	fuenteContador := flag.String("fuente-contador", "/Igor/contador/DailyData.csv", "el CSV de la corriente que la cadena de SMT alimenta (modo contador)")
 	rutaLlaveJellyfin := flag.String("llave-jellyfin", getenv("JELLYFIN_LLAVE", "/Igor/jellyfin.key"), "archivo con la llave API de Jellyfin (modo multimedia)")
 	urlImmich := flag.String("immich", "http://127.0.0.1:2283", "dirección de Immich (modo ingresar)")
 	rutaLlave := flag.String("llave", getenv("INVENTARIO_LLAVE", "/Igor/immich.key"), "archivo con la llave API de Immich (modo ingresar)")
 	limite := flag.Int("limite", 0, "ingresar como máximo N únicas (0 = todas; para la prueba corta)")
 	flag.Parse()
+
+	if *modoContador {
+		if err := correrContador(*salida, *fuenteContador); err != nil {
+			fmt.Fprintln(os.Stderr, "recolector:", err)
+			os.Exit(1)
+		}
+		return
+	}
 
 	if *modoServicios {
 		if err := correrServicios(*salida); err != nil {

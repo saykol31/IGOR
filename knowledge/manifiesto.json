@@ -237,7 +237,7 @@
     "servicioNombrado"
    ],
    "termino": "veredicto",
-   "huella": "a9e07e829b3848b6666a06b3ec72eceba6e30a00bc8c72e7e847f10b1a7e70ac"
+   "huella": "6c84ef53f9ee56be1873cb08bb7edbe5bc8fda19ae19998e2a6b8745967ee576"
   },
   {
    "nombre": "degradacion_sin_cerebro",
@@ -250,7 +250,7 @@
     "Sin cerebro, informe básico"
    ],
    "termino": "básico",
-   "huella": "e15c9b0206ec854fbbbc89d2cc99f4697f473e5e741d942b0a9a0ec2876af1ac"
+   "huella": "56030ba50b489e2dc6b1bd667e20a805fd4e378823443984e8c621934338444a"
   },
   {
    "nombre": "instantaneas",
@@ -375,7 +375,7 @@
     "preguntaDeFotos"
    ],
    "termino": "parte vigente",
-   "huella": "cbf71200f1bc2cc9fabd6bdb607e54b86e3583a705aa1c94ca30efc0aed6b077"
+   "huella": "1da5b22db10b4e2c29690018b848ea8cc8a12898aa975774b266690a4236396a"
   },
   {
    "nombre": "la_ley_del_libro",
@@ -420,7 +420,7 @@
     "AnotarNota"
    ],
    "termino": "cuaderno",
-   "huella": "ea244029b7f2c56c3da8cc06aa5e96b7aef3af59447530212ba9e93f4606d939"
+   "huella": "952527003e358b68fad8cc6f58ed2ad893ff5ab2dfa7df699e2ea01a0765749d"
   },
   {
    "nombre": "ejecucion_de_planes",
@@ -482,7 +482,7 @@
     "AnotarMensajeConEpoca"
    ],
    "termino": "cercado",
-   "huella": "1e697a35b2b1573d89a11df5a89b313b0c1179c21635cd093c1a928734595893"
+   "huella": "1c5b1826f70907d5b1614aa1a05d9711da8dd0cdbad7a1662341223a088ff79a"
   },
   {
    "nombre": "ejecucion_del_ingreso",
@@ -547,6 +547,24 @@
    "termino": "integridad",
    "tipo": "sistema",
    "huella": "f5fd72d1dc2d2905830f4b2683073fa9ca894d6c769900bfe35c9cb6cf9eaca6"
+  },
+  {
+   "nombre": "parte_multimedia",
+   "pagina": "parte_multimedia.md",
+   "archivos": [
+    "internal/contrato/multimedia.go",
+    "cmd/recolector/jellyfin.go",
+    "internal/tools/remote/multimedia.go",
+    "internal/core/multimedia.go",
+    "internal/core/coordinator.go"
+   ],
+   "simbolos": [
+    "ProcesarMultimedia",
+    "textoParteMultimedia"
+   ],
+   "termino": "multimedia",
+   "tipo": "sistema",
+   "huella": "803b5f0469cf664f977ac6670ff25946deef9fe8144b58c79e3b8c6805e8d076"
   }
  ]
 }

@@ -68,7 +68,7 @@ func TestServicioNombradoSeExpresaConElCerebro(t *testing.T) {
 	falso := &cerebroCapturador{}
 	c := coordinadorConTablero(t, falso, &llamadas)
 	resp, err := c.responder(context.Background(),
-		Peticion{Canal: "api", Quien: contrato.QuienEsequiel}, 0, "¿cómo está jellyfin?")
+		Peticion{Canal: "api", Quien: contrato.QuienEsequiel}, 0, "¿cómo está qbittorrent?")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,10 +78,10 @@ func TestServicioNombradoSeExpresaConElCerebro(t *testing.T) {
 	if resp != "Son las tres." {
 		t.Fatalf("la respuesta debe ser la voz del cerebro, no el informe: %q", resp)
 	}
-	if !strings.Contains(falso.sistema, "- jellyfin: activo") {
-		t.Errorf("la línea de jellyfin debe entrar como observación:\n%s", falso.sistema)
+	if !strings.Contains(falso.sistema, "- qbittorrent: activo") {
+		t.Errorf("la línea de qbittorrent debe entrar como observación:\n%s", falso.sistema)
 	}
-	if strings.Contains(falso.sistema, "qbittorrent") {
+	if strings.Contains(falso.sistema, "jellyfin") {
 		t.Errorf("el resto del tablero no debe entrar en la ventana:\n%s", falso.sistema)
 	}
 }

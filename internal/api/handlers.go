@@ -429,3 +429,15 @@ func (s *Servidor) manejarResolverTrabajo(w http.ResponseWriter, r *http.Request
 		escribirError(w, http.StatusInternalServerError, err.Error())
 	}
 }
+
+// manejarProcesarMultimedia recoge los inventarios del
+// multimedia de Jellyfin del brazo y presenta su
+// cuenta: memoria y difusor.
+func (s *Servidor) manejarProcesarMultimedia(w http.ResponseWriter, r *http.Request) {
+	n, err := s.igor.Coordinador.ProcesarMultimedia(r.Context())
+	if err != nil {
+		escribirError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	escribirJSON(w, http.StatusOK, map[string]any{"procesados": n})
+}

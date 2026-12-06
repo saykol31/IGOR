@@ -1,0 +1,147 @@
+// El modo multimedia del recolector: la mano que
+// inventaría el catálogo de Jellyfin por su API. Lee
+// las bibliotecas y los conteos con la llave de la
+// casa y deja el inventario junto a las instantáneas,
+// como el de fotos. No mueve, no borra, no edita nada
+// en Jellyfin: mirar, contar y dejar el parte.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"igor/internal/contrato"
+	"igor/internal/tools/remote"
+)
+
+// clienteJellyfin es el mínimo cliente de la API: la
+// llave viaja en la cabecera, nunca en la dirección.
+type clienteJellyfin struct {
+	base  string
+	llave string
+	http  *http.Client
+}
+
+func (c *clienteJellyfin) get(ctx context.Context, ruta string, destino any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+ruta, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("X-Emby-Token", c.llave)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("%s: %s", ruta, resp.Status)
+	}
+	crudo, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(crudo, destino)
+}
+
+type carpetaVirtual struct {
+	Nombre string `json:"Name"`
+	Tipo   string `json:"CollectionType"`
+	ID     string `json:"ItemId"`
+	IDAlt  string `json:"Id"`
+}
+
+type conteosJellyfin struct {
+	Peliculas int `json:"MovieCount"`
+	Series    int `json:"SeriesCount"`
+	Episodios int `json:"EpisodeCount"`
+	Canciones int `json:"SongCount"`
+	Videos    int `json:"VideoCount"`
+}
+
+type listaElementos struct {
+	Total int `json:"TotalRecordCount"`
+}
+
+// tomarMultimedia consulta la API y compone el
+// inventario: los totales por clase y el desglose por
+// biblioteca, con su fecha y su máquina.
+func tomarMultimedia(ctx context.Context, base, llave string) (contrato.InventarioMultimedia, error) {
+	cli := &clienteJellyfin{
+		base:  strings.TrimSuffix(base, "/"),
+		llave: llave,
+		http:  &http.Client{Timeout: 15 * time.Second},
+	}
+	var carpetas []carpetaVirtual
+	if err := cli.get(ctx, "/Library/VirtualFolders", &carpetas); err != nil {
+		return contrato.InventarioMultimedia{}, fmt.Errorf("leer las bibliotecas de Jellyfin: %w", err)
+	}
+	var conteos conteosJellyfin
+	if err := cli.get(ctx, "/Items/Counts", &conteos); err != nil {
+		return contrato.InventarioMultimedia{}, fmt.Errorf("leer los conteos de Jellyfin: %w", err)
+	}
+	maquina, _ := os.Hostname()
+	inv := contrato.InventarioMultimedia{
+		Fecha:     time.Now().Format(time.RFC3339),
+		Maquina:   maquina,
+		Peliculas: conteos.Peliculas,
+		Series:    conteos.Series,
+		Episodios: conteos.Episodios,
+		Canciones: conteos.Canciones,
+		Videos:    conteos.Videos,
+	}
+	for _, carpeta := range carpetas {
+		id := carpeta.ID
+		if id == "" {
+			id = carpeta.IDAlt
+		}
+		bib := contrato.BibliotecaJellyfin{Nombre: carpeta.Nombre, Tipo: carpeta.Tipo}
+		if id != "" {
+			var lista listaElementos
+			ruta := "/Items?ParentId=" + id + "&Recursive=true&Limit=0"
+			if err := cli.get(ctx, ruta, &lista); err != nil {
+				return contrato.InventarioMultimedia{}, fmt.Errorf("contar la biblioteca «%s»: %w", carpeta.Nombre, err)
+			}
+			bib.Elementos = lista.Total
+		}
+		inv.Bibliotecas = append(inv.Bibliotecas, bib)
+	}
+	return inv, nil
+}
+
+// correrMultimedia es el modo completo: toma el
+// inventario del catálogo y lo deja en la salida con
+// su fecha, como el de fotos.
+func correrMultimedia(salida, base, rutaLlave string) error {
+	cruda, err := os.ReadFile(rutaLlave)
+	if err != nil {
+		return fmt.Errorf("leer la llave de Jellyfin: %w", err)
+	}
+	llave := strings.TrimSpace(string(cruda))
+	if llave == "" {
+		return fmt.Errorf("la llave de Jellyfin está vacía en %s", rutaLlave)
+	}
+	inv, err := tomarMultimedia(context.Background(), base, llave)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(salida, 0o755); err != nil {
+		return fmt.Errorf("crear la salida: %w", err)
+	}
+	crudo, err := json.MarshalIndent(inv, "", "  ")
+	if err != nil {
+		return fmt.Errorf("codificar: %w", err)
+	}
+	nombre := remote.NombreMultimedia(inv.Fecha)
+	if err := os.WriteFile(filepath.Join(salida, nombre), crudo, 0o644); err != nil {
+		return fmt.Errorf("escribir el inventario multimedia: %w", err)
+	}
+	fmt.Println(filepath.Join(salida, nombre))
+	return nil
+}

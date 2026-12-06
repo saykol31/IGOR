@@ -254,6 +254,21 @@ func (c *Coordinador) responder(ctx context.Context, pet Peticion, convID int64,
 			return "Aún no hay un parte vigente de fotos: se fija cuando se procesa un inventario de la biblioteca.", nil
 		}
 	}
+	// El contenido de Jellyfin: su respuesta vive en el
+	// parte vigente del multimedia, como el conteo de
+	// fotos — la ruta es medular (cirugía del reloj del
+	// 2026-12-05): el parte se dice tal cual, y sin parte,
+	// la verdad de script. Es el territorio donde la mano
+	// ejecutora va a trabajar: ahí el cerebro no expresa
+	// ni niega — el dato fijado manda.
+	if preguntaDeMultimedia(minusculas) {
+		if parte, err := c.memoria.Estado(ctx, "multimedia"); err == nil {
+			if parte != "" {
+				return parte, nil
+			}
+			return "Aún no hay un parte vigente del multimedia de Jellyfin: se fija cuando el recolector inventaría su catálogo y se procesa.", nil
+		}
+	}
 	// Un servicio concreto nombrado: su estado se lee con
 	// la misma mano cerrada, pero lo expresa el cerebro
 	// desde la observación — la línea de ese servicio en
@@ -265,6 +280,15 @@ func (c *Coordinador) responder(ctx context.Context, pet Peticion, convID int64,
 	if clave, ok := servicioNombrado(minusculas); ok && !esPreguntaDeDato(minusculas) {
 		inf := c.ejecutor.Ejecutar(ctx, pet, planner.PlanServicios())
 		if linea := lineaDelServicio(inf.Texto(), clave); linea != "" {
+			if clave == "jellyfin" {
+				// Cirugía del reloj (2026-12-05): la línea
+				// de Jellyfin se dice tal cual, sin pasar
+				// por el cerebro — su estado es un dato del
+				// territorio de la mano ejecutora, no una
+				// expresión. Los demás servicios se siguen
+				// expresando como se falló el 2026-12-04.
+				return linea, nil
+			}
 			if c.cerebro != nil {
 				if _, despierto := c.cerebro.Salud(ctx); despierto {
 					return c.pensarRespuestaObs(ctx, convID, texto, linea)

@@ -38,10 +38,20 @@ func main() {
 	contenedor := flag.String("contenedor", "immich_postgres", "contenedor de la base de Immich (modo fotos)")
 	modoIngresar := flag.Bool("ingresar", false, "pasar las únicas del último inventario a Immich por su API")
 	modoRed := flag.Bool("red", false, "censar los dispositivos de la red local en vez de tomar la instantánea")
+	modoMultimedia := flag.Bool("multimedia", false, "inventariar el catálogo de Jellyfin por su API en vez de tomar la instantánea")
+	rutaLlaveJellyfin := flag.String("llave-jellyfin", getenv("JELLYFIN_LLAVE", "/Igor/jellyfin.key"), "archivo con la llave API de Jellyfin (modo multimedia)")
 	urlImmich := flag.String("immich", "http://127.0.0.1:2283", "dirección de Immich (modo ingresar)")
 	rutaLlave := flag.String("llave", getenv("INVENTARIO_LLAVE", "/Igor/immich.key"), "archivo con la llave API de Immich (modo ingresar)")
 	limite := flag.Int("limite", 0, "ingresar como máximo N únicas (0 = todas; para la prueba corta)")
 	flag.Parse()
+
+	if *modoMultimedia {
+		if err := correrMultimedia(*salida, *urlJellyfin, *rutaLlaveJellyfin); err != nil {
+			fmt.Fprintln(os.Stderr, "recolector:", err)
+			os.Exit(1)
+		}
+		return
+	}
 
 	if *modoRed {
 		if err := correrCenso(*salida); err != nil {

@@ -269,6 +269,22 @@ func (c *Coordinador) responder(ctx context.Context, pet Peticion, convID int64,
 			return "Aún no hay un parte vigente del multimedia de Jellyfin: se fija cuando el recolector inventaría su catálogo y se procesa.", nil
 		}
 	}
+	// La presencia en la red: su respuesta vive en el
+	// parte vigente del censo, como el conteo de fotos
+	// y el catálogo de Jellyfin — la ruta es medular
+	// (cirugía del reloj del 2026-12-05): el parte se
+	// refresca en cada lectura y se dice tal cual; sin
+	// parte, la verdad de script. El censo solo lista a
+	// los que respondieron: el parte no concluye nada
+	// sobre los ausentes, y la médula tampoco.
+	if preguntaDeCenso(minusculas) {
+		if parte, err := c.estadoDeCenso(ctx); err == nil {
+			if parte != "" {
+				return parte, nil
+			}
+			return "Aún no hay un parte vigente del censo de red: se fija cuando el recolector barre la red y se procesa.", nil
+		}
+	}
 	// Un servicio concreto nombrado: su estado se lee con
 	// la misma mano cerrada, pero lo expresa el cerebro
 	// desde la observación — la línea de ese servicio en

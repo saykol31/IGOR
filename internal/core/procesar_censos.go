@@ -10,10 +10,91 @@ package core
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"igor/internal/monitor"
 	"igor/internal/tools/remote"
 )
+
+// ProcesarCenso fija el parte vigente de la red: el
+// resumen del censo MÁS NUEVO que el brazo haya traído,
+// tal cual, como estado «censo». Es la cirugía del
+// reloj para la red (2026-12-05, tras las de fotos y
+// multimedia): hasta aquí, la presencia en la red solo
+// vivía como resúmenes sueltos en el índice, y el
+// cerebro respondía rumiando el que el índice le
+// devolviera — llegó a hablar del barrido del mediodía
+// a las nueve de la noche, y a concluir «no hay
+// inactivos» de un censo que solo lista a los que
+// respondieron. Con el parte fijado, la pregunta de
+// presencia se responde del censo vigente, por la
+// médula, y el parte se refresca en cada lectura.
+func (c *Coordinador) ProcesarCenso(ctx context.Context) (int, error) {
+	if c.brazo == nil {
+		return 0, fmt.Errorf("sin brazo configurado")
+	}
+	nombres, err := c.brazo.ListarCensos(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if len(nombres) == 0 {
+		return 0, nil
+	}
+	nuevo := nombres[len(nombres)-1]
+	censo, err := c.brazo.LeerCenso(ctx, nuevo)
+	if err != nil {
+		return 0, err
+	}
+	if err := c.memoria.FijarEstado(ctx, "censo", remote.ResumenCenso(censo)); err != nil {
+		c.log.Error("coordinador: fijar el parte del censo %s: %v", nuevo, err)
+	}
+	return 1, nil
+}
+
+// estadoDeCenso sirve el parte vigente de la red
+// refrescándolo primero: el ciclo corre en cada
+// lectura, como el de fotos y el de multimedia tras
+// sus cirugías. Si el refresco falla, el error queda
+// en la bitácora y se sirve el parte guardado.
+func (c *Coordinador) estadoDeCenso(ctx context.Context) (string, error) {
+	if _, err := c.ProcesarCenso(ctx); err != nil {
+		c.log.Aviso("coordinador: refrescar el parte del censo: %v", err)
+	}
+	return c.memoria.Estado(ctx, "censo")
+}
+
+// preguntaDeCenso dice si el texto pregunta por la
+// PRESENCIA en la red — quién respondió, quién está
+// conectado, qué equipos hay — y no por el estado de
+// un servicio: nombrar la red o el censo con una
+// palabra de presencia es esta ruta; sin nombrar la
+// red, solo «dispositivos» con palabra de presencia
+// («¿cuántos dispositivos hay conectados?»).
+func preguntaDeCenso(minusculas string) bool {
+	presencia := []string{"inactiv", "activ", "conectad", "apagad",
+		"en línea", "en linea", "presentes", "respondieron", "barrido"}
+	if strings.Contains(minusculas, "red") || strings.Contains(minusculas, "censo") {
+		for _, p := range presencia {
+			if strings.Contains(minusculas, p) {
+				return true
+			}
+		}
+		for _, p := range []string{"dispositiv", "equipo", "hay en"} {
+			if strings.Contains(minusculas, p) {
+				return true
+			}
+		}
+		return false
+	}
+	if strings.Contains(minusculas, "dispositivos") {
+		for _, p := range presencia {
+			if strings.Contains(minusculas, p) {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // ProcesarCensos recoge los censos de red del brazo y
 // deja su informe en la memoria y en el difusor.

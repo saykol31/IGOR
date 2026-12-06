@@ -441,3 +441,15 @@ func (s *Servidor) manejarProcesarMultimedia(w http.ResponseWriter, r *http.Requ
 	}
 	escribirJSON(w, http.StatusOK, map[string]any{"procesados": n})
 }
+
+// manejarProcesarCenso fija el parte vigente de la red
+// desde el censo más nuevo que el brazo haya traído
+// (cirugía del reloj del 2026-12-05).
+func (s *Servidor) manejarProcesarCenso(w http.ResponseWriter, r *http.Request) {
+	n, err := s.igor.Coordinador.ProcesarCenso(r.Context())
+	if err != nil {
+		escribirError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	escribirJSON(w, http.StatusOK, map[string]any{"procesados": n})
+}

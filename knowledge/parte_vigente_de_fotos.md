@@ -7,8 +7,11 @@ por el conteo se responde de él, no de la pila de informes
 que la memoria guarda como historia.
 
 ## Qué la dispara
-- **Escribirlo:** el ciclo de inventarios, al presentar un
-  inventario nuevo (una sola vez por inventario, C-01).
+- **Escribirlo:** el ciclo de inventarios, al leer cada
+  inventario de la pasada — el refresco es idempotente y
+  el último manda. (Hasta la cirugía del 2026-12-05 se
+  fijaba solo al presentar un inventario nuevo; ver
+  «El fallo del parte que nunca aterrizó».)
 - **Leerlo:** una pregunta de conteo — «¿cuántas fotos hay?»,
   el total, las registradas, las huérfanas, las únicas, las
   raras. Preguntar por fotos concretas («las de la playa»)
@@ -24,10 +27,15 @@ informes de cada inventario e ingreso siguen guardándose
 como hechos: son la historia, no el estado.
 
 ## Qué devuelve
-El parte entra en la ventana como **observación** y el
-cerebro lo expresa con su voz. Sin cerebro, el parte tal
-cual. Si nunca se ha procesado un inventario, no hay parte
-y la pregunta sigue su camino normal: Igor no se inventa un
+Desde la cirugía del reloj (2026-12-05), el parte se
+dice **tal cual, por la médula**, como la hora: la ruta
+ya no pasa por el cerebro. Cuando el cerebro lo
+«expresaba», llegó a negar dos veces que el parte
+existiera, con una doctrina inventada sobre
+inventarios — un dato fijado no se expresa, se dice.
+Si no hay parte fijado, la ruta contesta la verdad de
+script: que aún no lo hay y que se fija al procesar un
+inventario. Igor no se inventa un
 estado que no tiene.
 
 ## Cuándo calla y cuándo avisa
@@ -45,3 +53,20 @@ en vivo. Los hechos son la historia; el estado es lo que
 vale ahora — y mezclarlos fue lo que cosió dos totales
 distintos en dos respuestas a la misma pregunta
 (2026-12-04).
+
+## El fallo del parte que nunca aterrizó (2026-12-05)
+El parte del inventario del 2026-12-04 se anunció —
+«Inventario de fotos listo» — y nunca llegó a la tabla
+de estados: la pregunta por el conteo caía al cerebro,
+que negaba el dato con su doctrina. La causa
+estructural: el parte se fijaba una sola vez, dentro
+del «primera vez» del inventario, con el error tragado
+en silencio — un fallo transitorio de aquella pasada
+(el contexto de la petición, cancelado a mitad) quedaba
+convertido en daño permanente, porque el inventario ya
+constaba procesado y nadie volvía a fijarlo. Las dos
+mitades de la cirugía: el refresco en cada pasada, que
+repara solo cualquier ausencia, y el error dicho en la
+bitácora, nunca tragado. La lección general de la casa:
+anunciar no es guardar — un aviso dice que algo pasó;
+el estado guardado es lo que lo prueba.

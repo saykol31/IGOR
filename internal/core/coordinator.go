@@ -238,17 +238,20 @@ func (c *Coordinador) responder(ctx context.Context, pet Peticion, convID int64,
 	// vigente que el ciclo de inventarios fija al procesar
 	// — un solo estado que pisa al anterior —, no en la
 	// pila de informes de la memoria, donde cada búsqueda
-	// cose un parte distinto (fallo del 2026-12-04). El
-	// parte entra como observación y el cerebro lo expresa;
-	// sin cerebro, el parte tal cual.
+	// cose un parte distinto (fallo del 2026-12-04). Desde
+	// la cirugía del 2026-12-05 la ruta es MEDULAR, como
+	// el reloj: el parte se dice tal cual, sin pasar por
+	// el cerebro — cuando el cerebro lo «expresaba»,
+	// llegó a negar que el parte existiera, dos veces,
+	// con una doctrina inventada sobre inventarios. Y
+	// sin parte, la verdad de script: aún no lo hay y
+	// cómo nace — nunca la doctrina del cerebro.
 	if preguntaDeFotos(minusculas) {
-		if parte, err := c.memoria.Estado(ctx, "fotos"); err == nil && parte != "" {
-			if c.cerebro != nil {
-				if _, despierto := c.cerebro.Salud(ctx); despierto {
-					return c.pensarRespuestaObs(ctx, convID, texto, parte)
-				}
+		if parte, err := c.memoria.Estado(ctx, "fotos"); err == nil {
+			if parte != "" {
+				return parte, nil
 			}
-			return parte, nil
+			return "Aún no hay un parte vigente de fotos: se fija cuando se procesa un inventario de la biblioteca.", nil
 		}
 	}
 	// Un servicio concreto nombrado: su estado se lee con
@@ -688,9 +691,26 @@ func (c *Coordinador) ProcesarInventarios(ctx context.Context) (int, error) {
 		// la cadena del «anterior» se mantiene siempre, para
 		// que la comprobación del próximo inventario nuevo
 		// tenga contra qué cruzar.
+		// El parte vigente se refresca con CADA inventario
+		// leído, no solo con el que se presenta (cirugía
+		// del 2026-12-05): fijarlo solo dentro del «primera
+		// vez» convertía un fallo transitorio — el contexto
+		// de la petición cancelado a mitad de la pasada —
+		// en un daño permanente, porque el inventario ya
+		// constaba procesado y nadie volvía a fijarlo: el
+		// parte del 2026-12-04 se anunció y nunca aterrizó
+		// en la base. Refrescar es idempotente — el último
+		// inventario de la lista manda — y cualquier
+		// procesamiento posterior repara un parte ausente.
+		// Y el error se dice: un parte que no se fija en
+		// silencio es una casa que se cree sin fotos.
+		if err := c.memoria.FijarEstado(ctx, "fotos", textoParteVigente(inv)); err != nil {
+			c.log.Error("coordinador: fijar el parte de fotos del inventario %s: %v", nombre, err)
+		}
 		if ya, _ := c.memoria.YaProcesado(ctx, "inventario", nombre); !ya {
-			_ = c.memoria.Aprender(ctx, "inventarios", resumen, "inventario")
-			_ = c.memoria.FijarEstado(ctx, "fotos", textoParteVigente(inv))
+			if err := c.memoria.Aprender(ctx, "inventarios", resumen, "inventario"); err != nil {
+				c.log.Error("coordinador: aprender el inventario %s: %v", nombre, err)
+			}
 			c.avisar(monitor.Alerta{
 				Nivel:  monitor.NivelInfo,
 				Titulo: "Inventario de fotos listo",

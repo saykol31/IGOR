@@ -2,6 +2,8 @@ package core
 
 import (
 	"context"
+	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -9,12 +11,15 @@ import (
 	"igor/internal/brain"
 	"igor/internal/contrato"
 	"igor/internal/memory"
+	"igor/internal/tools/remote"
 )
 
 // El parte vigente de fotos (fallo del 2026-12-04): la
 // pregunta por el conteo se responde del estado fijado por
-// el ciclo — como observación que el cerebro expresa —, no
-// de la pila de informes de la memoria.
+// el ciclo, no de la pila de informes de la memoria. Desde
+// la cirugía del 2026-12-05 la respuesta es el parte tal
+// cual — ruta medular, como el reloj — y el ciclo lo
+// refresca en cada pasada, no solo al presentarlo.
 
 func coordinadorConParte(t *testing.T, cerebro *cerebroCapturador) *Coordinador {
 	t.Helper()
@@ -50,7 +55,12 @@ func coordinadorConParte(t *testing.T, cerebro *cerebroCapturador) *Coordinador 
 	return c
 }
 
-func TestParteVigenteRespondeConElCerebro(t *testing.T) {
+// La cirugía del reloj (2026-12-05): la ruta del conteo
+// es medular — el parte se dice tal cual aunque haya
+// cerebro, porque el cerebro «expresándolo» llegó a
+// negar que existiera. El capturador contesta «Son las
+// tres.»: si la ruta lo consultara, eso saldría.
+func TestParteVigenteRespondeMedular(t *testing.T) {
 	falso := &cerebroCapturador{}
 	c := coordinadorConParte(t, falso)
 	resp, err := c.responder(context.Background(),
@@ -58,11 +68,82 @@ func TestParteVigenteRespondeConElCerebro(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resp != "Son las tres." {
-		t.Fatalf("la respuesta debe ser la voz del cerebro: %q", resp)
+	if !strings.Contains(resp, "parte vigente") || !strings.Contains(resp, "12487 registradas") {
+		t.Fatalf("la respuesta debe ser el parte tal cual: %q", resp)
 	}
-	if !strings.Contains(falso.sistema, "12487 registradas") {
-		t.Errorf("el parte vigente debe entrar como observación:\n%s", falso.sistema)
+	if resp == "Son las tres." {
+		t.Fatal("la ruta consultó al cerebro: el conteo ya no es medular")
+	}
+}
+
+// Sin parte fijado, la ruta contesta la verdad de
+// script — que aún no lo hay y cómo nace — en vez de
+// caer al cerebro y su doctrina.
+func TestSinParteVigenteRespondeDeScript(t *testing.T) {
+	mem, err := memory.Abrir(filepath.Join(t.TempDir(), "igor-test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mem.Cerrar()
+	c := &Coordinador{
+		memoria:        mem,
+		identidad:      "Soy Igor.",
+		conversaciones: map[string]int64{},
+	}
+	resp, err := c.responder(context.Background(),
+		Peticion{Canal: "api", Quien: contrato.QuienEsequiel}, 0, "¿cuántas fotos hay en total?")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(resp, "Aún no hay un parte vigente de fotos") {
+		t.Fatalf("sin parte, la respuesta debe ser la verdad de script: %q", resp)
+	}
+}
+
+// La otra mitad de la cirugía: procesar inventarios
+// refresca el parte aunque el inventario ya constara
+// procesado — un parte ausente se repara solo en la
+// siguiente pasada, sin esperar a un inventario nuevo.
+func TestProcesarInventariosRefijaElParte(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	inv := contrato.InventarioFotos{
+		Fecha: "2026-12-04T17:37:00-06:00", Registradas: 1389,
+		Huerfanas: 48, Duplicadas: 12, Unicas: 20, Raras: 16, EnDisco: 1437,
+	}
+	datos, err := json.Marshal(inv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nombre := "inventario-20261204-173700.json"
+	if err := os.WriteFile(filepath.Join(dir, nombre), datos, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mem, err := memory.Abrir(filepath.Join(t.TempDir(), "igor-test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mem.Cerrar()
+	// El inventario ya constaba procesado (el caso del
+	// 2026-12-04: anunciado y marcado, parte jamás fijado).
+	if err := mem.MarcarProcesado(ctx, "inventario", nombre); err != nil {
+		t.Fatal(err)
+	}
+	c := &Coordinador{
+		memoria:        mem,
+		log:            BitacoraEnMemoria(nil),
+		brazo:          &remote.Brazo{Local: true, DirInstantaneas: dir},
+		conversaciones: map[string]int64{},
+	}
+	if _, err := c.ProcesarInventarios(ctx); err != nil {
+		t.Fatal(err)
+	}
+	parte, err := mem.Estado(ctx, "fotos")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parte != textoParteVigente(inv) {
+		t.Fatalf("el parte debió refijarse del inventario ya procesado:\n%q", parte)
 	}
 }
 

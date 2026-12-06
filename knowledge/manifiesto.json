@@ -587,6 +587,15 @@
         "knowledge/parte_vigente_de_red.md"
       ],
       "huella": "8859bcc3896b070aff657629af4a86ad07b5a06768746a6fdfc3823f792b5a80"
+    },
+    {
+      "pagina": "servicios_por_instantanea.md",
+      "termino": "los servicios por instantánea y el sellado del grupo docker",
+      "tipo": "conocimiento",
+      "archivos": [
+        "knowledge/servicios_por_instantanea.md"
+      ],
+      "huella": "8c21c8783a23f3484b6e901955a42a2575450370f06ad898b25bd8f39ec8ac31"
     }
   ]
 }

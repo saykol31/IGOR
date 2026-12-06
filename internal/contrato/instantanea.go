@@ -33,6 +33,19 @@ type Servicio struct {
 	Detalle string `json:"detalle,omitempty"`
 }
 
+// InstantaneaServicios es el pulso de los servicios de
+// la Legion en un instante: la salida cruda de la sonda
+// (remote.SondaServicios), tal cual, con su fecha. La
+// escribe el recolector en la propia Legion, como root,
+// cada minuto; la lee el brazo por SSH — la cuenta del
+// brazo no toca el socket de Docker desde el sellado
+// del 2026-12-05.
+type InstantaneaServicios struct {
+	Fecha   string `json:"fecha"`   // RFC 3339, la hora real de la corrida
+	Maquina string `json:"maquina"` // quién la tomó
+	Salida  string `json:"salida"`  // la salida de la sonda, con sus etiquetas
+}
+
 // Instantanea es la foto completa de la casa en un instante.
 // La escribe el recolector; la lee Igor. Lleva su fecha real:
 // una instantánea atrasada se procesa con la fecha que trae,

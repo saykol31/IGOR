@@ -1,0 +1,15 @@
+# Recolector de Igor en la Legion: el pulso de los
+# servicios. Corre como root — la sonda lee el socket
+# de Docker y las unidades de systemd — y deja la
+# instantánea vigente en la carpeta que el brazo lee.
+# Instalar junto a su temporizador:
+#   sudo cp deploy/igor-recolector-servicios.service deploy/igor-recolector-servicios.timer /etc/systemd/system/
+#   sudo systemctl enable --now igor-recolector-servicios.timer
+[Unit]
+Description=Igor — recolector de la Legion, pulso de servicios
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/recolector -servicios -salida /Igor/instantaneas

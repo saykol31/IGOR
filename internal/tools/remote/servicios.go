@@ -6,43 +6,61 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"igor/internal/contrato"
 	"igor/internal/monitor"
 )
 
-// ServiciosRemotos toma el pulso de los servicios de la máquina
-// destino: la propia máquina (omv) por su /proc, Docker como
-// unidad cruzada con su motor (docker info), Samba como unidad
-// cruzada con los compartidos que su configuración sirve
-// (testparm), poste como contenedor cruzado con su salud
-// interna y su saludo SMTP, jellyfin como contenedor con su
-// sonda, immich como servicio de cuatro piezas con su ping y
-// qbittorrent como servicio de dos contenedores con su túnel
-// y llama como contenedor cruzado con su salud y su respuesta
-// nwaku como contenedor cruzado con su API local y el conteo
-// de actualizaciones pendientes leído de las listas de apt.
-// Es lectura pura por SSH; si el brazo no llega, todos se
-// declaran desconocidos con el motivo — el hueco se registra,
-// nunca se disfraza (R-6).
+// SondaServicios es el pulso de los servicios de la
+// Legion como un solo comando compuesto de solo
+// lectura: unidades systemd, contenedores y su salud,
+// sondas HTTP locales y las actualizaciones de apt. Lo
+// ejecuta el RECOLECTOR en la propia Legion, como root,
+// cada minuto (sellado del grupo docker, 2026-12-05):
+// la cuenta SSH del brazo ya no toca el socket de
+// Docker — lee la instantánea que la sonda deja.
+const SondaServicios = "systemctl is-active docker; systemctl is-active smbd; docker ps -a --format '{{.Names}}|{{.State}}'; echo \"HOST|$(cut -d' ' -f1 /proc/uptime)|$(cut -d' ' -f1 /proc/loadavg)\"; testparm -s 2>/dev/null | sed -n 's/^\\[\\(.*\\)\\]$/SHARE|\\1/p'; docker info --format 'ENGINE|{{.ServerVersion}}|{{.Containers}}|{{.ContainersRunning}}|{{.ContainersStopped}}' 2>/dev/null; docker inspect --format 'HEALTH|{{if .State.Health}}{{.State.Health.Status}}{{end}}' poste 2>/dev/null; timeout 3 bash -c 'exec 3<>/dev/tcp/127.0.0.1/25; IFS= read -r l <&3; echo \"MAIL|$l\"' 2>/dev/null; docker inspect --format 'IMMICH|{{.Name}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}sin chequeo{{end}}' immich_server immich_postgres immich_machine_learning immich_redis 2>/dev/null; echo \"PING|$(curl -s --max-time 3 http://127.0.0.1:2283/api/server/ping)\"; docker inspect --format 'VPN|{{if .State.Health}}{{.State.Health.Status}}{{else}}sin chequeo{{end}}' gluetun 2>/dev/null; echo \"TUNEL|$(docker exec gluetun wget -q -O- -T 5 https://ipinfo.io/ip 2>/dev/null)\"; echo \"PANEL|$(curl -s --max-time 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:8085/)\"; docker inspect --format 'LLAMA|{{if .State.Health}}{{.State.Health.Status}}{{else}}sin chequeo{{end}}' llama 2>/dev/null; echo \"CEREBRO|$(curl -s --max-time 3 http://127.0.0.1:8081/health)\"; echo \"MODELO|$(curl -s --max-time 3 http://127.0.0.1:8081/props | jq -r '.model_path // empty' 2>/dev/null | sed 's/.*\\///')\"; echo \"WAKU|$(curl -s --max-time 3 http://127.0.0.1:8646/health)\"; echo \"INFO|$(curl -s --max-time 3 http://127.0.0.1:8646/debug/v1/info | grep -o 'tcp/60000' | head -1)\"; a=$(apt list --upgradable 2>/dev/null) && echo \"APT|$(echo \"$a\" | grep -c upgradable)|$(echo \"$a\" | grep upgradable | grep -c security)\""
+
+// serviciosDesconocidos declara los diez servicios sin
+// pulso, con el motivo a la vista: el hueco se
+// registra, nunca se disfraza (R-6).
+func serviciosDesconocidos(detalle string) []contrato.Servicio {
+	nombres := []string{"omv", "docker", "samba", "poste", "jellyfin",
+		"immich", "qbittorrent", "llama", "nwaku", "actualizaciones"}
+	lista := make([]contrato.Servicio, 0, len(nombres))
+	for _, n := range nombres {
+		lista = append(lista, contrato.Servicio{Nombre: n, Estado: "desconocido", Detalle: detalle})
+	}
+	return lista
+}
+
+// ServiciosRemotos toma el pulso de los servicios de la
+// Legion desde la instantánea vigente que el
+// recolector deja en su carpeta (la sonda corre allí,
+// como root, cada minuto): la propia máquina (omv) por
+// su /proc, Docker como unidad cruzada con su motor,
+// Samba cruzada con sus compartidos, poste con su
+// salud y su saludo SMTP, Immich con su ping,
+// qBittorrent con su túnel, llama con su salud y el
+// conteo de actualizaciones de apt. El brazo solo LEE
+// el archivo: sin instantánea, o con una atrasada más
+// de diez minutos, todos se declaran desconocidos con
+// el motivo — el hueco se registra, nunca se disfraza
+// (R-6).
 func (b *Brazo) ServiciosRemotos(ctx context.Context) []contrato.Servicio {
-	salida, err := b.EjecutarSSH(ctx, "systemctl is-active docker; systemctl is-active smbd; docker ps -a --format '{{.Names}}|{{.State}}'; echo \"HOST|$(cut -d' ' -f1 /proc/uptime)|$(cut -d' ' -f1 /proc/loadavg)\"; testparm -s 2>/dev/null | sed -n 's/^\\[\\(.*\\)\\]$/SHARE|\\1/p'; docker info --format 'ENGINE|{{.ServerVersion}}|{{.Containers}}|{{.ContainersRunning}}|{{.ContainersStopped}}' 2>/dev/null; docker inspect --format 'HEALTH|{{if .State.Health}}{{.State.Health.Status}}{{end}}' poste 2>/dev/null; timeout 3 bash -c 'exec 3<>/dev/tcp/127.0.0.1/25; IFS= read -r l <&3; echo \"MAIL|$l\"' 2>/dev/null; docker inspect --format 'IMMICH|{{.Name}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}sin chequeo{{end}}' immich_server immich_postgres immich_machine_learning immich_redis 2>/dev/null; echo \"PING|$(curl -s --max-time 3 http://127.0.0.1:2283/api/server/ping)\"; docker inspect --format 'VPN|{{if .State.Health}}{{.State.Health.Status}}{{else}}sin chequeo{{end}}' gluetun 2>/dev/null; echo \"TUNEL|$(docker exec gluetun wget -q -O- -T 5 https://ipinfo.io/ip 2>/dev/null)\"; echo \"PANEL|$(curl -s --max-time 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:8085/)\"; docker inspect --format 'LLAMA|{{if .State.Health}}{{.State.Health.Status}}{{else}}sin chequeo{{end}}' llama 2>/dev/null; echo \"CEREBRO|$(curl -s --max-time 3 http://127.0.0.1:8081/health)\"; echo \"MODELO|$(curl -s --max-time 3 http://127.0.0.1:8081/props | jq -r '.model_path // empty' 2>/dev/null | sed 's/.*\\///')\"; echo \"WAKU|$(curl -s --max-time 3 http://127.0.0.1:8646/health)\"; echo \"INFO|$(curl -s --max-time 3 http://127.0.0.1:8646/debug/v1/info | grep -o 'tcp/60000' | head -1)\"; a=$(apt list --upgradable 2>/dev/null) && echo \"APT|$(echo \"$a\" | grep -c upgradable)|$(echo \"$a\" | grep upgradable | grep -c security)\"")
-	if err != nil && strings.TrimSpace(salida) == "" {
-		detalle := "sin pulso por SSH: " + err.Error()
-		return []contrato.Servicio{
-			{Nombre: "omv", Estado: "desconocido", Detalle: detalle},
-			{Nombre: "docker", Estado: "desconocido", Detalle: detalle},
-			{Nombre: "samba", Estado: "desconocido", Detalle: detalle},
-			{Nombre: "poste", Estado: "desconocido", Detalle: detalle},
-			{Nombre: "jellyfin", Estado: "desconocido", Detalle: detalle},
-			{Nombre: "immich", Estado: "desconocido", Detalle: detalle},
-			{Nombre: "qbittorrent", Estado: "desconocido", Detalle: detalle},
-			{Nombre: "llama", Estado: "desconocido", Detalle: detalle},
-			{Nombre: "nwaku", Estado: "desconocido", Detalle: detalle},
-			{Nombre: "actualizaciones", Estado: "desconocido", Detalle: detalle},
+	inst, err := b.LeerServiciosVigente(ctx)
+	if err != nil {
+		return serviciosDesconocidos("sin instantánea de servicios: " + err.Error())
+	}
+	if fecha, err := time.Parse(time.RFC3339, inst.Fecha); err == nil {
+		if atraso := time.Since(fecha); atraso > 10*time.Minute {
+			return serviciosDesconocidos(fmt.Sprintf(
+				"la instantánea de servicios es de hace %s (del %s): la sonda del recolector no está corriendo",
+				atraso.Round(time.Minute), inst.Fecha))
 		}
 	}
-	return interpretarServicios(salida)
+	return interpretarServicios(inst.Salida)
 }
 
 // ServiciosConVeredicto es el pulso completo que se le cuenta a

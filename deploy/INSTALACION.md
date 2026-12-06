@@ -137,7 +137,6 @@ estado de los servicios y lanzar el recolector — y nada
 más. Se crea una vez, a mano, en la Legion:
 
     sudo useradd -m -s /bin/bash igor
-    sudo usermod -aG docker igor
     sudo usermod -aG _ssh igor
 
 En esta casa el sshd solo admite los grupos de su
@@ -146,13 +145,29 @@ usuario existe pero no entra — el diario lo dice tal
 cual, «none of user's groups are listed in AllowGroups»,
 y la llave ni se examina.
 
-El grupo `docker` es lo que las lecturas de
-`remoto.servicios` necesitan (el socket de Docker no se
-lee sin él). Su precio se dice claro: quien está en ese
-grupo puede mucho dentro de los contenedores. Es el
-residual aceptado de esta casa; la alternativa — guiones
-sonda propiedad de root tras sudoers exactos — queda
-anotada como sellado futuro, no como deuda escondida.
+La cuenta **no** está en el grupo `docker`. Hasta el
+2026-12-05 lo estuvo — el brazo corría la sonda de
+servicios por SSH y el socket no se lee sin ese grupo
+—, pero el precio era el que la revisión de esa noche
+nombró sin rebaja: el grupo docker equivale a root en
+todo el anfitrión, no solo dentro de los contenedores.
+El sellado (fallo de Esequiel, vía del recolector, no
+sondas con sudoers): la sonda la corre ahora el
+**recolector en la propia Legion, como root**, cada
+minuto, y deja su salida en
+`/Igor/instantaneas/servicios-vigente.json`; el brazo
+solo lee ese archivo. La cuenta queda reducida a leer
+archivos y lanzar el recolector.
+
+    sudo cp deploy/igor-recolector-servicios.service deploy/igor-recolector-servicios.timer /etc/systemd/system/
+    sudo systemctl enable --now igor-recolector-servicios.timer
+
+En una instalación que ya tenía el grupo, el retiro es
+un paso de campo, tras desplegar el recolector nuevo y
+ver la primera instantánea:
+
+    sudo gpasswd -d igor docker
+    id igor   # igor y _ssh, nada más
 
 La llave pública de Igor (`clave_igor.pub`, la de la
 sección anterior) se instala en su `authorized_keys`:

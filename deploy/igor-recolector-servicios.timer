@@ -1,0 +1,15 @@
+# Cada minuto: el pulso de los servicios nunca tiene
+# más de un minuto de edad cuando el brazo lo lee. Es
+# un temporizador monotónico de intervalo corto — no
+# necesita calendario ni Persistent: si la Legion
+# estaba apagada, el pulso vuelve con el arranque.
+[Unit]
+Description=Recolector de Igor: pulso de servicios cada minuto
+
+[Timer]
+OnBootSec=60
+OnUnitActiveSec=60
+Unit=igor-recolector-servicios.service
+
+[Install]
+WantedBy=timers.target

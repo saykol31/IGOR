@@ -34,7 +34,12 @@ func (c *clienteJellyfin) get(ctx context.Context, ruta string, destino any) err
 	if err != nil {
 		return err
 	}
-	req.Header.Set("X-Emby-Token", c.llave)
+	// Jellyfin 12 retiró X-Emby-Token y ?api_key= (401 en
+	// todo, indistinguible de una llave mala): la llave
+	// viaja en la cabecera Authorization con el esquema
+	// MediaBrowser completo — verificado en vivo contra
+	// el 12.4.0 de la casa el 2026-12-05.
+	req.Header.Set("Authorization", "MediaBrowser Client=\"Igor Recolector\", Device=\"Legion\", DeviceId=\"igor-recolector\", Version=\"1.0\", Token=\""+c.llave+"\"")
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return err

@@ -19,7 +19,7 @@ func servidorJellyfinDeMentira(t *testing.T) *httptest.Server {
 	t.Helper()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/Library/VirtualFolders", func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("X-Emby-Token") != "llave-de-prueba" {
+		if !strings.Contains(r.Header.Get("Authorization"), `Token="llave-de-prueba"`) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}

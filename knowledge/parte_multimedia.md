@@ -37,6 +37,18 @@ expresión — y fue un informe de Jellyfin inventado por
 el cerebro, en diciembre, el que enseñó a la casa lo
 que cuesta dejar un dato en manos de la prosa.
 
+## La autenticación en Jellyfin 12
+La llave se crea en el panel (Avanzado → Claves API) y
+vive en `/Igor/jellyfin.key`. Ojo con la trampa de la
+versión 12: retiró los esquemas viejos (`X-Emby-Token`
+y `?api_key=`) y responde 401 a todo con ellos —
+**indistinguible de una llave mala**, aunque la llave
+esté registrada y sea exacta. La forma que acepta es
+la cabecera `Authorization` con el esquema MediaBrowser
+completo (`Client`, `Device`, `DeviceId`, `Version`,
+`Token`). Cazado en el campo el 2026-12-05: dos llaves
+buenas «fallaron» antes de dar con el esquema.
+
 ## Límites y leyes que la gobiernan
 El parte es el conteo del último inventario procesado,
 con su fecha a la vista: entre inventario e inventario

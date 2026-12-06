@@ -75,6 +75,9 @@ func TestPreguntaDeConsumo(t *testing.T) {
 		"¿cuánto se consumió de corriente este ciclo?",
 		"¿cuál es el consumo de luz de ayer?",
 		"¿cuántos kwh se consumieron ayer?",
+		"¿cuánto se gasto de corriente ayer?",
+		"¿cuánto gasté de luz este ciclo?",
+		"¿cuánto se gastó de electricidad?",
 	}
 	no := []string{
 		"¿cuánto cuesta el servidor?",
@@ -82,6 +85,8 @@ func TestPreguntaDeConsumo(t *testing.T) {
 		"¿qué hora es?",
 		"¿cómo está la red?",
 		"¿cuánto espacio queda en el disco?",
+		"¿cuánto gasté en el servidor nuevo?",
+		"¿cuánto se gastó ayer en el mercado?",
 	}
 	for _, p := range sí {
 		if !preguntaDeConsumo(p) {

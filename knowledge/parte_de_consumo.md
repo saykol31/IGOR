@@ -3,7 +3,12 @@
 ## Qué hace
 La pregunta «¿cuánto se consumió ayer?» y su hermana
 «¿cuánto se ha consumido?» ya tienen ruta: la MEDULAR
-del consumo. El parte vigente (estado «consumo») se
+del consumo. La ruta conoce los dos verbos de la
+casa — consumir y gastar («¿cuánto se gastó de
+corriente ayer?», la forma que se le escapó en el
+campo el 2026-12-05): con «gastar» hace falta nombrar
+el dominio (la corriente, la luz, los kWh, el ciclo),
+porque gastar sin apellido puede ser dinero. El parte vigente (estado «consumo») se
 refresca en cada lectura — el brazo trae el CSV de la
 corriente de la Legion al preguntar — y se dice tal
 cual, sin pasar por el cerebro. Sin parte, la verdad

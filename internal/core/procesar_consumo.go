@@ -54,20 +54,37 @@ func (c *Coordinador) estadoDeConsumo(ctx context.Context) (string, error) {
 }
 
 // preguntaDeConsumo dice si el texto pregunta por el
-// consumo de la corriente: nombrar el consumo junto a
-// la corriente, la electricidad o la medida (ayer, el
-// ciclo, los kWh, el cuánto) es esta ruta. Sin la
-// palabra del consumo no hay ruta: «¿cuánto cuesta?»
-// no pregunta por la corriente.
+// consumo de la corriente. La casa pregunta con dos
+// verbos — consumir y gastar («¿cuánto se gastó de
+// corriente ayer?», la forma que la ruta no cazó en el
+// campo el 2026-12-05) — y la ruta conoce los dos:
+// con «consum», basta la corriente, la electricidad o
+// la medida (ayer, el ciclo, los kWh, el cuánto); con
+// «gast», hace falta nombrar el dominio (la corriente,
+// la luz, los kWh, el ciclo), porque gastar sin
+// apellido puede ser dinero. Sin verbo no hay ruta:
+// «¿cuánto cuesta?» no pregunta por la corriente.
 func preguntaDeConsumo(minusculas string) bool {
-	if !strings.Contains(minusculas, "consum") {
-		return false
-	}
-	for _, p := range []string{"corriente", "electricidad", "luz", "kwh",
-		"ayer", "ciclo", "cuánto", "cuanto"} {
+	dominio := false
+	for _, p := range []string{"corriente", "electricidad", "luz", "kwh", "ciclo"} {
 		if strings.Contains(minusculas, p) {
+			dominio = true
+			break
+		}
+	}
+	if strings.Contains(minusculas, "consum") {
+		if dominio {
 			return true
 		}
+		for _, p := range []string{"ayer", "cuánto", "cuanto"} {
+			if strings.Contains(minusculas, p) {
+				return true
+			}
+		}
+		return false
+	}
+	if strings.Contains(minusculas, "gast") {
+		return dominio
 	}
 	return false
 }

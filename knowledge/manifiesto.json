@@ -420,7 +420,7 @@
     "AnotarNota"
    ],
    "termino": "cuaderno",
-   "huella": "952527003e358b68fad8cc6f58ed2ad893ff5ab2dfa7df699e2ea01a0765749d"
+   "huella": "7f7d3c8469d3f0931016e0cbfb5cc3263273157296d1587dabfd928a02260e77"
   },
   {
    "nombre": "ejecucion_de_planes",
@@ -450,7 +450,7 @@
     "ProhibidoElComando"
    ],
    "termino": "fail-closed",
-   "huella": "ae73f5da64162bcf3218a0072b74c453115bf1bad5a68ae0e32c3e076ace2bda"
+   "huella": "d6e31714943111865c31db9657f9f01c6f72ebdfd276ffbe399b207a194a13d6"
   },
   {
    "nombre": "vigilias_de_revision",
@@ -482,7 +482,7 @@
     "AnotarMensajeConEpoca"
    ],
    "termino": "cercado",
-   "huella": "1c5b1826f70907d5b1614aa1a05d9711da8dd0cdbad7a1662341223a088ff79a"
+   "huella": "8116a3728c1d646bf75c7ae879cc43e99ad6fa4c2cdf0a3d495a26510e518937"
   },
   {
    "nombre": "ejecucion_del_ingreso",
@@ -546,7 +546,7 @@
    ],
    "termino": "integridad",
    "tipo": "sistema",
-   "huella": "f5fd72d1dc2d2905830f4b2683073fa9ca894d6c769900bfe35c9cb6cf9eaca6"
+   "huella": "69293924b0608ff5a4df4536ad137dcbc15201c92993d63f2db1f35d2da5f8cf"
   },
   {
    "nombre": "parte_multimedia",
@@ -565,6 +565,19 @@
    "termino": "multimedia",
    "tipo": "sistema",
    "huella": "4cb98020376492a04d0c09ba9a3c49d5c22ceaf9cc38f6e1a3c918096b5237e1"
+  },
+  {
+   "nombre": "indice_sobrio",
+   "pagina": "indice_sobrio.md",
+   "archivos": [
+    "internal/memory/memory.go"
+   ],
+   "simbolos": [
+    "Buscar"
+   ],
+   "termino": "indice",
+   "tipo": "sistema",
+   "huella": "d0d882efcb49bf7519f706c2214ab4adfd4bd2a2e8a17d841814764f0916e6e4"
   }
  ]
 }

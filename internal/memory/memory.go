@@ -229,7 +229,18 @@ func indexarEn(ctx context.Context, db *sql.DB, clase, ref, texto string) error 
 	return err
 }
 
-// Buscar consulta el índice FTS5 y devuelve los mejores hallazgos.
+// Buscar consulta el índice FTS5 y devuelve los hallazgos
+// por ORDEN DE AUTORIDAD antes que por rango de texto: los
+// hechos pesan más que las notas, las notas más que los
+// documentos, y los mensajes — la conversación, incluidas
+// las respuestas del propio Igor — van últimos. Es la ley
+// de la capa de memoria: una respuesta, acertada o no, no
+// es conocimiento; si el rango de texto mandara solo, una
+// negativa larga y repetida enterraría al hecho seco que
+// la desmiente (visto en el campo el 2026-12-05 con la IP
+// de la Surface: cuatro «no se conoce» del propio Igor
+// rankeaban sobre el hecho que la trae). Dentro de cada
+// clase manda el rango FTS de siempre.
 func (a *Almacen) Buscar(ctx context.Context, consulta string, limite int) ([]ResultadoBusqueda, error) {
 	if limite <= 0 {
 		limite = 10
@@ -239,7 +250,13 @@ func (a *Almacen) Buscar(ctx context.Context, consulta string, limite int) ([]Re
 		return nil, nil
 	}
 	filas, err := a.db.QueryContext(ctx,
-		`SELECT kind, ref_id, content FROM search_index WHERE search_index MATCH ? ORDER BY rank LIMIT ?`,
+		`SELECT kind, ref_id, content FROM search_index WHERE search_index MATCH ?
+		 ORDER BY CASE kind
+		   WHEN 'hecho' THEN 0
+		   WHEN 'nota' THEN 1
+		   WHEN 'documento' THEN 2
+		   ELSE 3
+		 END, rank LIMIT ?`,
 		consultaFTS(consulta), limite)
 	if err != nil {
 		return nil, err

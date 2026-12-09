@@ -9,14 +9,14 @@
   },
   "cerebros": {
     "principal": {
-      "maquina": "Legion",
-      "extremo": "http://omv.tail7e6858.ts.net:8081",
-      "papel": "Residente en el servidor, disponible en la LAN."
-    },
-    "suplente": {
       "maquina": "MSI",
       "extremo": "http://127.0.0.1:8080",
-      "papel": "En la RTX 3050 de la mesa: piensa cuando la Legion no responde."
+      "papel": "En la RTX 3050 de la mesa: el cerebro de todos los días, en la misma caja donde Igor vive."
+    },
+    "suplente": {
+      "maquina": "Legion",
+      "extremo": "http://omv.tail7e6858.ts.net:8081",
+      "papel": "Respaldo en el servidor: piensa cuando la MSI no responde."
     },
     "eleccion": "La elección del cerebro activo es configuración y arrendamiento (internal/core/lease.go), no código."
   },

@@ -86,10 +86,25 @@ type ClienteQwen struct {
 
 	// validados guarda el veredicto de identidad por extremo
 	// (B-05): qué modelo sirve cada cerebro se pregunta una
-	// vez, no en cada pensamiento.
+	// vez, no en cada pensamiento. El veredicto afirmativo
+	// dura lo que dure el proceso; el negativo caduca (ver
+	// reintentoIdentidad): un extremo cotejado cuando aún
+	// no había nacido no queda condenado de por vida.
 	muVal     sync.Mutex
-	validados map[string]bool
+	validados map[string]veredictoIdentidad
 }
+
+// veredictoIdentidad es el cotejo B-05 de un extremo y
+// el instante en que se hizo.
+type veredictoIdentidad struct {
+	valido   bool
+	instante time.Time
+}
+
+// reintentoIdentidad es la caducidad del veredicto
+// negativo. Es variable y no constante para que las
+// pruebas puedan acortarla sin dormir un minuto.
+var reintentoIdentidad = time.Minute
 
 // NuevoClienteQwen crea el cliente con su orden de preferencia.
 func NuevoClienteQwen(cfg *ConfigModelos) *ClienteQwen {
@@ -97,7 +112,7 @@ func NuevoClienteQwen(cfg *ConfigModelos) *ClienteQwen {
 		cfg:       cfg,
 		http:      &http.Client{Timeout: 10 * time.Minute},
 		orden:     []Extremo{cfg.Cerebros.Principal, cfg.Cerebros.Suplente},
-		validados: map[string]bool{},
+		validados: map[string]veredictoIdentidad{},
 	}
 }
 
@@ -148,6 +163,10 @@ func (c *ClienteQwen) Pensar(ctx context.Context, p Peticion) (Respuesta, error)
 		if err == nil {
 			return resp, nil
 		}
+		// El que dejó de responder pierde la confianza
+		// guardada: antes del próximo pensamiento se le
+		// vuelve a cotejar la identidad (B-05).
+		c.invalidarVeredicto(ext)
 		ultimoError = err
 	}
 	return Respuesta{}, fmt.Errorf("ningún cerebro respondió: %w", ultimoError)
@@ -299,12 +318,16 @@ func (c *ClienteQwen) contextoServido(ctx context.Context, ext Extremo) int {
 // (B-05): sirve el modelo declarado — nombre y
 // cuantización — y, si su /props lo rinde, con al menos el
 // contexto declarado (la arena presupuesta sobre él). El
-// veredicto se cachea por extremo.
+// veredicto se cachea por extremo: el afirmativo, mientras
+// el proceso viva; el negativo, solo hasta que caduca su
+// plazo — un cerebro que nace tarde, o que servía otro
+// modelo y se corrigió, merece que se le pregunte otra vez.
 func (c *ClienteQwen) extremoValido(ctx context.Context, ext Extremo) bool {
 	c.muVal.Lock()
-	if v, ok := c.validados[ext.Extremo]; ok {
+	if v, ok := c.validados[ext.Extremo]; ok &&
+		(v.valido || time.Since(v.instante) < reintentoIdentidad) {
 		c.muVal.Unlock()
-		return v
+		return v.valido
 	}
 	c.muVal.Unlock()
 
@@ -319,9 +342,18 @@ func (c *ClienteQwen) extremoValido(ctx context.Context, ext Extremo) bool {
 		}
 	}
 	c.muVal.Lock()
-	c.validados[ext.Extremo] = valido
+	c.validados[ext.Extremo] = veredictoIdentidad{valido: valido, instante: time.Now()}
 	c.muVal.Unlock()
 	return valido
+}
+
+// invalidarVeredicto olvida el cotejo de un extremo: el
+// que dejó de responder pierde la confianza guardada y se
+// le vuelve a cotejar antes del próximo pensamiento.
+func (c *ClienteQwen) invalidarVeredicto(ext Extremo) {
+	c.muVal.Lock()
+	delete(c.validados, ext.Extremo)
+	c.muVal.Unlock()
 }
 
 // modeloCoincide coteja el modelo servido contra el

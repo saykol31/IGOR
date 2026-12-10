@@ -144,6 +144,22 @@ func Arrancar(dirBase string) (*Igor, error) {
 		cancelar: cancelar,
 	}
 	coordinador.FijarDataset(ds)
+
+	// El cerebro primitivo (rebanada 4): el arranque lo
+	// construye del entorno, como el brazo — la variable
+	// IGOR_PRIMITIVO_PESOS nombra el archivo de pesos; sin
+	// nombre o con pesos que no cargan, el servicio nace
+	// ausente y se declara por la bitácora: la casa sigue
+	// por médula, como hasta hoy, sin cambiar de conducta.
+	rutaPrimitivo := os.Getenv("IGOR_PRIMITIVO_PESOS")
+	primitivo := brain.NuevoServicioPrimitivo(rutaPrimitivo)
+	coordinador.FijarPrimitivo(primitivo)
+	primitivo.Iniciar()
+	if primitivo.Presente() {
+		log.Info("cerebro primitivo: presente (pesos %s)", rutaPrimitivo)
+	} else {
+		log.Aviso("cerebro primitivo: ausente; la casa sigue por médula")
+	}
 	ig.Monitor = monitor.NuevoMonitor(log, ig.Salud, nil, 0)
 	// La vigía del contador de la corriente: nace solo si el
 	// entorno nombra el binario (IGOR_CONTADOR_BIN y su
@@ -278,6 +294,7 @@ func getenv(clave, defecto string) string {
 // trabajador, se agota el cauce del cerebro y se cierra la memoria.
 func (i *Igor) Cerrar() {
 	i.Log.Info("Igor se acuesta: apagado ordenado")
+	i.Coordinador.DetenerPrimitivo()
 	i.cancelar()
 	i.wg.Wait()
 	_ = i.Memoria.Cerrar()

@@ -53,3 +53,11 @@ darlo de alta es escribir su viñeta en la libreta. Quien
 suplante nombre y MAC de un aparato conocido lo engaña:
 este vigía dice quién entró con la contraseña de la casa;
 cerrar la puerta es otro oficio.
+
+## Nota de la rebanada 4 del primitivo (2026-12-09)
+internal/core/lifecycle.go, donde nace esta capacidad,
+construye ahora también el servicio del cerebro primitivo
+desde el entorno (IGOR_PRIMITIVO_PESOS), lo levanta al
+arrancar y lo detiene en el apagado ordenado. La conducta
+de esta página no cambia; el órgano nuevo tiene su propia
+página (cerebro_primitivo.md).

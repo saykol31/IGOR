@@ -44,3 +44,11 @@ determinista; la voz es del modelo, pero habla desde la
 observación que la mano le puso delante — nunca desde su
 entrenamiento. Dos servicios nombrados no son «uno en
 concreto»: esa pregunta recibe el tablero.
+
+## Nota de la rebanada 4 del primitivo (2026-12-09)
+internal/core/coordinator.go, donde vive esta capacidad,
+guarda ahora también el servicio del cerebro primitivo
+que el coordinador atiende por la puerta de la formación
+reticular (FijarPrimitivo, ClasificarEvento). La conducta
+de esta página no cambia; el órgano nuevo tiene su propia
+página (cerebro_primitivo.md).

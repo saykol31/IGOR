@@ -60,6 +60,12 @@ type Coordinador struct {
 	// adaptador del futuro. Se conecta al arrancar
 	// (FijarDataset); sin él, marcar devuelve error.
 	dataset *memory.Dataset
+
+	// El servicio del cerebro primitivo (rebanada 4): la
+	// formación reticular es su única puerta. Se conecta
+	// al arrancar (FijarPrimitivo); sin él, todo
+	// acontecimiento cae al respaldo de la médula.
+	primitivo *brain.ServicioPrimitivo
 }
 
 // NuevoCoordinador crea el coordinador y lee la identidad de la

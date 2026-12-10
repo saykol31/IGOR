@@ -237,7 +237,7 @@
         "servicioNombrado"
       ],
       "termino": "veredicto",
-      "huella": "69b500ec97e659337373f469095988b38d68878ea4b6143862737f647c2a4cfe"
+      "huella": "4f1b11b9e393af7b5abdb276a06d01f10b77efe736b8c52bac5c06f5c09eef38"
     },
     {
       "nombre": "degradacion_sin_cerebro",
@@ -250,7 +250,7 @@
         "Sin cerebro, informe básico"
       ],
       "termino": "básico",
-      "huella": "be36ea97c464d3f64604326454f3c1e03f7ebb9fcbbece8ab8279bc7086cb2e9"
+      "huella": "931bdf0cdb44e6788c237f1219689795edc1788dbb6bf3dd76bb1d2aab3df1ac"
     },
     {
       "nombre": "instantaneas",
@@ -360,7 +360,7 @@
         "ImportarMD"
       ],
       "termino": "contextual",
-      "huella": "6f1cb0554c699ced90986e2ce52f7e491ecf63d4224f9f41ac2e11fafd8a952e"
+      "huella": "d69d7dbe146844547d4943a3337eb6927eb8328efd551648d67830b6069992bf"
     },
     {
       "nombre": "parte_vigente_de_fotos",
@@ -375,7 +375,7 @@
         "preguntaDeFotos"
       ],
       "termino": "parte vigente",
-      "huella": "12e678d497a2341c1477e4a8743efdbd5aae49ef68482071f62108771249756f"
+      "huella": "4390b8c2cb8fbd1988dfdafee4a90d1b3cba0ca6421e68f84f516ff2f98387cd"
     },
     {
       "nombre": "la_ley_del_libro",
@@ -403,7 +403,7 @@
         "clasificarCenso"
       ],
       "termino": "vigía de la red",
-      "huella": "648014e16cb0c8620ea2797410a5ee1943b22377d2b072eeed4bebfb4847841a"
+      "huella": "5874c794249448da77d811e567761bf3d536649f5f0fad65738cf8a17b3096cb"
     },
     {
       "nombre": "notas_de_igor",
@@ -420,7 +420,7 @@
         "AnotarNota"
       ],
       "termino": "cuaderno",
-      "huella": "8b86f1474d685c3b2b1daec549fe8aa76c5fa596c5dbdc5faa02a13f7d754a0f"
+      "huella": "cee62cb5a91b15654ba43d7ce745b5399bce65def833f10920ddda462980dc5c"
     },
     {
       "nombre": "ejecucion_de_planes",
@@ -482,7 +482,7 @@
         "AnotarMensajeConEpoca"
       ],
       "termino": "cercado",
-      "huella": "121ead22f846143c25417e12ef8c7a3dc181981d5ff0d1549aa93447d5e910a3"
+      "huella": "85860940d695f19ce4981dcf846dc813e29cdd319deb0b4dd455985ece793e30"
     },
     {
       "nombre": "ejecucion_del_ingreso",
@@ -564,7 +564,7 @@
       ],
       "termino": "multimedia",
       "tipo": "sistema",
-      "huella": "212914c295e9046e7c455228746de72c874e529454ef0e11bb8fd566c340e911"
+      "huella": "048585a6897df0d27c1b47e991a8bbfed4dc94e83b5abbe5691d31174762ea3a"
     },
     {
       "nombre": "indice_sobrio",
@@ -614,6 +614,28 @@
         "knowledge/parte_de_consumo.md"
       ],
       "huella": "3600918a04bf7b95c695d97e68ae8698af49ce2a68c39d9f93ec1afb64693cad"
+    },
+    {
+      "nombre": "cerebro_primitivo",
+      "tipo": "sistema",
+      "pagina": "cerebro_primitivo.md",
+      "archivos": [
+        "internal/brain/primitivo.go",
+        "internal/brain/primitivo_mlp.go",
+        "internal/brain/primitivo_atencion.go",
+        "internal/brain/primitivo_transformer.go",
+        "internal/brain/primitivo_pesos.go",
+        "internal/brain/primitivo_servicio.go",
+        "internal/core/primitivo.go"
+      ],
+      "simbolos": [
+        "ServicioPrimitivo",
+        "ClasificarEvento",
+        "VeredictoRespaldoMedula",
+        "CargarPRIM"
+      ],
+      "termino": "reticular",
+      "huella": "4576abd22be74cdf0f521acca64bed11cd5569ee55830617b2b1416706a7ec80"
     }
   ]
 }

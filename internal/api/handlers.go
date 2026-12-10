@@ -31,6 +31,7 @@ func (s *Servidor) manejarSalud(w http.ResponseWriter, r *http.Request) {
 		"vivo":      true,
 		"memoria":   salud.MemoriaOK,
 		"cerebro":   salud.Cerebro,
+		"primitivo": salud.Primitivo,
 		"servicio":  "igor",
 		"servicios": salud.Servicios,
 	})

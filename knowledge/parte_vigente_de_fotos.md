@@ -70,3 +70,11 @@ repara solo cualquier ausencia, y el error dicho en la
 bitácora, nunca tragado. La lección general de la casa:
 anunciar no es guardar — un aviso dice que algo pasó;
 el estado guardado es lo que lo prueba.
+
+## Nota de la rebanada 4 del primitivo (2026-12-09)
+internal/core/coordinator.go, donde vive esta capacidad,
+guarda ahora también el servicio del cerebro primitivo
+que el coordinador atiende por la puerta de la formación
+reticular (FijarPrimitivo, ClasificarEvento). La conducta
+de esta página no cambia; el órgano nuevo tiene su propia
+página (cerebro_primitivo.md).

@@ -23,3 +23,11 @@ La nota no avisa: no es una alerta ni un acuse, es memoria. Escribirla no interr
 ## Límites y leyes
 
 La nota nace de una observación o de la palabra de Esequiel, nunca de una invención del modelo: el modelo no tiene manos, y esta es una mano más, con su puerta — el modelo puede expresar una nota que el sistema escribió, no escribirla él. La clase «nota» está separada de «mensaje» a propósito: ninguna nota vuelve a la ventana como precedente disfrazado, la cámara de eco que se cerró con la hora. Una nota no se renueva como un documento: cada una es suya, con su sello; si una nota resulta mala, se extirpa por su frase con la cirugía del reloj, como cualquier invención que echa raíz.
+
+## Nota de la rebanada 4 del primitivo (2026-12-09)
+internal/core/coordinator.go, donde vive esta capacidad,
+guarda ahora también el servicio del cerebro primitivo
+que el coordinador atiende por la puerta de la formación
+reticular (FijarPrimitivo, ClasificarEvento). La conducta
+de esta página no cambia; el órgano nuevo tiene su propia
+página (cerebro_primitivo.md).

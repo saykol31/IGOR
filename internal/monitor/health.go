@@ -12,7 +12,8 @@ import (
 // la base de la memoria, el cerebro y Jellyfin.
 type SaludCasa struct {
 	MemoriaOK bool                `json:"memoria_ok"`
-	Cerebro   string              `json:"cerebro"` // extremo que responde, o ""
+	Cerebro   string              `json:"cerebro"`   // extremo que responde, o ""
+	Primitivo string              `json:"primitivo"` // "presente" o "ausente": la propiocepción del primitivo (rebanada 4)
 	Servicios []contrato.Servicio `json:"servicios"`
 }
 

@@ -57,3 +57,11 @@ es una lectura en vivo, es el estado fijado. La llave
 de la API vive fuera del repositorio y del chat, en el
 archivo de la Legion con permisos de dueño, como la de
 Immich.
+
+## Nota de la rebanada 4 del primitivo (2026-12-09)
+internal/core/coordinator.go, donde vive esta capacidad,
+guarda ahora también el servicio del cerebro primitivo
+que el coordinador atiende por la puerta de la formación
+reticular (FijarPrimitivo, ClasificarEvento). La conducta
+de esta página no cambia; el órgano nuevo tiene su propia
+página (cerebro_primitivo.md).

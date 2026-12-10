@@ -38,3 +38,11 @@ cuenta — y lo guarda como aprendizaje, hasta el día en que
 pueda hacerlo por sí solo. La autoridad de las tareas vivas
 de Igor es la base **SQLite**, nunca un archivo Markdown:
 ningún .md le da órdenes a Igor.
+
+## Nota de la rebanada 4 del primitivo (2026-12-09)
+internal/core/lifecycle.go, donde nace esta capacidad,
+construye ahora también el servicio del cerebro primitivo
+desde el entorno (IGOR_PRIMITIVO_PESOS), lo levanta al
+arrancar y lo detiene en el apagado ordenado. La conducta
+de esta página no cambia; el órgano nuevo tiene su propia
+página (cerebro_primitivo.md).

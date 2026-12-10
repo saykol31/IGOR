@@ -71,5 +71,13 @@ func (i *Igor) Salud(ctx context.Context) monitor.SaludCasa {
 	} else {
 		s.Servicios = append(s.Servicios, monitor.VeredictoJellyfin(monitor.ChequeoJellyfin(ctx, i.URLJellyfin), nil))
 	}
+	// La propiocepción del primitivo (rebanada 4): el
+	// pulso lo declara junto al cerebro mayor — presente
+	// o ausente, siempre con nombre.
+	if i.Coordinador != nil {
+		s.Primitivo = i.Coordinador.EstadoPrimitivo()
+	} else {
+		s.Primitivo = "ausente"
+	}
 	return s
 }

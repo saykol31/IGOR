@@ -1,0 +1,28 @@
+{"tipo":"sistema","origen":"recolector-servicios","texto":"El NAS funciona normalmente","clase":"normal","avisa":false,"motor":false,"etiqueta":"esequiel"}
+{"tipo":"sistema","origen":"recolector-servicios","texto":"Instantánea del censo sin novedad","clase":"normal","avisa":false,"motor":false,"etiqueta":"esequiel"}
+{"tipo":"sistema","origen":"recolector-servicios","texto":"El NAS sigue en línea","clase":"normal","avisa":false,"motor":false,"etiqueta":"esequiel"}
+{"tipo":"sistema","origen":"recolector-servicios","texto":"Todo en orden en el servidor","clase":"normal","avisa":false,"motor":false,"etiqueta":"esequiel"}
+{"tipo":"correo","origen":"poste","texto":"Llegó un correo de Newegg","clase":"correo","avisa":false,"motor":false,"etiqueta":"esequiel"}
+{"tipo":"correo","origen":"poste","texto":"Entró un correo de Amazon al buzón","clase":"correo","avisa":false,"motor":false,"etiqueta":"esequiel"}
+{"tipo":"correo","origen":"poste","texto":"Llegó un correo de TXU","clase":"correo","avisa":false,"motor":false,"etiqueta":"esequiel"}
+{"tipo":"correo","origen":"poste","texto":"Correo nuevo en el buzón","clase":"correo","avisa":false,"motor":false,"etiqueta":"esequiel"}
+{"tipo":"disco","origen":"recolector-disco","texto":"El G-DRIVE llegó al 77%","clase":"disco-limite","avisa":true,"motor":false,"etiqueta":"esequiel"}
+{"tipo":"disco","origen":"recolector-disco","texto":"El G-DRIVE llegó al 88%","clase":"disco-limite","avisa":true,"motor":false,"etiqueta":"esequiel"}
+{"tipo":"disco","origen":"recolector-disco","texto":"Disco próximo al límite en el NAS","clase":"disco-limite","avisa":true,"motor":false,"etiqueta":"esequiel"}
+{"tipo":"disco","origen":"recolector-disco","texto":"El disco del NAS está al 91%","clase":"disco-limite","avisa":true,"motor":false,"etiqueta":"esequiel"}
+{"tipo":"servicio","origen":"recolector-servicios","texto":"La Legion no responde","clase":"servicio-caido","avisa":true,"motor":false,"etiqueta":"esequiel"}
+{"tipo":"servicio","origen":"recolector-servicios","texto":"El servicio Jellyfin no responde","clase":"servicio-caido","avisa":true,"motor":false,"etiqueta":"esequiel"}
+{"tipo":"servicio","origen":"recolector-servicios","texto":"Poste no responde","clase":"servicio-caido","avisa":true,"motor":false,"etiqueta":"esequiel"}
+{"tipo":"servicio","origen":"recolector-servicios","texto":"Un servicio autorizado dejó de responder","clase":"servicio-caido","avisa":true,"motor":false,"etiqueta":"esequiel"}
+{"tipo":"orden","origen":"ventana","texto":"¿qué hago con el disco de 10 TB?","clase":"anomalia","avisa":true,"motor":true,"etiqueta":"esequiel"}
+{"tipo":"orden","origen":"ventana","texto":"¿debo comprar el disco ahora o esperar?","clase":"anomalia","avisa":true,"motor":true,"etiqueta":"esequiel"}
+{"tipo":"red","origen":"recolector-red","texto":"Apareció un dispositivo desconocido en la red","clase":"anomalia","avisa":true,"motor":true,"etiqueta":"esequiel"}
+{"tipo":"sistema","origen":"recolector","texto":"Hay un consumo que no cuadra","clase":"anomalia","avisa":true,"motor":true,"etiqueta":"esequiel"}
+{"tipo":"motor","origen":"failover","texto":"Qwen principal caído","clase":"motor-caido","avisa":true,"motor":false,"etiqueta":"esequiel"}
+{"tipo":"motor","origen":"failover","texto":"Qwen no responde en la MSI","clase":"motor-caido","avisa":true,"motor":false,"etiqueta":"esequiel"}
+{"tipo":"motor","origen":"failover","texto":"El motor principal dejó de responder","clase":"motor-caido","avisa":true,"motor":false,"etiqueta":"esequiel"}
+{"tipo":"motor","origen":"failover","texto":"llama-server no responde","clase":"motor-caido","avisa":true,"motor":false,"etiqueta":"esequiel"}
+{"tipo":"orden","origen":"ventana","texto":"Anota: el DVR queda con la IP fija","clase":"medula","avisa":true,"motor":false,"etiqueta":"esequiel"}
+{"tipo":"orden","origen":"ventana","texto":"¿cuánto se gastó de corriente ayer?","clase":"medula","avisa":true,"motor":false,"etiqueta":"esequiel"}
+{"tipo":"orden","origen":"ventana","texto":"¿cuántas fotos hay?","clase":"medula","avisa":true,"motor":false,"etiqueta":"esequiel"}
+{"tipo":"orden","origen":"ventana","texto":"¿cuánto falta para los 1.000 kWh?","clase":"medula","avisa":true,"motor":false,"etiqueta":"esequiel"}

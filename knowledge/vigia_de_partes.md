@@ -56,3 +56,10 @@ El correo tiene ahora su parte vigente, su ruta
 medular y su ingreso, espejo del de fotos. La
 conducta de esta página no cambia; el órgano
 nuevo tiene su propia página (parte_de_correo.md).
+
+## Nota del vigía del correo (2026-12-10)
+internal/core/lifecycle.go levanta ahora también
+el vigía del correo, piso 2 del circuito del
+correo. La conducta de esta página no cambia; el
+órgano nuevo tiene su propia página
+(vigia_de_correo.md).

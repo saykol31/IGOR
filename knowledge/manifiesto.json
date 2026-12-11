@@ -360,7 +360,7 @@
         "ImportarMD"
       ],
       "termino": "contextual",
-      "huella": "d773d133dbe5fa5f5033e5bfc151aef2644eef587f2d3a2fa38b53c8614a4dc0"
+      "huella": "a7f1ac908ffa2e1e64eb0abfc7f03e2c16acffb6b7a33528385c2df9a6925d88"
     },
     {
       "nombre": "parte_vigente_de_fotos",
@@ -403,7 +403,7 @@
         "clasificarCenso"
       ],
       "termino": "vigía de la red",
-      "huella": "1988fd8f1d6924ebcbc2e74df418d292fa456dbd5a906a84671489012ee2896c"
+      "huella": "77eb83c827b2845e2590ccf31b3d52f4f510321f6a217a807d3b2dbe3da044b5"
     },
     {
       "nombre": "notas_de_igor",
@@ -650,7 +650,7 @@
         "juzgarPartes"
       ],
       "termino": "vigía de partes",
-      "huella": "c225759657470d27b3d9a162432df8d37893473e6ee95aed5f5c1207b20dbd73"
+      "huella": "83d6fe62fabbbda231c4081737cfa8640c3061cdac502158e86befdd3d1cbfa6"
     },
     {
       "nombre": "remoto.correo",
@@ -681,6 +681,23 @@
       ],
       "termino": "parte vigente del correo",
       "huella": "3cacbe1677d1ba159f230f2977f3ca83c7090fe6a7ee2f0f1b0dbbc353c0384b"
+    },
+    {
+      "nombre": "vigia_de_correo",
+      "tipo": "vigia",
+      "pagina": "vigia_de_correo.md",
+      "archivos": [
+        "internal/core/vigia_correo.go",
+        "internal/tools/remote/remitentes.go",
+        "internal/core/lifecycle.go"
+      ],
+      "simbolos": [
+        "VigilarCorreo",
+        "juzgarRemitentes",
+        "ContarRemitentes"
+      ],
+      "termino": "vigía del correo",
+      "huella": "9cea421eaf72f450b51e0dc9cbcca70537da3fc958d349212df0ece8607fd073"
     }
   ]
 }

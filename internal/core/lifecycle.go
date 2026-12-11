@@ -209,6 +209,13 @@ func Arrancar(dirBase string) (*Igor, error) {
 	ig.wg.Add(1)
 	go func() { defer ig.wg.Done(); ig.Coordinador.VigilarPartes(ctx) }()
 
+	// El vigía del correo (fallo del 2026-12-10, piso 2
+	// del circuito del correo): remitente desconocido
+	// con 5 correos en 7 días propone su clasificación
+	// y espera el fallo; la libreta es REMITENTES.md.
+	ig.wg.Add(1)
+	go func() { defer ig.wg.Done(); ig.Coordinador.VigilarCorreo(ctx, cfg.DirMemoria()) }()
+
 	if cauce != nil {
 		ig.wg.Add(1)
 		go func() { <-ctx.Done(); cauce.Cerrar(); ig.wg.Done() }()

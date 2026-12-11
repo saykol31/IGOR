@@ -1,0 +1,24 @@
+{
+  "fecha": "2026-12-10T22:35:47-06:00",
+  "corpus": "primitivo-corpus/semilla.jsonl",
+  "corpus_sha256": "5b20ff74366fdd6170a63436cf0d255cc67724e31d7a0fdbc8c22ab1fc480502",
+  "ejemplos": 28,
+  "entrenados": 23,
+  "retenidos": 5,
+  "excluidos_cuarentena": 0,
+  "configuracion": {
+    "cabezas": 4,
+    "cabezas_kv": 2,
+    "capas": 2,
+    "intermedio": 128,
+    "oculto": 64,
+    "secuencia_max": 128
+  },
+  "perdida_inicial": 2.466629296497024,
+  "perdida_final": 0.0001021837171273883,
+  "examen": {
+    "tabla": "6/6",
+    "retenidas": "3/5"
+  },
+  "pesos": "primitivo-corpus/pesos.prim"
+}

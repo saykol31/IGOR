@@ -237,7 +237,7 @@
         "servicioNombrado"
       ],
       "termino": "veredicto",
-      "huella": "3c57de5ef27d7b343c5f6c82f7d55051b6d95530610436cc31e756e61bc2aa73"
+      "huella": "adbb3bc467ed212d4e8de5e1dda4c611a3d8a1a6bb700caf605ec901848da866"
     },
     {
       "nombre": "degradacion_sin_cerebro",
@@ -250,7 +250,7 @@
         "Sin cerebro, informe básico"
       ],
       "termino": "básico",
-      "huella": "e3df1f167ebad3f6432790ff901c37c25bb2b441634f5d5b6663e84ef13e7321"
+      "huella": "af5de43ed1fd9d99f94c2166d5dcf60efcada77b6154e03925389fbc6c26ab85"
     },
     {
       "nombre": "instantaneas",
@@ -375,7 +375,7 @@
         "preguntaDeFotos"
       ],
       "termino": "parte vigente",
-      "huella": "73b7646fbac06e86514d6a3fb46927e28c6ef6d1e65cdb959223b82a43568753"
+      "huella": "47a382ff0a5fc1be0091062fd5f4d4da34a983214ad389ad6a50831210822ce6"
     },
     {
       "nombre": "la_ley_del_libro",
@@ -420,7 +420,7 @@
         "AnotarNota"
       ],
       "termino": "cuaderno",
-      "huella": "07b1ddd6d4f7dbd41fd72ea16f3923fda18c3dc3fc45a4f038173de490b2d08a"
+      "huella": "1106ab2c6003cdb8470b9b576559f1576eb34f533fc40f8fdbcf9e3a63afbb9e"
     },
     {
       "nombre": "ejecucion_de_planes",
@@ -482,7 +482,7 @@
         "AnotarMensajeConEpoca"
       ],
       "termino": "cercado",
-      "huella": "578cfd9f60f671a1c0fc3b88bdd99a785d43d1092d2d390a74eeba53e27fbc80"
+      "huella": "dc68fe9b5ad5d68efe76c48a3ebead020ccdc1729a1c82ef8d3e908eaf8a459e"
     },
     {
       "nombre": "ejecucion_del_ingreso",
@@ -564,7 +564,7 @@
       ],
       "termino": "multimedia",
       "tipo": "sistema",
-      "huella": "911fdba4ecfcd25ac91c186c082a866595b9bd4f1b07762bf7ad8562165d333c"
+      "huella": "396d77951fa834bd378322d7406407bcd6e1983be1856e60e34de8e23fb5d130"
     },
     {
       "nombre": "indice_sobrio",
@@ -680,7 +680,7 @@
         "preguntaDeCorreo"
       ],
       "termino": "parte vigente del correo",
-      "huella": "3cacbe1677d1ba159f230f2977f3ca83c7090fe6a7ee2f0f1b0dbbc353c0384b"
+      "huella": "fd9372b5952b299f93ae5cd45bb29bcc5687fc1186fe8c5a25d2e6bfe3b4124a"
     },
     {
       "nombre": "vigia_de_correo",
@@ -698,6 +698,21 @@
       ],
       "termino": "vigía del correo",
       "huella": "9cea421eaf72f450b51e0dc9cbcca70537da3fc958d349212df0ece8607fd073"
+    },
+    {
+      "nombre": "salida_de_qbittorrent",
+      "tipo": "ruta",
+      "pagina": "salida_de_qbittorrent.md",
+      "archivos": [
+        "internal/core/tunel.go",
+        "internal/core/coordinator.go"
+      ],
+      "simbolos": [
+        "preguntaDeTunel",
+        "respuestaDeTunel"
+      ],
+      "termino": "sale por el túnel Proton",
+      "huella": "49e769e7ffd906b7da6ef59da11a9f0dbef79821701710153471f4e737549c88"
     }
   ]
 }

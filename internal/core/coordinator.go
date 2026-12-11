@@ -289,6 +289,14 @@ func (c *Coordinador) responder(ctx context.Context, pet Peticion, convID int64,
 			return "Aún no hay un parte vigente del correo: se fija cuando la mano cuenta los buzones y se procesa.", nil
 		}
 	}
+	// La salida de qBittorrent: cirugía del reloj del
+	// 2026-12-10. La IP de salida es volátil y el
+	// cerebro, sin el dato delante, inventaba una
+	// dirección local en cada batería. La ruta es
+	// medular: la sonda mide y la médula dice.
+	if preguntaDeTunel(minusculas) {
+		return c.respuestaDeTunel(ctx), nil
+	}
 	// La presencia en la red: su respuesta vive en el
 	// parte vigente del censo, como el conteo de fotos
 	// y el catálogo de Jellyfin — la ruta es medular

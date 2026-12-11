@@ -58,3 +58,10 @@ El correo tiene ahora su parte vigente, su ruta
 medular y su ingreso, espejo del de fotos. La
 conducta de esta página no cambia; el órgano
 nuevo tiene su propia página (parte_de_correo.md).
+
+## Nota de la salida de qBittorrent (2026-12-10)
+La pregunta por la IP de salida de qBittorrent
+tiene ahora su ruta medular, cirugía del reloj.
+La conducta de esta página no cambia; la ruta
+nueva tiene su propia página
+(salida_de_qbittorrent.md).

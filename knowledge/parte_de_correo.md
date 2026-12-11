@@ -32,3 +32,10 @@ momento en que la mano contó, con su fecha a la vista.
 La pregunta por la cuenta es medular; las órdenes sobre
 el correo — enviar, borrar, clasificar — van por otras
 rutas y otras cercas.
+
+## Nota de la salida de qBittorrent (2026-12-10)
+La pregunta por la IP de salida de qBittorrent
+tiene ahora su ruta medular, cirugía del reloj.
+La conducta de esta página no cambia; la ruta
+nueva tiene su propia página
+(salida_de_qbittorrent.md).

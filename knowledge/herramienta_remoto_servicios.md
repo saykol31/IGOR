@@ -27,3 +27,10 @@ de caídas verificadas son del monitor (dos fallos seguidos).
 Los servicios no viven en esta máquina: su estado se lee en la
 Legion o no se sabe. Bajo la ley de etapa, Igor observa y
 aprende; no actúa sobre los servicios por ella.
+
+## Nota de la mano del correo (2026-12-10)
+internal/tools/remote/remote.go registra ahora también
+la herramienta remoto.correo, que cuenta los buzones de
+poste en la Legion. La conducta de esta página no
+cambia; la mano nueva tiene su propia página
+(herramienta_remoto_correo.md).

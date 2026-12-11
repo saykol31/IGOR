@@ -82,6 +82,18 @@ func (b *Brazo) Registrar(r *tools.Registro) {
 			return tools.Resultado{Texto: textoServicios(lista), Datos: lista}, nil
 		},
 	})
+	r.DebeRegistrar(tools.HerramientaFunc{
+		NombreH:      "remoto.correo",
+		DescripcionH: "Cuenta los correos de cada buzón de la casa en poste (Legion): total, los de hoy y los sin leer. Úsala para responder cuántos correos hay; el correo vive en la Legion, no en esta máquina, y la cuenta sale de la mano, no de la memoria.",
+		PermisoH:     tools.PermisoLectura,
+		Funcion: func(ctx context.Context, _ tools.Argumentos) (tools.Resultado, error) {
+			lista, err := b.ContarCorreo(ctx)
+			if err != nil {
+				return tools.Resultado{}, err
+			}
+			return tools.Resultado{Texto: textoCorreo(lista), Datos: lista}, nil
+		},
+	})
 }
 
 // Resumen cuenta una instantánea en pocas líneas: lo que el cerebro

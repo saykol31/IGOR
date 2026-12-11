@@ -1,0 +1,33 @@
+package remote
+
+import "testing"
+
+// El examen de la mano del correo: la sonda se interpreta
+// línea a línea, lo ilegible se salta y la frase dice la
+// cuenta con el total de la casa.
+
+func TestInterpretarCorreo(t *testing.T) {
+	salida := "BUZON|yolaymis|40|5|2\n" +
+		"ruido de la sonda\n" +
+		"BUZON|ezekiel|123|34|7\n" +
+		"BUZON|roto|x|1|1\n"
+	lista := interpretarCorreo(salida)
+	if len(lista) != 2 || lista[0].Usuario != "ezekiel" || lista[1].Usuario != "yolaymis" {
+		t.Fatalf("cuenta mal interpretada: %+v", lista)
+	}
+	if lista[0].Total != 123 || lista[0].Hoy != 34 || lista[0].SinLeer != 7 {
+		t.Fatalf("números de ezekiel mal: %+v", lista[0])
+	}
+}
+
+func TestTextoCorreo(t *testing.T) {
+	texto := textoCorreo([]BuzonCorreo{
+		{Usuario: "ezekiel", Total: 123, Hoy: 34, SinLeer: 7},
+		{Usuario: "yolaymis", Total: 40, Hoy: 5, SinLeer: 2},
+	})
+	esperado := "Correo de la casa — ezekiel: 123 correos (hoy 34, sin leer 7); " +
+		"yolaymis: 40 correos (hoy 5, sin leer 2). Total: 163 correos (hoy 39, sin leer 9)."
+	if texto != esperado {
+		t.Fatalf("frase mal:\n%s\n%s", texto, esperado)
+	}
+}

@@ -183,7 +183,7 @@
         "remoto.servicios"
       ],
       "termino": "tablero",
-      "huella": "5a503c7251c0af42746b8b7acd28ad6abad7cac648ec03c6061caf10bb4daae5"
+      "huella": "14f1e6462c93185350b328b050d21a1f80ccbce6c22cc314fc0ee95e4663b5ba"
     },
     {
       "nombre": "remoto.instantaneas",
@@ -196,7 +196,7 @@
         "remoto.instantaneas"
       ],
       "termino": "atrasadas",
-      "huella": "5a503c7251c0af42746b8b7acd28ad6abad7cac648ec03c6061caf10bb4daae5"
+      "huella": "14f1e6462c93185350b328b050d21a1f80ccbce6c22cc314fc0ee95e4663b5ba"
     },
     {
       "nombre": "remoto.leer_instantanea",
@@ -209,7 +209,7 @@
         "remoto.leer_instantanea"
       ],
       "termino": "ilegible",
-      "huella": "5a503c7251c0af42746b8b7acd28ad6abad7cac648ec03c6061caf10bb4daae5"
+      "huella": "14f1e6462c93185350b328b050d21a1f80ccbce6c22cc314fc0ee95e4663b5ba"
     },
     {
       "nombre": "revision_de_la_casa",
@@ -651,6 +651,21 @@
       ],
       "termino": "vigía de partes",
       "huella": "a787698a33da4385102b5f52324380f651343e7d678903ec68b032c0ae9aaa4a"
+    },
+    {
+      "nombre": "remoto.correo",
+      "tipo": "herramienta",
+      "pagina": "herramienta_remoto_correo.md",
+      "archivos": [
+        "internal/tools/remote/correo.go",
+        "internal/tools/remote/remote.go"
+      ],
+      "simbolos": [
+        "ContarCorreo",
+        "interpretarCorreo"
+      ],
+      "termino": "remoto.correo",
+      "huella": "8e9ba842aa2c5812aeb2691b40a969c1a288d1efef0720c3203a486f8bee6638"
     }
   ]
 }

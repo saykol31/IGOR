@@ -25,3 +25,10 @@ lo juzga y avisa.
 Una instantánea ilegible se anota en la bitácora y se sigue con
 la siguiente: un parte roto no detiene la casa. Bajo la ley de
 etapa, Igor observa y aprende.
+
+## Nota de la mano del correo (2026-12-10)
+internal/tools/remote/remote.go registra ahora también
+la herramienta remoto.correo, que cuenta los buzones de
+poste en la Legion. La conducta de esta página no
+cambia; la mano nueva tiene su propia página
+(herramienta_remoto_correo.md).

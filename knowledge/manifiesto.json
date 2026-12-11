@@ -360,7 +360,7 @@
         "ImportarMD"
       ],
       "termino": "contextual",
-      "huella": "d69d7dbe146844547d4943a3337eb6927eb8328efd551648d67830b6069992bf"
+      "huella": "d773d133dbe5fa5f5033e5bfc151aef2644eef587f2d3a2fa38b53c8614a4dc0"
     },
     {
       "nombre": "parte_vigente_de_fotos",
@@ -375,7 +375,7 @@
         "preguntaDeFotos"
       ],
       "termino": "parte vigente",
-      "huella": "4390b8c2cb8fbd1988dfdafee4a90d1b3cba0ca6421e68f84f516ff2f98387cd"
+      "huella": "a03ca8e6fcf47241e8cbd087a85f19893c3e7e953f989ee11235f15a55176225"
     },
     {
       "nombre": "la_ley_del_libro",
@@ -403,7 +403,7 @@
         "clasificarCenso"
       ],
       "termino": "vigía de la red",
-      "huella": "5874c794249448da77d811e567761bf3d536649f5f0fad65738cf8a17b3096cb"
+      "huella": "1988fd8f1d6924ebcbc2e74df418d292fa456dbd5a906a84671489012ee2896c"
     },
     {
       "nombre": "notas_de_igor",
@@ -636,6 +636,21 @@
       ],
       "termino": "reticular",
       "huella": "4576abd22be74cdf0f521acca64bed11cd5569ee55830617b2b1416706a7ec80"
+    },
+    {
+      "nombre": "vigia_de_partes",
+      "tipo": "vigia",
+      "pagina": "vigia_de_partes.md",
+      "archivos": [
+        "internal/core/vigia_partes.go",
+        "internal/core/lifecycle.go"
+      ],
+      "simbolos": [
+        "VigilarPartes",
+        "juzgarPartes"
+      ],
+      "termino": "vigía de partes",
+      "huella": "a787698a33da4385102b5f52324380f651343e7d678903ec68b032c0ae9aaa4a"
     }
   ]
 }

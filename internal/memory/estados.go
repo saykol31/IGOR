@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 )
 
 // Los estados: el parte vigente de cada cosa — un solo
@@ -34,4 +35,27 @@ func (a *Almacen) Estado(ctx context.Context, clave string) (string, error) {
 		return "", nil
 	}
 	return texto, err
+}
+
+// EdadesDeEstados devuelve la fecha de actualización de
+// cada clave de la tabla de estados: la materia prima
+// del vigía de partes. Una fecha ilegible se salta, no
+// tumba la ronda.
+func (a *Almacen) EdadesDeEstados(ctx context.Context) (map[string]time.Time, error) {
+	filas, err := a.db.QueryContext(ctx, `SELECT clave, actualizado FROM estados`)
+	if err != nil {
+		return nil, err
+	}
+	defer filas.Close()
+	edades := map[string]time.Time{}
+	for filas.Next() {
+		var clave, actualizado string
+		if err := filas.Scan(&clave, &actualizado); err != nil {
+			return nil, err
+		}
+		if fecha, err := time.Parse(time.RFC3339, actualizado); err == nil {
+			edades[clave] = fecha
+		}
+	}
+	return edades, filas.Err()
 }

@@ -78,3 +78,11 @@ que el coordinador atiende por la puerta de la formación
 reticular (FijarPrimitivo, ClasificarEvento). La conducta
 de esta página no cambia; el órgano nuevo tiene su propia
 página (cerebro_primitivo.md).
+
+## Nota del vigía de partes (2026-12-10)
+internal/memory/estados.go expone ahora también las
+fechas de actualización de los estados
+(EdadesDeEstados), que el vigía de partes lee para
+medir la vejez de cada parte y proponer su ingreso.
+La conducta de esta página no cambia; el órgano nuevo
+tiene su propia página (vigia_de_partes.md).

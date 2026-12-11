@@ -202,6 +202,13 @@ func Arrancar(dirBase string) (*Igor, error) {
 	ig.wg.Add(1)
 	go func() { defer ig.wg.Done(); ig.Coordinador.VigilarRed(ctx, cfg.DirMemoria()) }()
 
+	// El vigía de partes (fallo del 2026-12-10, capa
+	// reverberante): juzga la edad de los partes al
+	// arrancar y cada hora; parte viejo propone su
+	// ingreso y espera el fallo, nunca ingresa solo.
+	ig.wg.Add(1)
+	go func() { defer ig.wg.Done(); ig.Coordinador.VigilarPartes(ctx) }()
+
 	if cauce != nil {
 		ig.wg.Add(1)
 		go func() { <-ctx.Done(); cauce.Cerrar(); ig.wg.Done() }()

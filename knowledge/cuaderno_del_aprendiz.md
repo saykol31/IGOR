@@ -46,3 +46,9 @@ desde el entorno (IGOR_PRIMITIVO_PESOS), lo levanta al
 arrancar y lo detiene en el apagado ordenado. La conducta
 de esta página no cambia; el órgano nuevo tiene su propia
 página (cerebro_primitivo.md).
+
+## Nota del vigía de partes (2026-12-10)
+internal/core/lifecycle.go levanta ahora también el
+vigía de partes (capa reverberante). La conducta de
+esta página no cambia; el órgano nuevo tiene su propia
+página (vigia_de_partes.md).

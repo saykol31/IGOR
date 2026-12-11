@@ -73,3 +73,10 @@ apt update solo para contar, nunca upgrade. La
 conducta de esta página no cambia; la pieza nueva
 tiene su propia página
 (parte_de_actualizaciones.md).
+
+## Nota de la captura de hechos (2026-12-11)
+El dictado del dueño sin «anota» tiene ahora su
+ruta: la médula propone guardarlo y escribe solo
+con su «bien». La conducta de esta página no
+cambia; la pieza nueva tiene su propia página
+(captura_de_hechos.md).

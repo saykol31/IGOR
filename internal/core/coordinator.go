@@ -228,6 +228,13 @@ func (c *Coordinador) responder(ctx context.Context, pet Peticion, convID int64,
 		}
 		return "Anotado. " + nota, nil
 	}
+	// La captura de hechos dictados: el dueño cuenta un
+	// hecho sin decir «anota» y la médula propone
+	// guardarlo; escribe solo con su «bien» (fallo del
+	// 2026-12-11: Atlas contado y no escrito).
+	if respuesta, capturado := c.capturarDictado(ctx, pet, texto, minusculas); capturado {
+		return respuesta, nil
+	}
 	// Lo cerrado: la revisión de la casa es siempre el mismo plan.
 	if strings.Contains(minusculas, "revisa") || strings.Contains(minusculas, "revisión") ||
 		strings.Contains(minusculas, "estado de la casa") || strings.Contains(minusculas, "cómo está la casa") ||

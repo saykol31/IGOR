@@ -237,7 +237,7 @@
         "servicioNombrado"
       ],
       "termino": "veredicto",
-      "huella": "48a688408373b119ac2fdbe4120c7e40acc0ef1daefea63e855ffe7199df2944"
+      "huella": "3741fe15cc17ee72583b374213acdc02fa96d27b37b712e8a4a07e70f66b6017"
     },
     {
       "nombre": "degradacion_sin_cerebro",
@@ -250,7 +250,7 @@
         "Sin cerebro, informe básico"
       ],
       "termino": "básico",
-      "huella": "a06de3368cece0c65271314beb14db496c67d43b4a1da623646bbd4eea474804"
+      "huella": "f2cfc969e29bd9c8da2d85a4be6785521e68be71261f7233809de57c2cc20cdb"
     },
     {
       "nombre": "instantaneas",
@@ -375,7 +375,7 @@
         "preguntaDeFotos"
       ],
       "termino": "parte vigente",
-      "huella": "4b9bc43bc88d95e9385bb304c34b7af295f150d8595de47866a36eb126bc5b72"
+      "huella": "78ca073446a9a84d5419b0c7a77a80972bda7bef869529cbbd0fed0acce5354a"
     },
     {
       "nombre": "la_ley_del_libro",
@@ -420,7 +420,7 @@
         "AnotarNota"
       ],
       "termino": "cuaderno",
-      "huella": "7077420b8c43fcba6273cf2d5bf7c00dc78460f4dd35cf116eb1e68ac117c35a"
+      "huella": "d72b953494ea138c255c456c0729fa55424bf75ffba6dddbb6895c3ee5ce06cc"
     },
     {
       "nombre": "ejecucion_de_planes",
@@ -482,7 +482,7 @@
         "AnotarMensajeConEpoca"
       ],
       "termino": "cercado",
-      "huella": "c588d645e1454f54590e62e8feb57ee0eb6126feed2280a95499df1dc83b053b"
+      "huella": "43b1e5e75d60cf4e125a8977e86acc9b14d611a4166d42ecd4445a6e279f92d5"
     },
     {
       "nombre": "ejecucion_del_ingreso",
@@ -564,7 +564,7 @@
       ],
       "termino": "multimedia",
       "tipo": "sistema",
-      "huella": "656c7b85ea992d7b227e58c3daba4d4076c14042c1b5851657200f38b29ced06"
+      "huella": "65bfa07a1f7002ebd217b57defe51c1350c97b1deb09325b41fb6c63cc160871"
     },
     {
       "nombre": "indice_sobrio",
@@ -680,7 +680,7 @@
         "preguntaDeCorreo"
       ],
       "termino": "parte vigente del correo",
-      "huella": "76bbec0272a05398ec9f7de6ca00a8824397942486ddaec51bc4d0b1d1c19713"
+      "huella": "9001647b43d9f3cc55e697305178290bc0350ef85668550cace0241958eb0a40"
     },
     {
       "nombre": "vigia_de_correo",
@@ -712,7 +712,7 @@
         "respuestaDeTunel"
       ],
       "termino": "sale por el túnel Proton",
-      "huella": "dbf6ba9eea442a6738f7eb7cc65089177dd7e4e12ecced7505bc0bb6dfb263bc"
+      "huella": "b614086eeec1a8b1f8d543118f5ce28bcc2610dc8696eae4b6ef526e60d1523f"
     },
     {
       "nombre": "parte_de_actualizaciones",
@@ -730,7 +730,22 @@
         "preguntaDeActualizaciones"
       ],
       "termino": "solo contar, nunca upgrade",
-      "huella": "c9c3d99f0f731ea8d76941150fa2c02c725b6bf00b8ebe60ac2739c845743385"
+      "huella": "557f30e9f3c1569e209aa2733191cd79b68d0d6b39c2ea313a097d956ecb2062"
+    },
+    {
+      "nombre": "captura_de_hechos",
+      "tipo": "ruta",
+      "pagina": "captura_de_hechos.md",
+      "archivos": [
+        "internal/core/captura.go",
+        "internal/core/coordinator.go"
+      ],
+      "simbolos": [
+        "hechoDictado",
+        "capturarDictado"
+      ],
+      "termino": "suena a hecho de la casa",
+      "huella": "850a8dc3f6fc1e45eefb851f222a82decce803e78029b7adc062c83d5aad1aca"
     }
   ]
 }

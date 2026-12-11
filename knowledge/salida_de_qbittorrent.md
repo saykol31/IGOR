@@ -28,3 +28,11 @@ un dato volátil — cambia con el servidor Proton — y el
 cerebro, sin el dato delante, inventaba una dirección
 de la red local en cada batería. La ficha durable del
 dataset enseña la doctrina; esta ruta da el número.
+
+## Nota del parte de actualizaciones (2026-12-11)
+Las actualizaciones pendientes tienen ahora su
+parte vigente, contado con los índices frescos:
+apt update solo para contar, nunca upgrade. La
+conducta de esta página no cambia; la pieza nueva
+tiene su propia página
+(parte_de_actualizaciones.md).

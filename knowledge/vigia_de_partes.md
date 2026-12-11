@@ -63,3 +63,11 @@ el vigía del correo, piso 2 del circuito del
 correo. La conducta de esta página no cambia; el
 órgano nuevo tiene su propia página
 (vigia_de_correo.md).
+
+## Nota del parte de actualizaciones (2026-12-11)
+Las actualizaciones pendientes tienen ahora su
+parte vigente, contado con los índices frescos:
+apt update solo para contar, nunca upgrade. La
+conducta de esta página no cambia; la pieza nueva
+tiene su propia página
+(parte_de_actualizaciones.md).

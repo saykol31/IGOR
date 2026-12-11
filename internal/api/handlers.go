@@ -327,6 +327,18 @@ func (s *Servidor) manejarProcesarIngresos(w http.ResponseWriter, r *http.Reques
 	escribirJSON(w, http.StatusOK, map[string]any{"procesados": n})
 }
 
+// manejarProcesarActualizaciones refresca los índices
+// de apt en la Legion y cuenta — solo contar, nunca
+// upgrade — y fija el parte vigente.
+func (s *Servidor) manejarProcesarActualizaciones(w http.ResponseWriter, r *http.Request) {
+	n, err := s.igor.Coordinador.ProcesarActualizaciones(r.Context())
+	if err != nil {
+		escribirError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	escribirJSON(w, http.StatusOK, map[string]any{"procesados": n})
+}
+
 // manejarProcesarCensos recoge los censos de red del brazo
 // y presenta su informe: memoria y difusor.
 func (s *Servidor) manejarProcesarCensos(w http.ResponseWriter, r *http.Request) {

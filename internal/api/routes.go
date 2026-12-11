@@ -28,6 +28,7 @@ func (s *Servidor) rutas() http.Handler {
 	mux.HandleFunc("POST /ingresos/procesar", s.autenticar(s.manejarProcesarIngresos))
 	mux.HandleFunc("POST /red/procesar", s.autenticar(s.manejarProcesarCensos))
 	mux.HandleFunc("POST /correo/procesar", s.autenticar(s.manejarProcesarCorreo))
+	mux.HandleFunc("POST /actualizaciones/procesar", s.autenticar(s.manejarProcesarActualizaciones))
 	mux.HandleFunc("POST /ingresos/ejecutar", s.autenticar(s.manejarEjecutarIngreso))
 	mux.HandleFunc("POST /ingresos/cancelar", s.autenticar(s.manejarCancelarIngreso))
 	mux.HandleFunc("GET /eventos", s.autenticar(s.manejarEventos))

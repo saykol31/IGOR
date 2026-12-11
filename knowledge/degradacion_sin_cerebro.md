@@ -47,3 +47,11 @@ tiene ahora su ruta medular, cirugía del reloj.
 La conducta de esta página no cambia; la ruta
 nueva tiene su propia página
 (salida_de_qbittorrent.md).
+
+## Nota del parte de actualizaciones (2026-12-11)
+Las actualizaciones pendientes tienen ahora su
+parte vigente, contado con los índices frescos:
+apt update solo para contar, nunca upgrade. La
+conducta de esta página no cambia; la pieza nueva
+tiene su propia página
+(parte_de_actualizaciones.md).

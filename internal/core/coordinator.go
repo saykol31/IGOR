@@ -281,6 +281,17 @@ func (c *Coordinador) responder(ctx context.Context, pet Peticion, convID int64,
 	// sin parte, la verdad de script. Nació del fallo
 	// del 2026-12-10: sin mano ni parte, el cerebro
 	// inventó que el servidor de correo no existía.
+	// Las actualizaciones pendientes: el parte vigente
+	// las cuenta con los índices frescos (fallo del
+	// 2026-12-11: sin refresco decía 5 y eran 22).
+	if preguntaDeActualizaciones(minusculas) {
+		if parte, err := c.memoria.Estado(ctx, "actualizaciones"); err == nil {
+			if parte != "" {
+				return parte, nil
+			}
+			return "Aún no hay un parte vigente de actualizaciones: se fija cuando la mano refresca los índices y cuenta.", nil
+		}
+	}
 	if preguntaDeCorreo(minusculas) {
 		if parte, err := c.memoria.Estado(ctx, "correo"); err == nil {
 			if parte != "" {

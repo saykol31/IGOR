@@ -33,21 +33,23 @@ import (
 // demás claves de estados (la memoria de los vigías) no
 // son partes y no se juzgan.
 var umbralesParte = map[string]time.Duration{
-	"consumo":    2 * 24 * time.Hour,
-	"correo":     2 * 24 * time.Hour,
-	"fotos":      7 * 24 * time.Hour,
-	"multimedia": 7 * 24 * time.Hour,
-	"censo":      7 * 24 * time.Hour,
+	"consumo":         2 * 24 * time.Hour,
+	"correo":          2 * 24 * time.Hour,
+	"fotos":           7 * 24 * time.Hour,
+	"multimedia":      7 * 24 * time.Hour,
+	"censo":           7 * 24 * time.Hour,
+	"actualizaciones": 7 * 24 * time.Hour,
 }
 
 // ingresoDeParte nombra la ruta de ingreso que refresca
 // cada parte, para que la propuesta diga la orden exacta.
 var ingresoDeParte = map[string]string{
-	"consumo":    "/consumo/procesar",
-	"correo":     "/correo/procesar",
-	"fotos":      "/inventarios/procesar",
-	"multimedia": "/multimedia/procesar",
-	"censo":      "/censo/procesar",
+	"consumo":         "/consumo/procesar",
+	"correo":          "/correo/procesar",
+	"fotos":           "/inventarios/procesar",
+	"multimedia":      "/multimedia/procesar",
+	"censo":           "/censo/procesar",
+	"actualizaciones": "/actualizaciones/procesar",
 }
 
 // recordatorioParte es el silencio mínimo entre avisos

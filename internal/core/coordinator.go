@@ -299,6 +299,12 @@ func (c *Coordinador) responder(ctx context.Context, pet Peticion, convID int64,
 			return "Aún no hay un parte vigente de actualizaciones: se fija cuando la mano refresca los índices y cuenta.", nil
 		}
 	}
+	// Los ojos: quién está delante se dice tal cual,
+	// sin motor (fallo del 2026-12-11: verborrea con
+	// el nombre delante).
+	if respuesta, esDeOjos := respuestaDeOjos(texto, minusculas); esDeOjos {
+		return respuesta, nil
+	}
 	if preguntaDeCorreo(minusculas) {
 		if parte, err := c.memoria.Estado(ctx, "correo"); err == nil {
 			if parte != "" {

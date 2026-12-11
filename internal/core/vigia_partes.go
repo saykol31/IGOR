@@ -34,6 +34,7 @@ import (
 // son partes y no se juzgan.
 var umbralesParte = map[string]time.Duration{
 	"consumo":    2 * 24 * time.Hour,
+	"correo":     2 * 24 * time.Hour,
 	"fotos":      7 * 24 * time.Hour,
 	"multimedia": 7 * 24 * time.Hour,
 	"censo":      7 * 24 * time.Hour,
@@ -43,6 +44,7 @@ var umbralesParte = map[string]time.Duration{
 // cada parte, para que la propuesta diga la orden exacta.
 var ingresoDeParte = map[string]string{
 	"consumo":    "/consumo/procesar",
+	"correo":     "/correo/procesar",
 	"fotos":      "/inventarios/procesar",
 	"multimedia": "/multimedia/procesar",
 	"censo":      "/censo/procesar",

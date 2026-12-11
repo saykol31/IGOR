@@ -237,7 +237,7 @@
         "servicioNombrado"
       ],
       "termino": "veredicto",
-      "huella": "4f1b11b9e393af7b5abdb276a06d01f10b77efe736b8c52bac5c06f5c09eef38"
+      "huella": "3c57de5ef27d7b343c5f6c82f7d55051b6d95530610436cc31e756e61bc2aa73"
     },
     {
       "nombre": "degradacion_sin_cerebro",
@@ -250,7 +250,7 @@
         "Sin cerebro, informe básico"
       ],
       "termino": "básico",
-      "huella": "931bdf0cdb44e6788c237f1219689795edc1788dbb6bf3dd76bb1d2aab3df1ac"
+      "huella": "e3df1f167ebad3f6432790ff901c37c25bb2b441634f5d5b6663e84ef13e7321"
     },
     {
       "nombre": "instantaneas",
@@ -375,7 +375,7 @@
         "preguntaDeFotos"
       ],
       "termino": "parte vigente",
-      "huella": "a03ca8e6fcf47241e8cbd087a85f19893c3e7e953f989ee11235f15a55176225"
+      "huella": "73b7646fbac06e86514d6a3fb46927e28c6ef6d1e65cdb959223b82a43568753"
     },
     {
       "nombre": "la_ley_del_libro",
@@ -420,7 +420,7 @@
         "AnotarNota"
       ],
       "termino": "cuaderno",
-      "huella": "cee62cb5a91b15654ba43d7ce745b5399bce65def833f10920ddda462980dc5c"
+      "huella": "07b1ddd6d4f7dbd41fd72ea16f3923fda18c3dc3fc45a4f038173de490b2d08a"
     },
     {
       "nombre": "ejecucion_de_planes",
@@ -482,7 +482,7 @@
         "AnotarMensajeConEpoca"
       ],
       "termino": "cercado",
-      "huella": "85860940d695f19ce4981dcf846dc813e29cdd319deb0b4dd455985ece793e30"
+      "huella": "578cfd9f60f671a1c0fc3b88bdd99a785d43d1092d2d390a74eeba53e27fbc80"
     },
     {
       "nombre": "ejecucion_del_ingreso",
@@ -564,7 +564,7 @@
       ],
       "termino": "multimedia",
       "tipo": "sistema",
-      "huella": "048585a6897df0d27c1b47e991a8bbfed4dc94e83b5abbe5691d31174762ea3a"
+      "huella": "911fdba4ecfcd25ac91c186c082a866595b9bd4f1b07762bf7ad8562165d333c"
     },
     {
       "nombre": "indice_sobrio",
@@ -650,7 +650,7 @@
         "juzgarPartes"
       ],
       "termino": "vigía de partes",
-      "huella": "a787698a33da4385102b5f52324380f651343e7d678903ec68b032c0ae9aaa4a"
+      "huella": "c225759657470d27b3d9a162432df8d37893473e6ee95aed5f5c1207b20dbd73"
     },
     {
       "nombre": "remoto.correo",
@@ -666,6 +666,21 @@
       ],
       "termino": "remoto.correo",
       "huella": "8e9ba842aa2c5812aeb2691b40a969c1a288d1efef0720c3203a486f8bee6638"
+    },
+    {
+      "nombre": "parte_de_correo",
+      "tipo": "parte",
+      "pagina": "parte_de_correo.md",
+      "archivos": [
+        "internal/core/correo.go",
+        "internal/core/coordinator.go"
+      ],
+      "simbolos": [
+        "ProcesarCorreo",
+        "preguntaDeCorreo"
+      ],
+      "termino": "parte vigente del correo",
+      "huella": "3cacbe1677d1ba159f230f2977f3ca83c7090fe6a7ee2f0f1b0dbbc353c0384b"
     }
   ]
 }

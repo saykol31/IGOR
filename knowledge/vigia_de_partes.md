@@ -50,3 +50,9 @@ nueva esperando ingreso; solo sabe la edad del parte
 vigente — proponer el ingreso de un parte sin
 instantánea nueva es posible, y el ingreso procesará
 lo que haya.
+
+## Nota del parte del correo (2026-12-10)
+El correo tiene ahora su parte vigente, su ruta
+medular y su ingreso, espejo del de fotos. La
+conducta de esta página no cambia; el órgano
+nuevo tiene su propia página (parte_de_correo.md).

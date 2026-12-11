@@ -275,6 +275,20 @@ func (c *Coordinador) responder(ctx context.Context, pet Peticion, convID int64,
 			return "Aún no hay un parte vigente del multimedia de Jellyfin: se fija cuando el recolector inventaría su catálogo y se procesa.", nil
 		}
 	}
+	// La cuenta del correo: su respuesta vive en el
+	// parte vigente del correo, como el conteo de fotos
+	// — la ruta es medular: el parte se dice tal cual, y
+	// sin parte, la verdad de script. Nació del fallo
+	// del 2026-12-10: sin mano ni parte, el cerebro
+	// inventó que el servidor de correo no existía.
+	if preguntaDeCorreo(minusculas) {
+		if parte, err := c.memoria.Estado(ctx, "correo"); err == nil {
+			if parte != "" {
+				return parte, nil
+			}
+			return "Aún no hay un parte vigente del correo: se fija cuando la mano cuenta los buzones y se procesa.", nil
+		}
+	}
 	// La presencia en la red: su respuesta vive en el
 	// parte vigente del censo, como el conteo de fotos
 	// y el catálogo de Jellyfin — la ruta es medular

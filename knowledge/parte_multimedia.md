@@ -65,3 +65,9 @@ que el coordinador atiende por la puerta de la formación
 reticular (FijarPrimitivo, ClasificarEvento). La conducta
 de esta página no cambia; el órgano nuevo tiene su propia
 página (cerebro_primitivo.md).
+
+## Nota del parte del correo (2026-12-10)
+El correo tiene ahora su parte vigente, su ruta
+medular y su ingreso, espejo del de fotos. La
+conducta de esta página no cambia; el órgano
+nuevo tiene su propia página (parte_de_correo.md).

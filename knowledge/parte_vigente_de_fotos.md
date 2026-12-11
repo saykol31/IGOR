@@ -86,3 +86,9 @@ fechas de actualización de los estados
 medir la vejez de cada parte y proponer su ingreso.
 La conducta de esta página no cambia; el órgano nuevo
 tiene su propia página (vigia_de_partes.md).
+
+## Nota del parte del correo (2026-12-10)
+El correo tiene ahora su parte vigente, su ruta
+medular y su ingreso, espejo del de fotos. La
+conducta de esta página no cambia; el órgano
+nuevo tiene su propia página (parte_de_correo.md).

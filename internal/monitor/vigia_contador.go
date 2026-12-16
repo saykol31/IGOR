@@ -36,6 +36,10 @@ type VigiaContador struct {
 	// La memoria del último aviso enviado: solo la toca la
 	// goroutine de la vigía.
 	ultimaClave string
+	// El enfriamiento del ruido de lectura: el mismo error no
+	// se escribe en cada pasada (familia 6).
+	errorActivo    bool
+	errorAvisadoEn time.Time
 }
 
 // NuevaVigiaContador crea la vigía. El periodo por defecto es
@@ -84,29 +88,39 @@ func (v *VigiaContador) unaPasada(ctx context.Context) {
 	}
 	inf, err := v.chequeo(ctx)
 	if err != nil {
-		if v.bitacora != nil {
+		if v.bitacora != nil && (!v.errorActivo ||
+			v.ahora().Sub(v.errorAvisadoEn) >= enfriamientoAviso) {
 			v.bitacora.Error("vigía del contador: %v", err)
+			v.errorAvisadoEn = v.ahora()
 		}
+		v.errorActivo = true
 		return
 	}
+	v.errorActivo = false
 	nivel, titulo, detalle, hay := inf.Aviso()
 	if !hay {
-		// El ciclo volvió a la banda: la próxima alerta,
-		// cuando nazca, se manda aunque sea del mismo nivel.
-		v.ultimaClave = ""
+		// Solo volver a la banda limpia la clave. Un hueco de
+		// datos (SinDatos) no es banda: si limpiara, la misma
+		// alerta se reenviaría al volver el dato (familia 6).
+		if !inf.SinDatos {
+			v.ultimaClave = ""
+		}
 		return
 	}
 	clave := inf.Clave()
 	if clave == v.ultimaClave {
 		return
 	}
-	v.ultimaClave = clave
 	v.mu.RLock()
 	avisador := v.avisador
 	v.mu.RUnlock()
-	if avisador != nil {
-		avisador.Avisar(Alerta{Nivel: nivelDe(nivel), Titulo: titulo, Detalle: detalle})
+	if avisador == nil {
+		// Sin avisador el aviso no se consume: al
+		// conectar el difusor, el pase aún se anuncia.
+		return
 	}
+	v.ultimaClave = clave
+	avisador.Avisar(Alerta{Nivel: nivelDe(nivel), Titulo: titulo, Detalle: detalle})
 }
 
 // nivelDe traduce la palabra del contador al nivel de la casa.

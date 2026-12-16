@@ -4,11 +4,31 @@ package tools
 import (
 	"context"
 	"fmt"
+	"math"
+	"strings"
+
+	"igor/internal/contrato"
 )
 
 // Argumentos son los parámetros de una llamada, tal como llegan
 // del planificador o de la API.
 type Argumentos map[string]any
+
+// clavePeticion guarda la petición autenticada que originó la
+// llamada: la identidad viaja en el contexto, nunca en un
+// argumento que el plan pueda declarar (repasada 2026-12-15).
+type clavePeticion struct{}
+
+// ConPeticion ata la petición al contexto de ejecución.
+func ConPeticion(ctx context.Context, pet contrato.Peticion) context.Context {
+	return context.WithValue(ctx, clavePeticion{}, pet)
+}
+
+// PeticionDe devuelve la petición atada, si la hay.
+func PeticionDe(ctx context.Context) (contrato.Peticion, bool) {
+	pet, ok := ctx.Value(clavePeticion{}).(contrato.Peticion)
+	return pet, ok
+}
 
 // Texto devuelve un argumento como cadena, o "" si no está.
 func (a Argumentos) Texto(clave string) string {
@@ -19,6 +39,10 @@ func (a Argumentos) Texto(clave string) string {
 }
 
 // Entero devuelve un argumento como entero (los JSON llegan float64).
+// Un float64 no-entero o no-finito no se trunca (repasada
+// 2026-12-15): 1.9 no es 1 y NaN no es un número que valga;
+// vale 0, como ausente. La validación del esquema lo rechaza
+// antes con nombre; esto es la segunda puerta.
 func (a Argumentos) Entero(clave string) int {
 	switch v := a[clave].(type) {
 	case int:
@@ -26,9 +50,23 @@ func (a Argumentos) Entero(clave string) int {
 	case int64:
 		return int(v)
 	case float64:
-		return int(v)
+		if n, ok := enteroDeFloat(v); ok {
+			return n
+		}
 	}
 	return 0
+}
+
+// enteroDeFloat convierte solo enteros de verdad: finito, sin
+// fracción y dentro del rango de int.
+func enteroDeFloat(v float64) (int, bool) {
+	if math.IsNaN(v) || math.IsInf(v, 0) || v != math.Trunc(v) {
+		return 0, false
+	}
+	if v < float64(math.MinInt) || v >= -float64(math.MinInt) {
+		return 0, false
+	}
+	return int(v), true
 }
 
 // Logico devuelve un argumento como booleano.
@@ -56,11 +94,19 @@ type ArgumentoSpec struct {
 
 // Validar comprueba los argumentos contra el esquema: el que
 // falta o llega con otro tipo es un error con nombre, no un
-// cero en silencio (T-02). Los argumentos no declarados no se
-// tocan: el esquema declara lo que la herramienta necesita,
-// no todo lo que puede llegar.
+// cero en silencio (T-02). Un tipo de esquema desconocido y
+// el texto requerido vacío también se rechazan nombrando el
+// argumento (bajas familia 5): lo inválido no valida en
+// silencio. Los argumentos no declarados no se tocan: el
+// esquema declara lo que la herramienta necesita, no todo lo
+// que puede llegar.
 func (a Argumentos) Validar(esquema []ArgumentoSpec) error {
 	for _, spec := range esquema {
+		switch spec.Tipo {
+		case ArgTexto, ArgEntero, ArgLogico:
+		default:
+			return fmt.Errorf("el argumento %q declara un tipo desconocido %q", spec.Nombre, spec.Tipo)
+		}
 		v, presente := a[spec.Nombre]
 		if !presente {
 			if spec.Opcional {
@@ -70,12 +116,23 @@ func (a Argumentos) Validar(esquema []ArgumentoSpec) error {
 		}
 		switch spec.Tipo {
 		case ArgTexto:
-			if _, ok := v.(string); !ok {
+			s, ok := v.(string)
+			if !ok {
 				return fmt.Errorf("el argumento %q debe ser texto", spec.Nombre)
 			}
+			if !spec.Opcional && strings.TrimSpace(s) == "" {
+				return fmt.Errorf("el argumento %q no puede venir vacío", spec.Nombre)
+			}
 		case ArgEntero:
-			switch v.(type) {
-			case int, int64, float64:
+			switch n := v.(type) {
+			case int, int64:
+			case float64:
+				// 1.9, NaN o Inf no son enteros aunque el JSON
+				// los traiga como número (repasada 2026-12-15):
+				// se rechazan aquí, no se truncan dentro.
+				if _, ok := enteroDeFloat(n); !ok {
+					return fmt.Errorf("el argumento %q debe ser un entero, no %v", spec.Nombre, n)
+				}
 			default:
 				return fmt.Errorf("el argumento %q debe ser un número", spec.Nombre)
 			}

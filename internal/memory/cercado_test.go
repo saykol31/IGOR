@@ -2,7 +2,6 @@ package memory
 
 import (
 	"context"
-	"database/sql"
 	"testing"
 	"time"
 )
@@ -25,7 +24,7 @@ func TestEpocaSeCompruebaDentroDelEncargo(t *testing.T) {
 	ocupando := make(chan struct{})
 	soltar := make(chan struct{})
 	go func() {
-		_ = a.escribir(ctx, func(db *sql.DB) error {
+		_ = a.escribir(ctx, func(db ejecutorSQL) error {
 			close(ocupando)
 			<-soltar
 			return nil

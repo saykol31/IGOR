@@ -35,3 +35,11 @@ llave revocada no autentica nunca. Acuñar exige la
 identidad de Esequiel demostrada: ni Muse ni una llave
 acuñada pueden crear llaves. Los quiénes acuñables son
 los de la casa: Esequiel y Muse.
+
+> 2026-12-15: Llaves iguales de Esequiel y Muse no autentican como nadie; `config.local.json` roto se dice y detiene la carga.
+
+> 2026-12-15 (rebanada 2 de la repasada, altas 9–15 datos y memoria): el acumulado del contador ilegible o corrupto no se pisa; el diario de pasos no resucita terminales ni cierra sin verificación; la outbox confirma por cliente con techo; la cola de memoria transacciona en conexión dedicada, cancelar en cola cancela y un pánico no la mata; el evaluador RAA no confunde negación con confesión ni «sin fallo» con fallo.
+
+> 2026-12-15 (rebanada 5 de medias de la repasada, API/tools): una llave con nombre viva autentica aunque no haya llaves de config; el 503 solo declara ambigüedad o ausencia total de llaves vivas.
+
+> 2026-12-15 (bajas familia 5, API/silencios): Bearer sin distinción de mayúsculas, una llave errónea no tapa a la buena y dos identidades a la vez es ambiguo; nombre de llave de solo espacios es 400, sin Memoria 500, duplicado 409 y otro fallo de base 500; /estado declara trabajos_errores y herramientas nunca null, validación floja (estado inventado, limite, uid, resolver {}) ahora es 400.

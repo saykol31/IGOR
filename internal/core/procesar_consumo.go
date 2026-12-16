@@ -36,6 +36,7 @@ func (c *Coordinador) ProcesarConsumo(ctx context.Context) (int, error) {
 	}
 	if err := c.memoria.FijarEstado(ctx, "consumo", resumen); err != nil {
 		c.log.Error("coordinador: fijar el parte del consumo: %v", err)
+		return 0, err
 	}
 	return 1, nil
 }
@@ -64,13 +65,21 @@ func (c *Coordinador) estadoDeConsumo(ctx context.Context) (string, error) {
 // la luz, los kWh, el ciclo), porque gastar sin
 // apellido puede ser dinero. Sin verbo no hay ruta:
 // «¿cuánto cuesta?» no pregunta por la corriente.
+// «Luces» no es dominio: son las luminarias o su compra;
+// «la luz» en singular es el servicio/la factura, y el
+// parte es el total TXU de la casa, no por luminaria
+// (bajas familia 2, 2026-12-15; «luces» ni contiene
+// «luz», pero «andaluz» sí, y tampoco es dominio).
 func preguntaDeConsumo(minusculas string) bool {
 	dominio := false
-	for _, p := range []string{"corriente", "electricidad", "luz", "kwh", "ciclo"} {
+	for _, p := range []string{"corriente", "electricidad", "kwh", "ciclo"} {
 		if strings.Contains(minusculas, p) {
 			dominio = true
 			break
 		}
+	}
+	if contienePalabra(minusculas, "luz") {
+		dominio = true
 	}
 	if strings.Contains(minusculas, "consum") {
 		if dominio {

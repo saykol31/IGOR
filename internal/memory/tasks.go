@@ -3,7 +3,7 @@ package memory
 
 import (
 	"context"
-	"database/sql"
+	"time"
 )
 
 // Estados de una tarea. El ciclo de vida es atómico por reclamo:
@@ -53,7 +53,7 @@ func (a *Almacen) CrearTarea(ctx context.Context, titulo, detalle string) (int64
 // que ninguna tarea quede reclamable sin plan guardado.
 func (a *Almacen) CrearTareaConPlan(ctx context.Context, titulo, detalle, plan string) (int64, error) {
 	var id int64
-	err := a.escribir(ctx, func(db *sql.DB) error {
+	err := a.escribir(ctx, func(db ejecutorSQL) error {
 		t := ahora()
 		res, err := db.ExecContext(ctx,
 			`INSERT INTO tasks (title, status, created_at, updated_at, detail, plan) VALUES (?, ?, ?, ?, ?, ?)`,
@@ -71,7 +71,7 @@ func (a *Almacen) CrearTareaConPlan(ctx context.Context, titulo, detalle, plan s
 // primero que llega la mueve a reclamada. Es el reclamo del §11.3.
 func (a *Almacen) ReclamarTarea(ctx context.Context, id int64) (bool, error) {
 	var hecho bool
-	err := a.escribir(ctx, func(db *sql.DB) error {
+	err := a.escribir(ctx, func(db ejecutorSQL) error {
 		res, err := db.ExecContext(ctx,
 			`UPDATE tasks SET status = ?, updated_at = ? WHERE id = ? AND status = ?`,
 			TareaReclamada, ahora(), id, TareaPendiente)
@@ -89,7 +89,7 @@ func (a *Almacen) ReclamarTarea(ctx context.Context, id int64) (bool, error) {
 // está en el estado esperado. Devuelve si el cambio ocurrió.
 func (a *Almacen) CambiarEstadoTarea(ctx context.Context, id int64, desde, hacia, detalle string) (bool, error) {
 	var hecho bool
-	err := a.escribir(ctx, func(db *sql.DB) error {
+	err := a.escribir(ctx, func(db ejecutorSQL) error {
 		res, err := db.ExecContext(ctx,
 			`UPDATE tasks SET status = ?, updated_at = ?, detail = COALESCE(NULLIF(?, ''), detail) WHERE id = ? AND status = ?`,
 			hacia, ahora(), detalle, id, desde)
@@ -138,10 +138,34 @@ func (a *Almacen) TareasPorEstado(ctx context.Context, estado string, limite int
 	return salida, filas.Err()
 }
 
+// TareasCreadasDesde lista TODAS las tareas creadas desde el
+// instante dado, sin techo: quien reconcilia una deuda o una
+// vuelta busca entre lo reciente, y un límite sobre las más
+// viejas le escondía justo la tarea que buscaba (repasada
+// 2026-12-15, alta 20).
+func (a *Almacen) TareasCreadasDesde(ctx context.Context, desde time.Time) ([]Tarea, error) {
+	filas, err := a.db.QueryContext(ctx,
+		`SELECT id, title, status, COALESCE(detail, ''), created_at, updated_at, COALESCE(plan, ''), pasos_hechos FROM tasks WHERE created_at >= ? ORDER BY id`,
+		desde.UTC().Format(time.RFC3339))
+	if err != nil {
+		return nil, err
+	}
+	defer filas.Close()
+	var salida []Tarea
+	for filas.Next() {
+		var t Tarea
+		if err := filas.Scan(&t.ID, &t.Titulo, &t.Estado, &t.Detalle, &t.Creada, &t.Actualizada, &t.Plan, &t.PasosHechos); err != nil {
+			return nil, err
+		}
+		salida = append(salida, t)
+	}
+	return salida, filas.Err()
+}
+
 // RegistrarPasoTarea anota en el diario cuántos pasos del plan
 // ya terminaron (R-5): el diario solo crece.
 func (a *Almacen) RegistrarPasoTarea(ctx context.Context, id int64, hechos int) error {
-	return a.escribir(ctx, func(db *sql.DB) error {
+	return a.escribir(ctx, func(db ejecutorSQL) error {
 		_, err := db.ExecContext(ctx,
 			`UPDATE tasks SET pasos_hechos = MAX(pasos_hechos, ?), updated_at = ? WHERE id = ?`,
 			hechos, ahora(), id)
@@ -158,7 +182,7 @@ func (a *Almacen) RegistrarPasoTarea(ctx context.Context, id int64, hechos int) 
 // salida. Devuelve cuántas se movieron en total.
 func (a *Almacen) RecuperarReclamadas(ctx context.Context) (int64, error) {
 	var n int64
-	err := a.escribir(ctx, func(db *sql.DB) error {
+	err := a.escribir(ctx, func(db ejecutorSQL) error {
 		res, err := db.ExecContext(ctx,
 			`UPDATE tasks SET status = ?, updated_at = ? WHERE status = ?`,
 			TareaPendiente, ahora(), TareaReclamada)

@@ -1,11 +1,7 @@
 // Metadatos de archivos.
 package files
 
-import (
-	"fmt"
-	"os"
-	"time"
-)
+import "fmt"
 
 // MetadatosDe resume un archivo o directorio.
 type MetadatosDe struct {
@@ -26,17 +22,8 @@ func (m MetadatosDe) Resumen() string {
 		m.Ruta, tipo, m.Tamano, m.Modificado, m.Permisos)
 }
 
-// Metadatos lee la ficha de una ruta.
-func Metadatos(ruta string) (MetadatosDe, error) {
-	info, err := os.Stat(ruta)
-	if err != nil {
-		return MetadatosDe{}, err
-	}
-	return MetadatosDe{
-		Ruta:         ruta,
-		EsDirectorio: info.IsDir(),
-		Tamano:       info.Size(),
-		Modificado:   info.ModTime().Format(time.RFC3339),
-		Permisos:     info.Mode().Perm().String(),
-	}, nil
-}
+// No hay lector suelto de metadatos: la ficha sale por la
+// jaula (Raices.Abrir y Acceso.Stat en files.go). Un
+// Metadatos(ruta) exportado leía cualquier ruta sin raíces
+// y no tenía llamadores; se retiró en vez de dejar la
+// puerta abierta.

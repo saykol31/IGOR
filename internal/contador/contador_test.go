@@ -64,7 +64,7 @@ func TestClaveEstablePorNivel(t *testing.T) {
 func TestLeerConNucleoDeMentira(t *testing.T) {
 	dir := t.TempDir()
 	guion := filepath.Join(dir, "contador-falso")
-	contenido := "#!/bin/sh\nprintf '%s' '{\"proyeccion\": 1020, \"p_banda\": 0.5, \"alerta\": \"\"}'\n"
+	contenido := "#!/bin/sh\nprintf '%s' '{\"inicio\": \"2026-12-16\", \"fin\": \"2027-01-14\", \"proyeccion\": 1020, \"p_banda\": 0.5, \"alerta\": \"\"}'\n"
 	if err := os.WriteFile(guion, []byte(contenido), 0o755); err != nil {
 		t.Fatal(err)
 	}

@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"net/http"
+	"strings"
 
 	"igor/internal/core"
 	"igor/internal/memory"
@@ -21,6 +22,10 @@ func (s *Servidor) manejarCrearLlave(w http.ResponseWriter, r *http.Request) {
 		escribirError(w, http.StatusForbidden, "solo Esequiel administra las llaves")
 		return
 	}
+	if s.igor.Memoria == nil {
+		escribirError(w, http.StatusInternalServerError, "la memoria no está conectada")
+		return
+	}
 	var entrada struct {
 		Nombre string `json:"nombre"`
 		Quien  string `json:"quien"`
@@ -29,6 +34,9 @@ func (s *Servidor) manejarCrearLlave(w http.ResponseWriter, r *http.Request) {
 		escribirError(w, http.StatusBadRequest, "cuerpo ilegible")
 		return
 	}
+	// Un nombre de solo espacios no es un nombre (familia
+	// 5); el que vale se guarda sin los bordes.
+	entrada.Nombre = strings.TrimSpace(entrada.Nombre)
 	if entrada.Nombre == "" {
 		escribirError(w, http.StatusBadRequest, "la llave necesita un nombre")
 		return
@@ -44,7 +52,13 @@ func (s *Servidor) manejarCrearLlave(w http.ResponseWriter, r *http.Request) {
 	}
 	llave := hex.EncodeToString(cruda[:])
 	if err := s.igor.Memoria.CrearLlave(r.Context(), entrada.Nombre, entrada.Quien, memory.HuellaLlave(llave)); err != nil {
-		escribirError(w, http.StatusConflict, err.Error())
+		// El nombre repetido es conflicto; un fallo de la
+		// base no se disfraza de conflicto (familia 5).
+		if strings.Contains(err.Error(), "UNIQUE constraint") {
+			escribirError(w, http.StatusConflict, err.Error())
+		} else {
+			escribirError(w, http.StatusInternalServerError, err.Error())
+		}
 		return
 	}
 	s.igor.Log.Evento("llave", "creada la llave «"+entrada.Nombre+"» para "+entrada.Quien)
@@ -58,6 +72,10 @@ func (s *Servidor) manejarCrearLlave(w http.ResponseWriter, r *http.Request) {
 func (s *Servidor) manejarListarLlaves(w http.ResponseWriter, r *http.Request) {
 	if identidadDe(r) != core.QuienEsequiel {
 		escribirError(w, http.StatusForbidden, "solo Esequiel administra las llaves")
+		return
+	}
+	if s.igor.Memoria == nil {
+		escribirError(w, http.StatusInternalServerError, "la memoria no está conectada")
 		return
 	}
 	lista, err := s.igor.Memoria.ListarLlaves(r.Context())
@@ -79,13 +97,18 @@ func (s *Servidor) manejarRevocarLlave(w http.ResponseWriter, r *http.Request) {
 		escribirError(w, http.StatusForbidden, "solo Esequiel administra las llaves")
 		return
 	}
+	if s.igor.Memoria == nil {
+		escribirError(w, http.StatusInternalServerError, "la memoria no está conectada")
+		return
+	}
 	var entrada struct {
 		Nombre string `json:"nombre"`
 	}
-	if err := decodificar(r, &entrada); err != nil || entrada.Nombre == "" {
+	if err := decodificar(r, &entrada); err != nil || strings.TrimSpace(entrada.Nombre) == "" {
 		escribirError(w, http.StatusBadRequest, "cuerpo ilegible o sin nombre")
 		return
 	}
+	entrada.Nombre = strings.TrimSpace(entrada.Nombre)
 	existe, err := s.igor.Memoria.RevocarLlave(r.Context(), entrada.Nombre)
 	if err != nil {
 		escribirError(w, http.StatusInternalServerError, err.Error())

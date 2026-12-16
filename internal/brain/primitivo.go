@@ -23,6 +23,7 @@ package brain
 import (
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode"
 )
@@ -70,7 +71,10 @@ type FilaTabla struct {
 	Motor bool
 }
 
-// LaTabla es la tabla de Esequiel en código (2026-12-08):
+// laTabla es la tabla de Esequiel en código (2026-12-08).
+// Privada (medias repasada 2026-12-15): la política no se
+// muta desde fuera; quien la consulta recibe una copia o
+// la fila, nunca el mapa vivo:
 //
 //	normal          no / no  el silencio de la salud
 //	correo          no / no  clasifica en casa, sin avisar
@@ -81,7 +85,7 @@ type FilaTabla struct {
 //	motor-caido     sí / no  no hay a quién despertar: pide
 //	                         la recuperación del motor
 //	medula          sí / no  la médula lo sabe o lo hace
-var LaTabla = map[string]FilaTabla{
+var laTabla = map[string]FilaTabla{
 	ClaseNormal:        {Avisa: false, Motor: false},
 	ClaseCorreo:        {Avisa: false, Motor: false},
 	ClaseDiscoLimite:   {Avisa: true, Motor: false},
@@ -89,6 +93,22 @@ var LaTabla = map[string]FilaTabla{
 	ClaseAnomalia:      {Avisa: true, Motor: true},
 	ClaseMotorCaido:    {Avisa: true, Motor: false},
 	ClaseMedula:        {Avisa: true, Motor: false},
+}
+
+// FilaDeClase rinde la fila de la tabla para una clase.
+func FilaDeClase(clase string) (FilaTabla, bool) {
+	fila, ok := laTabla[clase]
+	return fila, ok
+}
+
+// TablaDeLaCasa rinde una copia de la tabla: mutarla no
+// cambia la política.
+func TablaDeLaCasa() map[string]FilaTabla {
+	copia := make(map[string]FilaTabla, len(laTabla))
+	for clase, fila := range laTabla {
+		copia[clase] = fila
+	}
+	return copia
 }
 
 // ============================================================
@@ -101,10 +121,13 @@ var LaTabla = map[string]FilaTabla{
 // el formato es parte del contrato.
 func Serializar(ev Evento) string {
 	var b strings.Builder
+	// Cada valor va entrecomillado con escape (bajas familia 4):
+	// un marcador plantado dentro de un campo no puede fingir
+	// otra frontera ni colisionar con otro evento.
 	b.WriteString("<tipo> ")
-	b.WriteString(ev.Tipo)
+	b.WriteString(strconv.Quote(ev.Tipo))
 	b.WriteString(" <origen> ")
-	b.WriteString(ev.Origen)
+	b.WriteString(strconv.Quote(ev.Origen))
 	claves := make([]string, 0, len(ev.Campos))
 	for k := range ev.Campos {
 		claves = append(claves, k)
@@ -112,12 +135,12 @@ func Serializar(ev Evento) string {
 	sort.Strings(claves)
 	for _, k := range claves {
 		b.WriteString(" <campo> ")
-		b.WriteString(k)
+		b.WriteString(strconv.Quote(k))
 		b.WriteString("=")
-		b.WriteString(ev.Campos[k])
+		b.WriteString(strconv.Quote(ev.Campos[k]))
 	}
 	b.WriteString(" <texto> ")
-	b.WriteString(ev.Texto)
+	b.WriteString(strconv.Quote(ev.Texto))
 	return b.String()
 }
 
@@ -139,7 +162,10 @@ const (
 // y las unidades (%, °c) son tokens propios. Determinista:
 // misma entrada, mismos tokens, en cualquier máquina.
 func Tokenizar(texto string) []string {
-	texto = strings.ToLower(texto)
+	// Acentos normalizados (bajas familia 4): «camión» y
+	// «camion» son la misma palabra para el primitivo; la ñ
+	// se conserva, es otra letra.
+	texto = sinAcentos(texto)
 	var tokens []string
 	var palabra strings.Builder
 	vaciar := func() {
@@ -157,6 +183,15 @@ func Tokenizar(texto string) []string {
 		case unicode.IsDigit(r):
 			vaciar()
 			tokens = append(tokens, string(r))
+		case r == '-' && i+1 < len(rs) && unicode.IsDigit(rs[i+1]):
+			// El signo es dato: -5 no es 5.
+			vaciar()
+			tokens = append(tokens, "-")
+		case (r == ',' || r == '.') && i > 0 && i+1 < len(rs) &&
+			unicode.IsDigit(rs[i-1]) && unicode.IsDigit(rs[i+1]):
+			// El decimal es dato: 1,5 no es 15.
+			vaciar()
+			tokens = append(tokens, ",")
 		case r == 0x25:
 			vaciar()
 			tokens = append(tokens, "%")
@@ -236,27 +271,29 @@ type Ejemplo struct {
 // sin estado entre llamadas, sin goroutines, sin red, sin
 // disco.
 type Primitivo struct {
-	Umbral    float32 // bajo esta confianza, la duda sube a anomalía
+	umbral    float32 // bajo esta confianza, la duda sube a anomalía
 	vocab     map[string]int
 	conteos   map[string]map[[2]int]int // clase -> bigrama -> conteo
 	totales   map[string]int            // clase -> bigramas totales
 	ejemplos  map[string]int            // clase -> ejemplos vistos
 	distintos int                       // bigramas distintos en todo el corpus
+	corpus    []Ejemplo                 // todo lo aprendido: reaprender suma, no borra
 }
 
 // NuevoPrimitivo crea un primitivo sin entrenar: todo lo que
 // vea será anomalía hasta que aprenda (la duda sube).
 func NuevoPrimitivo(umbral float32) *Primitivo {
-	if umbral <= 0 {
-		umbral = 0.5
-	}
+	umbral = umbralPorDefecto(umbral)
 	return &Primitivo{
-		Umbral:   umbral,
+		umbral:   umbral,
 		conteos:  map[string]map[[2]int]int{},
 		totales:  map[string]int{},
 		ejemplos: map[string]int{},
 	}
 }
+
+// Umbral rinde el umbral de duda con el que nació.
+func (p *Primitivo) Umbral() float32 { return p.umbral }
 
 // bigramasDe devuelve los bigramas de ids del evento ya
 // serializado y tokenizado.
@@ -269,27 +306,27 @@ func (p *Primitivo) bigramasDe(ev Evento) [][2]int {
 	return bs
 }
 
-// Aprender enseña al primitivo con los ejemplos dados. El
-// vocabulario se reconstruye con todo el corpus conocido,
-// para que aprender de nuevo no olvide palabras viejas.
+// Aprender enseña al primitivo con los ejemplos dados y
+// SUMA a lo ya aprendido: el corpus entero se reaprende
+// junto, porque el vocabulario nuevo cambia los ids y los
+// conteos viejos apuntarían a ids viejos. Sin ejemplos no
+// se aprende nada y nada se borra.
 func (p *Primitivo) Aprender(ejemplos []Ejemplo) {
-	corpus := make([]string, 0, len(ejemplos))
-	for _, ej := range ejemplos {
+	if len(ejemplos) == 0 {
+		return
+	}
+	p.corpus = append(p.corpus, ejemplos...)
+	corpus := make([]string, 0, len(p.corpus))
+	for _, ej := range p.corpus {
 		corpus = append(corpus, Serializar(ej.Evento))
 	}
-	if p.vocab == nil {
-		p.vocab = NuevoVocabulario(corpus)
-	} else {
-		// Vocabulario nuevo desde cero: los conteos viejos
-		// apuntan a ids viejos; se reaprende todo junto.
-		p.vocab = NuevoVocabulario(corpus)
-		p.conteos = map[string]map[[2]int]int{}
-		p.totales = map[string]int{}
-		p.ejemplos = map[string]int{}
-		p.distintos = 0
-	}
+	p.vocab = NuevoVocabulario(corpus)
+	p.conteos = map[string]map[[2]int]int{}
+	p.totales = map[string]int{}
+	p.ejemplos = map[string]int{}
+	p.distintos = 0
 	vistos := map[[2]int]bool{}
-	for _, ej := range ejemplos {
+	for _, ej := range p.corpus {
 		if p.conteos[ej.Clase] == nil {
 			p.conteos[ej.Clase] = map[[2]int]int{}
 		}
@@ -311,7 +348,7 @@ func (p *Primitivo) Aprender(ejemplos []Ejemplo) {
 // clasificar, lo mira el motor.
 func (p *Primitivo) Clasificar(ev Evento) Veredicto {
 	veredictoAnomalia := func(conf float32) Veredicto {
-		f := LaTabla[ClaseAnomalia]
+		f := laTabla[ClaseAnomalia]
 		return Veredicto{Clase: ClaseAnomalia, Avisa: f.Avisa, Motor: f.Motor, Confianza: conf}
 	}
 	if len(p.ejemplos) == 0 {
@@ -331,7 +368,12 @@ func (p *Primitivo) Clasificar(ev Evento) Veredicto {
 	v := float64(p.distintos) + 1
 	puntajes := map[string]float64{}
 	conocido := false
+	clases := make([]string, 0, len(p.ejemplos))
 	for clase := range p.ejemplos {
+		clases = append(clases, clase)
+	}
+	sort.Strings(clases)
+	for _, clase := range clases {
 		// Prior: la frecuencia de la clase en el corpus.
 		s := math.Log(float64(p.ejemplos[clase]) / float64(totalEjemplos))
 		den := float64(p.totales[clase]) + v
@@ -358,7 +400,10 @@ func (p *Primitivo) Clasificar(ev Evento) Veredicto {
 	ganadora := ""
 	mejor := math.Inf(-1)
 	probs := map[string]float64{}
-	for clase, s := range puntajes {
+	// Orden alfabético fijo: en empate exacto gana la
+	// primera clase, no la que el mapa entregue.
+	for _, clase := range clases {
+		s := puntajes[clase]
 		e := math.Exp(s - maximo)
 		probs[clase] = e
 		suma += e
@@ -368,10 +413,13 @@ func (p *Primitivo) Clasificar(ev Evento) Veredicto {
 		}
 	}
 	confianza := float32(probs[ganadora] / suma)
-	if confianza < p.Umbral {
+	if math.IsNaN(float64(confianza)) || math.IsInf(float64(confianza), 0) {
+		return veredictoAnomalia(0)
+	}
+	if confianza < umbralPorDefecto(p.umbral) {
 		return veredictoAnomalia(confianza)
 	}
-	fila, ok := LaTabla[ganadora]
+	fila, ok := laTabla[ganadora]
 	if !ok {
 		return veredictoAnomalia(confianza)
 	}

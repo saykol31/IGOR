@@ -30,7 +30,7 @@ Sin esto no hay batería:
   Legion; al menos una instantánea real ya cayó en
   `/Igor/instantaneas`.
 - [ ] El cerebro principal responde:
-  `curl http://omv.tail7e6858.ts.net:8081/health`.
+  `curl http://<nodo>.<tailnet>.ts.net:8081/health`.
 - [ ] `curl http://127.0.0.1:8471/salud` responde y nombra el
   cerebro principal y los cuatro servicios (Jellyfin, Docker,
   Samba, poste).

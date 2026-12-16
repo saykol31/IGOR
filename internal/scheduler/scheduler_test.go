@@ -172,13 +172,15 @@ func TestDeudaConfirmadaAMediasNoDuplica(t *testing.T) {
 	if !ok {
 		t.Fatal("el plan de la vigilia no está en el catálogo")
 	}
-	if _, err := cola.EncolarTrabajo(ctx, jobs.Trabajo{
+	// La corrida nació marcada (bajas familia 9): se
+	// reconoce por la marca del sobre, no por el objetivo.
+	if _, err := cola.EncolarTrabajoVigilia(ctx, jobs.Trabajo{
 		Plan: plan,
 		Peticion: contrato.Peticion{
 			Quien: contrato.QuienSistema, Canal: "interno",
 			Objetivo: "Vigilia " + vigilias[0].Nombre,
 		},
-	}); err != nil {
+	}, vigilias[0].Nombre); err != nil {
 		t.Fatal(err)
 	}
 	ahora := time.Now()

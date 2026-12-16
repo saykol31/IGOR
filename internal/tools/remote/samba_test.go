@@ -29,7 +29,7 @@ func TestComponerSamba(t *testing.T) {
 }
 
 func TestInterpretarServiciosSambaCruzada(t *testing.T) {
-	salida := "active\nactive\nposte|running\njellyfin|running\nSHARE|global\nSHARE|G-DRIVE\n"
+	salida := "UNIDAD|docker|active\nUNIDAD|smbd|active\nposte|running\njellyfin|running\nSHARE|global\nSHARE|G-DRIVE\n"
 	lista := interpretarServicios(salida)
 	if lista[1].Nombre != "samba" || lista[1].Estado != "activo" || lista[1].Detalle != "compartidos: G-DRIVE" {
 		t.Fatalf("samba cruzada en el pulso: %+v", lista[1])

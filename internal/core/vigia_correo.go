@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -42,16 +41,19 @@ var reDominio = regexp.MustCompile(`[a-z0-9][a-z0-9.-]*\.[a-z]{2,}`)
 // leerLibretaRemitentes lee los dominios clasificados de
 // REMITENTES.md: cualquier dominio escrito en el archivo
 // es conocido, diga la clase que diga al lado.
-func leerLibretaRemitentes(dirMemoria string) map[string]bool {
+// leerLibretaRemitentes devuelve error si REMITENTES.md no
+// se puede leer: sin libreta todos serían «desconocidos» y
+// el vigía propondría a la casa entera (medias repasada).
+func leerLibretaRemitentes(dirMemoria string) (map[string]bool, error) {
 	conocidos := map[string]bool{}
 	crudo, err := os.ReadFile(filepath.Join(dirMemoria, "REMITENTES.md"))
 	if err != nil {
-		return conocidos
+		return nil, err
 	}
 	for _, dominio := range reDominio.FindAllString(strings.ToLower(string(crudo)), -1) {
 		conocidos[dominio] = true
 	}
-	return conocidos
+	return conocidos, nil
 }
 
 // propuestaRemitente es la propuesta viva de un dominio:
@@ -125,22 +127,17 @@ func juzgarRemitentes(cuentas map[string]int, conocidos map[string]bool, est *es
 }
 
 func (c *Coordinador) cargarEstadoVigiaCorreo(ctx context.Context) estadoVigiaCorreo {
-	e := estadoVigiaCorreo{Propuestas: map[string]propuestaRemitente{}}
-	if texto, err := c.memoria.Estado(ctx, "vigia-correo"); err == nil && texto != "" {
-		_ = json.Unmarshal([]byte(texto), &e)
-		if e.Propuestas == nil {
-			e.Propuestas = map[string]propuestaRemitente{}
-		}
-	}
-	return e
+	return cargarEstado(c, ctx, "vigia-correo",
+		estadoVigiaCorreo{Propuestas: map[string]propuestaRemitente{}},
+		func(e *estadoVigiaCorreo) {
+			if e.Propuestas == nil {
+				e.Propuestas = map[string]propuestaRemitente{}
+			}
+		})
 }
 
 func (c *Coordinador) guardarEstadoVigiaCorreo(ctx context.Context, e estadoVigiaCorreo) {
-	datos, err := json.Marshal(e)
-	if err != nil {
-		return
-	}
-	_ = c.memoria.FijarEstado(ctx, "vigia-correo", string(datos))
+	guardarEstado(c, ctx, "vigia-correo", e)
 }
 
 // VigilarCorreo es la ronda del vigía: juzga al arrancar
@@ -169,10 +166,17 @@ func (c *Coordinador) rondaCorreo(ctx context.Context, dirMemoria string) {
 		c.log.Aviso("vigía del correo: %v", err)
 		return
 	}
-	conocidos := leerLibretaRemitentes(dirMemoria)
+	conocidos, err := leerLibretaRemitentes(dirMemoria)
+	if err != nil {
+		c.log.Aviso("vigía del correo: libreta REMITENTES.md ilegible, no juzgo: %v", err)
+		return
+	}
 	est := c.cargarEstadoVigiaCorreo(ctx)
 	avisos := juzgarRemitentes(cuentas, conocidos, &est, time.Now())
-	c.guardarEstadoVigiaCorreo(ctx, est)
+	// Avisar antes de guardar (rebanada 3 medias): si el
+	// difusor cae, la propuesta no queda marcada y la
+	// ronda siguiente reintenta; guardar primero perdía
+	// el aviso en silencio.
 	for _, a := range avisos {
 		detalle := fmt.Sprintf("El remitente %s escribió %d correos en los últimos 7 días y no está en la libreta. Propongo clasificarlo; espero tu fallo.",
 			a.Dominio, a.Correos)
@@ -189,4 +193,5 @@ func (c *Coordinador) rondaCorreo(ctx context.Context, dirMemoria string) {
 		_, _ = c.AnotarNota(ctx, "del vigía del correo", detalle)
 		c.log.Evento("vigía del correo", detalle)
 	}
+	c.guardarEstadoVigiaCorreo(ctx, est)
 }

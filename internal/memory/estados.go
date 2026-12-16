@@ -16,10 +16,14 @@ import (
 // FijarEstado guarda el parte vigente de una clave,
 // reemplazando el que hubiera.
 func (a *Almacen) FijarEstado(ctx context.Context, clave, texto string) error {
-	return a.escribir(ctx, func(db *sql.DB) error {
+	return a.escribir(ctx, func(db ejecutorSQL) error {
+		// Edad del dato, no de la fila: refijar el mismo
+		// texto no rejuvenece el parte.
 		_, err := db.ExecContext(ctx,
 			`INSERT INTO estados (clave, texto, actualizado) VALUES (?, ?, ?)
-			 ON CONFLICT(clave) DO UPDATE SET texto = excluded.texto, actualizado = excluded.actualizado`,
+			 ON CONFLICT(clave) DO UPDATE SET texto = excluded.texto,
+			 actualizado = CASE WHEN estados.texto = excluded.texto
+			 THEN estados.actualizado ELSE excluded.actualizado END`,
 			clave, texto, ahora())
 		return err
 	})
@@ -35,6 +39,26 @@ func (a *Almacen) Estado(ctx context.Context, clave string) (string, error) {
 		return "", nil
 	}
 	return texto, err
+}
+
+// EstadoConFecha devuelve el parte vigente y la fecha en
+// que el dato cambió (medias repasada 2026-12-15): la
+// ficha se presenta con la fecha del parte, no con la de
+// presentarse. Fecha cero si nunca se fijó o es ilegible:
+// sin fecha se declara, no se inventa.
+func (a *Almacen) EstadoConFecha(ctx context.Context, clave string) (string, time.Time, error) {
+	var texto, actualizado string
+	err := a.db.QueryRowContext(ctx,
+		`SELECT texto, actualizado FROM estados WHERE clave = ?`, clave).
+		Scan(&texto, &actualizado)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", time.Time{}, nil
+	}
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	fecha, _ := time.Parse(time.RFC3339, actualizado)
+	return texto, fecha, nil
 }
 
 // EdadesDeEstados devuelve la fecha de actualización de

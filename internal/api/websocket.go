@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"igor/internal/communication"
 )
@@ -43,6 +44,34 @@ const plazoEscrituraWS = 30 * time.Second
 // parte del cliente: la conexión se cierra con el código
 // 1002, no se corta sin más (I).
 var errProtocoloWS = errors.New("protocolo websocket violado")
+
+// Los demás cierres con código del RFC (familia 5: antes
+// estos errores cortaban la conexión sin trama de cierre, o
+// ni se detectaban): mensaje demasiado grande 1009, texto
+// que no es UTF-8 válido 1007 y binario donde solo se
+// acepta texto 1003 — un binario no se lee como texto.
+var (
+	errDemasiadoGrandeWS = errors.New("mensaje websocket demasiado grande")
+	errUTF8WS            = errors.New("texto websocket sin UTF-8 válido")
+	errBinarioWS         = errors.New("mensaje binario no aceptado: solo texto")
+)
+
+// codigoCierreWS dice con qué código RFC se cierra la
+// conexión ante un error de lectura, si es de los que
+// merecen trama de cierre.
+func codigoCierreWS(err error) (int, bool) {
+	switch {
+	case errors.Is(err, errProtocoloWS):
+		return 1002, true
+	case errors.Is(err, errBinarioWS):
+		return 1003, true
+	case errors.Is(err, errUTF8WS):
+		return 1007, true
+	case errors.Is(err, errDemasiadoGrandeWS):
+		return 1009, true
+	}
+	return 0, false
+}
 
 // manejarEventos acepta la conexión abierta.
 func (s *Servidor) manejarEventos(w http.ResponseWriter, r *http.Request) {
@@ -95,7 +124,13 @@ func (s *Servidor) servirEventos(r *http.Request, conn net.Conn, lector *bufio.R
 	defer close(done)
 	salidaMuerta := make(chan struct{})
 	go func() {
-		defer close(salidaMuerta)
+		// Si el escritor muere, la conexión entera muere
+		// con él (alta 26): cerrar el socket despierta la
+		// lectura y nadie queda colgado hasta el plazo.
+		defer func() {
+			close(salidaMuerta)
+			conn.Close()
+		}()
 		pulso := time.NewTicker(time.Minute)
 		defer pulso.Stop()
 		for {
@@ -122,11 +157,63 @@ func (s *Servidor) servirEventos(r *http.Request, conn net.Conn, lector *bufio.R
 	// Reposición desde la outbox: el cliente declara su marca
 	// (?desde=N) y recibe primero lo no confirmado, en orden,
 	// antes de que el bombeo en vivo arranque — lo viejo nunca
-	// queda detrás de lo nuevo.
-	if desde, err := strconv.ParseInt(r.URL.Query().Get("desde"), 10, 64); err == nil && desde >= 0 {
-		if pendientes, err := s.difusor.Pendientes(desde); err == nil {
+	// queda detrás de lo nuevo. La suscripción ya está hecha,
+	// así que un evento publicado entre suscribir y consultar
+	// los pendientes viaja por los dos cauces: hastaRepuesto
+	// marca lo ya entregado por la reposición y el bombeo en
+	// vivo descarta esos ID (medias repasada), para que cada
+	// evento salga una sola vez.
+	// enviarError declara un fallo al cliente como evento de
+	// error (familia 5: los silencios de la reposición, la
+	// confirmación y el mensaje ilegible dejaban al cliente
+	// creyendo que todo fue bien). Lleva tipo para no
+	// disfrazarse de respuesta de una petición en vuelo.
+	// Devuelve false si la conexión ya murió.
+	enviarError := func(titulo string, err error) bool {
+		b, merr := json.Marshal(communication.Evento{
+			Tipo: "error", Titulo: titulo, Detalle: err.Error(), Cuando: time.Now(),
+		})
+		if merr != nil {
+			b = []byte(`{"tipo":"error","titulo":"error sin serializar","detalle":""}`)
+		}
+		select {
+		case salida <- tramaWS{op: 0x1, datos: b}:
+			return true
+		case <-done:
+			return false
+		case <-salidaMuerta:
+			return false
+		}
+	}
+
+	var hastaRepuesto int64
+	if crudo, presente := r.URL.Query()["desde"]; presente && len(crudo) > 0 {
+		desde, err := strconv.ParseInt(crudo[0], 10, 64)
+		switch {
+		case err != nil || desde < 0:
+			if !enviarError("reposición no pedida: desde ilegible",
+				fmt.Errorf("desde=%q no es una marca válida", crudo[0])) {
+				return
+			}
+		default:
+			pendientes, err := s.difusor.PendientesPara(identidadDe(r), desde)
+			if err != nil {
+				if !enviarError("la reposición de eventos falló", err) {
+					return
+				}
+				break
+			}
 			for _, ev := range pendientes {
-				b, _ := json.Marshal(ev)
+				if ev.ID > hastaRepuesto {
+					hastaRepuesto = ev.ID
+				}
+				b, merr := json.Marshal(ev)
+				if merr != nil {
+					if !enviarError("un evento repuesto no se pudo serializar", merr) {
+						return
+					}
+					continue
+				}
 				select {
 				case salida <- tramaWS{op: 0x1, datos: b}:
 				case <-done:
@@ -137,16 +224,7 @@ func (s *Servidor) servirEventos(r *http.Request, conn net.Conn, lector *bufio.R
 			}
 		}
 	}
-	go func() {
-		for ev := range canal {
-			b, _ := json.Marshal(ev)
-			select {
-			case salida <- tramaWS{op: 0x1, datos: b}:
-			case <-done:
-				return
-			}
-		}
-	}()
+	go bombearEnVivo(canal, salida, done, salidaMuerta, hastaRepuesto)
 
 	// Las respuestas de control (pong, cierre) salen por el
 	// mismo escritor único que todo lo demás.
@@ -154,21 +232,29 @@ func (s *Servidor) servirEventos(r *http.Request, conn net.Conn, lector *bufio.R
 		select {
 		case salida <- tramaWS{op: op, datos: datos}:
 		case <-done:
+		case <-salidaMuerta:
 		}
 	}
 
 	// Lectura: peticiones del cliente en mensajes de texto.
-	// Cada mensaje renueva el plazo de lectura.
+	// Cada trama recibida renueva el plazo de lectura, pong
+	// incluido: una conexión sana pero ociosa contesta pong
+	// al ping del servidor y no debe morir a los tres minutos
+	// por no mandar mensajes (bajas 2026-12-15, candidata a
+	// media). Sin ni una trama en tres minutos, muerta.
 	for {
 		_ = conn.SetReadDeadline(time.Now().Add(plazoLecturaWS))
-		texto, err := leerMensaje(lector, responder)
+		texto, err := leerMensajeConActividad(lector, responder, func() {
+			_ = conn.SetReadDeadline(time.Now().Add(plazoLecturaWS))
+		})
 		if err != nil {
-			if errors.Is(err, errProtocoloWS) {
-				// El cliente rompió el protocolo (I): la
-				// conexión se cierra con su código, 1002,
-				// y se espera a que el escritor lo empuje
-				// antes de soltar la conexión.
-				responder(0x8, []byte{0x03, 0xEA})
+			if codigo, ok := codigoCierreWS(err); ok {
+				// El cliente rompió el protocolo o mandó
+				// lo que no se acepta: la conexión se
+				// cierra con su código RFC (1002, 1003,
+				// 1007 o 1009) y se espera a que el
+				// escritor lo empuje antes de soltarla.
+				responder(0x8, []byte{byte(codigo >> 8), byte(codigo)})
 				select {
 				case <-salidaMuerta:
 				case <-time.After(time.Second):
@@ -182,24 +268,69 @@ func (s *Servidor) servirEventos(r *http.Request, conn net.Conn, lector *bufio.R
 			ConfirmarHasta *int64 `json:"confirmar_hasta"`
 		}
 		if err := json.Unmarshal(texto, &entrada); err != nil {
+			if !enviarError("mensaje ilegible", err) {
+				return
+			}
 			continue
 		}
-		// Confirmación de entrega de la outbox: no es una
-		// petición; anota la marca del cliente y sigue.
+		// Confirmación de entrega de la outbox: anota la
+		// marca del cliente y, si el mismo mensaje trae
+		// texto, el texto también se atiende (familia 5:
+		// antes confirmar descartaba la petición). Un
+		// fallo al confirmar se declara, no se traga.
 		if entrada.ConfirmarHasta != nil {
-			_ = s.difusor.Confirmar(*entrada.ConfirmarHasta)
-			continue
+			if err := s.difusor.ConfirmarPara(identidadDe(r), *entrada.ConfirmarHasta); err != nil {
+				if !enviarError("la confirmación de entrega falló", err) {
+					return
+				}
+			}
 		}
 		if entrada.Texto == "" {
+			// Sin texto no hay petición: es el pulso del
+			// puente renovando el plazo, y su silencio es
+			// por diseño.
 			continue
 		}
 		resp := s.enrutador.Atender(r.Context(), communication.PeticionEntrante{
 			ID: entrada.ID, Quien: identidadDe(r), Canal: "telefono", Texto: entrada.Texto,
 		})
-		b, _ := json.Marshal(resp)
+		b, err := json.Marshal(resp)
+		if err != nil {
+			if !enviarError("la respuesta no se pudo serializar", err) {
+				return
+			}
+			continue
+		}
 		select {
 		case salida <- tramaWS{op: 0x1, datos: b}:
 		case <-done:
+			return
+		case <-salidaMuerta:
+			return
+		}
+	}
+}
+
+// bombearEnVivo empuja los eventos del canal suscrito al
+// escritor único, descartando los que la reposición ya
+// entregó (ID <= hastaRepuesto): nacieron entre la
+// suscripción y la consulta de pendientes y llegaron por
+// los dos cauces. Lo no persistido (ID 0) nunca estuvo en
+// la reposición y siempre pasa.
+func bombearEnVivo(canal <-chan communication.Evento, salida chan<- tramaWS, done, salidaMuerta <-chan struct{}, hastaRepuesto int64) {
+	for ev := range canal {
+		if ev.ID != 0 && ev.ID <= hastaRepuesto {
+			continue
+		}
+		b, err := json.Marshal(ev)
+		if err != nil {
+			b = []byte(`{"tipo":"error","titulo":"un evento no se pudo serializar","detalle":""}`)
+		}
+		select {
+		case salida <- tramaWS{op: 0x1, datos: b}:
+		case <-done:
+			return
+		case <-salidaMuerta:
 			return
 		}
 	}
@@ -272,12 +403,20 @@ func leerUnaTrama(lector *bufio.Reader) (bool, byte, []byte, error) {
 			return false, 0, nil, err
 		}
 		longitud = uint64(binary.BigEndian.Uint16(ext[:]))
+		if longitud < 126 {
+			// La longitud va en su forma mínima (RFC
+			// 6455 §5.2); la que no, es protocolo roto.
+			return false, 0, nil, fmt.Errorf("%w: longitud no mínima", errProtocoloWS)
+		}
 	case 127:
 		var ext [8]byte
 		if _, err := io.ReadFull(lector, ext[:]); err != nil {
 			return false, 0, nil, err
 		}
 		longitud = binary.BigEndian.Uint64(ext[:])
+		if longitud < 65536 {
+			return false, 0, nil, fmt.Errorf("%w: longitud no mínima", errProtocoloWS)
+		}
 	}
 	var mascara [4]byte
 	if enmascarada {
@@ -286,7 +425,7 @@ func leerUnaTrama(lector *bufio.Reader) (bool, byte, []byte, error) {
 		}
 	}
 	if longitud > 1<<20 {
-		return false, 0, nil, fmt.Errorf("trama demasiado grande")
+		return false, 0, nil, fmt.Errorf("%w: trama de %d bytes", errDemasiadoGrandeWS, longitud)
 	}
 	datos := make([]byte, longitud)
 	if _, err := io.ReadFull(lector, datos); err != nil {
@@ -300,17 +439,27 @@ func leerUnaTrama(lector *bufio.Reader) (bool, byte, []byte, error) {
 	return fin, op, datos, nil
 }
 
-// leerMensaje lee un mensaje completo del cliente (T-03): las
-// tramas fragmentadas se reensamblan, el ping se contesta con
-// pong por el respondedor y el cierre se contesta con cierre
-// y termina la lectura. Un mensaje entero no pasa de 1 MiB.
+// leerMensaje lee un mensaje completo del cliente (T-03).
 func leerMensaje(lector *bufio.Reader, responder func(op byte, datos []byte)) ([]byte, error) {
+	return leerMensajeConActividad(lector, responder, nil)
+}
+
+// leerMensajeConActividad lee un mensaje completo del cliente:
+// las tramas fragmentadas se reensamblan, el ping se contesta
+// con pong por el respondedor y el cierre se contesta con
+// cierre y termina la lectura. Un mensaje entero no pasa de
+// 1 MiB. actividad, si viene, se llama tras cada trama física
+// recibida —pong incluido— para renovar el plazo de lectura.
+func leerMensajeConActividad(lector *bufio.Reader, responder func(op byte, datos []byte), actividad func()) ([]byte, error) {
 	var mensaje []byte
 	enCurso := false
 	for {
 		fin, op, datos, err := leerUnaTrama(lector)
 		if err != nil {
 			return nil, err
+		}
+		if actividad != nil {
+			actividad()
 		}
 		if op >= 0x8 && (!fin || len(datos) > 125) {
 			// Las tramas de control no se fragmentan y su
@@ -319,6 +468,12 @@ func leerMensaje(lector *bufio.Reader, responder func(op byte, datos []byte)) ([
 		}
 		switch op {
 		case 0x8: // cierre: se contesta con cierre y se acaba
+			if len(datos) == 1 || (len(datos) > 2 && !utf8.Valid(datos[2:])) {
+				// Cuerpo de cierre ilegal: un byte suelto
+				// o un motivo que no es UTF-8 (RFC 6455
+				// §5.5.1).
+				return nil, fmt.Errorf("%w: cuerpo de cierre ilegal", errProtocoloWS)
+			}
 			if responder != nil {
 				responder(0x8, datos)
 			}
@@ -328,24 +483,35 @@ func leerMensaje(lector *bufio.Reader, responder func(op byte, datos []byte)) ([
 				responder(0xA, datos)
 			}
 		case 0xA: // pong: señal de vida; nada que hacer
-		case 0x1, 0x2: // texto / binario
+		case 0x2: // binario: aquí solo se acepta texto
+			return nil, errBinarioWS
+		case 0x1: // texto
 			if enCurso {
-				return nil, fmt.Errorf("trama de datos dentro de un mensaje fragmentado")
+				return nil, fmt.Errorf("%w: trama de datos dentro de un mensaje fragmentado", errProtocoloWS)
 			}
 			if fin {
+				if !utf8.Valid(datos) {
+					return nil, errUTF8WS
+				}
 				return datos, nil
 			}
 			enCurso = true
 			mensaje = append(mensaje[:0], datos...)
 		case 0x0: // continuación
 			if !enCurso {
-				return nil, fmt.Errorf("continuación sin mensaje en curso")
+				return nil, fmt.Errorf("%w: continuación sin mensaje en curso", errProtocoloWS)
 			}
 			mensaje = append(mensaje, datos...)
 			if len(mensaje) > 1<<20 {
-				return nil, fmt.Errorf("mensaje demasiado grande")
+				return nil, errDemasiadoGrandeWS
 			}
 			if fin {
+				// El UTF-8 se valida sobre el mensaje
+				// entero: un carácter puede venir
+				// partido entre fragmentos.
+				if !utf8.Valid(mensaje) {
+					return nil, errUTF8WS
+				}
 				return mensaje, nil
 			}
 		default:

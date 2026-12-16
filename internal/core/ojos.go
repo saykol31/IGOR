@@ -2,7 +2,10 @@ package core
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // ============================================================
@@ -19,21 +22,40 @@ import (
 //
 // ============================================================
 
+// El marcador solo vale al principio del texto, como lo
+// pone la caja; en mitad de una frase es texto tecleado.
 var vistoEnCaja = regexp.MustCompile(
-	`(?i)\[veo a ([A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+) \(([0-9.]+)\)`)
+	`(?i)^\[veo a ([A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+) \(([0-9]+(?:\.[0-9]+)?)\)\s*\]`)
+
+// confianzaMinimaOjos: por debajo, la caja no afirma quién
+// es; Igor tampoco.
+const confianzaMinimaOjos = 0.50
 
 // respuestaDeOjos dice quién está delante si la caja lo
 // vio y la pregunta es por la identidad. Sin nombre
 // visto o sin pregunta de identidad, no es su ruta.
-func respuestaDeOjos(texto, minusculas string) (string, bool) {
-	coincidencia := vistoEnCaja.FindStringSubmatch(texto)
+func respuestaDeOjos(pet Peticion, texto, minusculas string) (string, bool) {
+	// Solo el canal de la caja (telefono) trae ojos; por API
+	// el marcador es texto que cualquiera teclea y no forja
+	// identidad (repasada 2026-12-15).
+	if pet.Canal != "telefono" {
+		return "", false
+	}
+	coincidencia := vistoEnCaja.FindStringSubmatch(strings.TrimSpace(texto))
 	if coincidencia == nil {
 		return "", false
 	}
+	confianza, err := strconv.ParseFloat(coincidencia[2], 64)
+	if err != nil || confianza < confianzaMinimaOjos || confianza > 1 {
+		return "", false
+	}
 	nombre := coincidencia[1]
-	// Nombre presentable: primera mayúscula, resto no.
-	nombre = strings.ToUpper(nombre[:1]) +
-		strings.ToLower(nombre[1:])
+	// Nombre presentable: primera mayúscula, resto no. La
+	// primera letra puede ser multibyte (Ángela): se corta
+	// por runa, no por byte (bajas familia 3).
+	primera, ancho := utf8.DecodeRuneInString(nombre)
+	nombre = string(unicode.ToUpper(primera)) +
+		strings.ToLower(nombre[ancho:])
 	switch {
 	case strings.Contains(minusculas, "quién soy"),
 		strings.Contains(minusculas, "quien soy"),

@@ -30,3 +30,9 @@ salir de ella — la jaula se decide sobre lo abierto, no
 sobre una ruta comprobada antes de abrir, y la ventana
 TOCTOU en la que un enlace podía cambiar entre el
 chequeo y la apertura ya no existe.
+
+Nota 2026-12-15 (altas 27–28): duplicados solo mira archivos regulares —enlaces y FIFO se omiten contados, sin colgarse— y lo recuperable se cuenta por inodos distintos: los hardlinks no liberan nada.
+
+> 2026-12-15 (rebanada 5 de medias de la repasada, API/tools): la búsqueda tiene techo de 1000 resultados y declara truncado al tocarlo; duplicados con techo de grupos y rutas por grupo.
+
+Nota 2026-12-15 (rebanada 9 de bajas, familia 7): los vacíos omitidos se cuentan (`VaciosOmitidos`), el archivo que cambia al hashear no se agrupa y cuenta en `Cambiados`, el recorte de grupos ordena por recuperable y lo recuperable es hasta lo asignado en disco por inodo —un sparse aporta 0 y los extents compartidos tipo reflink pueden liberar menos—.

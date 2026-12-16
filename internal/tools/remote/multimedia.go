@@ -7,11 +7,7 @@ package remote
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
-	"os"
-	"path/filepath"
-	"sort"
+	"strconv"
 	"strings"
 
 	"igor/internal/contrato"
@@ -23,89 +19,22 @@ const prefijoMultimedia = "multimedia-"
 
 // NombreMultimedia construye el nombre de archivo de
 // una corrida del inventario multimedia.
-func NombreMultimedia(fecha string) string {
-	limpia := strings.NewReplacer("-", "", ":", "", "T", "-", "Z", "").Replace(fecha)
-	if len(limpia) > 15 {
-		limpia = limpia[:15]
-	}
-	return prefijoMultimedia + limpia + ".json"
-}
+func NombreMultimedia(fecha string) string { return nombreParte(prefijoMultimedia, fecha) }
 
 // NombreMultimediaValido dice si el nombre es
 // EXACTAMENTE el que genera la casa.
-func NombreMultimediaValido(nombre string) bool {
-	const sufijo = ".json"
-	if !strings.HasPrefix(nombre, prefijoMultimedia) || !strings.HasSuffix(nombre, sufijo) {
-		return false
-	}
-	cuerpo := strings.TrimSuffix(strings.TrimPrefix(nombre, prefijoMultimedia), sufijo)
-	if len(cuerpo) != 15 || cuerpo[8] != '-' {
-		return false
-	}
-	for i, r := range cuerpo {
-		if i == 8 {
-			continue
-		}
-		if r < '0' || r > '9' {
-			return false
-		}
-	}
-	return true
-}
+func NombreMultimediaValido(nombre string) bool { return nombreParteValido(prefijoMultimedia, nombre) }
 
 // ListarMultimedia lista los inventarios multimedia
 // que el recolector dejó en la carpeta de instantáneas.
 func (b *Brazo) ListarMultimedia(ctx context.Context) ([]string, error) {
-	var nombres []string
-	if b.Local {
-		entradas, err := os.ReadDir(b.DirInstantaneas)
-		if err != nil {
-			return nil, err
-		}
-		for _, e := range entradas {
-			if NombreMultimediaValido(e.Name()) {
-				nombres = append(nombres, e.Name())
-			}
-		}
-	} else {
-		salida, err := b.EjecutarSSH(ctx, "ls -1 "+b.DirInstantaneas)
-		if err != nil {
-			return nil, err
-		}
-		for _, linea := range strings.Split(salida, "\n") {
-			linea = strings.TrimSpace(linea)
-			if NombreMultimediaValido(linea) {
-				nombres = append(nombres, linea)
-			}
-		}
-	}
-	sort.Strings(nombres)
-	return nombres, nil
+	return b.listarPartes(ctx, NombreMultimediaValido)
 }
 
 // LeerMultimedia lee y decodifica un inventario
 // multimedia por su nombre.
 func (b *Brazo) LeerMultimedia(ctx context.Context, nombre string) (contrato.InventarioMultimedia, error) {
-	if !NombreMultimediaValido(nombre) {
-		return contrato.InventarioMultimedia{}, fmt.Errorf("nombre de inventario multimedia no válido: %s", nombre)
-	}
-	var crudo []byte
-	var err error
-	if b.Local {
-		crudo, err = os.ReadFile(filepath.Join(b.DirInstantaneas, nombre))
-	} else {
-		var salida string
-		salida, err = b.EjecutarSSH(ctx, "cat "+b.DirInstantaneas+"/"+nombre)
-		crudo = []byte(salida)
-	}
-	if err != nil {
-		return contrato.InventarioMultimedia{}, err
-	}
-	var inv contrato.InventarioMultimedia
-	if err := json.Unmarshal(crudo, &inv); err != nil {
-		return contrato.InventarioMultimedia{}, fmt.Errorf("inventario multimedia ilegible: %w", err)
-	}
-	return inv, nil
+	return leerParteNombrado[contrato.InventarioMultimedia](b, ctx, nombre, NombreMultimediaValido, "inventario multimedia", "inventario multimedia")
 }
 
 // ResumenMultimedia cuenta un inventario multimedia en
@@ -113,11 +42,11 @@ func (b *Brazo) LeerMultimedia(ctx context.Context, nombre string) (contrato.Inv
 func ResumenMultimedia(inv contrato.InventarioMultimedia) string {
 	var sb strings.Builder
 	sb.WriteString("Inventario del multimedia de Jellyfin del " + inv.Fecha + " tomado en " + inv.Maquina + ".")
-	sb.WriteString("\n- Películas: " + itoa(inv.Peliculas) +
-		"; series: " + itoa(inv.Series) + " con " + itoa(inv.Episodios) + " episodios" +
-		"; canciones: " + itoa(inv.Canciones) + "; otros vídeos: " + itoa(inv.Videos) + ".")
+	sb.WriteString("\n- Películas: " + strconv.Itoa(inv.Peliculas) +
+		"; series: " + strconv.Itoa(inv.Series) + " con " + strconv.Itoa(inv.Episodios) + " episodios" +
+		"; canciones: " + strconv.Itoa(inv.Canciones) + "; otros vídeos: " + strconv.Itoa(inv.Videos) + ".")
 	for _, bib := range inv.Bibliotecas {
-		sb.WriteString("\n- Biblioteca «" + bib.Nombre + "» (" + bib.Tipo + "): " + itoa(bib.Elementos) + " elementos.")
+		sb.WriteString("\n- Biblioteca «" + bib.Nombre + "» (" + bib.Tipo + "): " + strconv.Itoa(bib.Elementos) + " elementos.")
 	}
 	return sb.String()
 }

@@ -8,10 +8,6 @@ package remote
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
-	"os"
-	"path/filepath"
 
 	"igor/internal/contrato"
 )
@@ -24,21 +20,5 @@ const NombreServiciosVigente = "servicios-vigente.json"
 // LeerServiciosVigente lee y decodifica la instantánea
 // vigente de servicios de la carpeta de instantáneas.
 func (b *Brazo) LeerServiciosVigente(ctx context.Context) (contrato.InstantaneaServicios, error) {
-	var crudo []byte
-	var err error
-	if b.Local {
-		crudo, err = os.ReadFile(filepath.Join(b.DirInstantaneas, NombreServiciosVigente))
-	} else {
-		var salida string
-		salida, err = b.EjecutarSSH(ctx, "cat "+b.DirInstantaneas+"/"+NombreServiciosVigente)
-		crudo = []byte(salida)
-	}
-	if err != nil {
-		return contrato.InstantaneaServicios{}, err
-	}
-	var inst contrato.InstantaneaServicios
-	if err := json.Unmarshal(crudo, &inst); err != nil {
-		return contrato.InstantaneaServicios{}, fmt.Errorf("instantánea de servicios ilegible: %w", err)
-	}
-	return inst, nil
+	return leerParte[contrato.InstantaneaServicios](b, ctx, NombreServiciosVigente, "instantánea de servicios")
 }

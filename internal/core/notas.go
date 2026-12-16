@@ -33,13 +33,14 @@ var mesesNotas = [...]string{
 }
 
 // selloNota es la fecha que la nota lleva dentro:
-// «viernes, 4 de diciembre de 2026 — 19:46». Una nota sin
+// «viernes, 4 de diciembre de 2026 — 19:46 -06:00», con
+// desplazamiento de zona (bajas familia 3). Una nota sin
 // edad se leería como verdad eterna; con sello, cualquier
 // motor sabe de cuándo es lo que lee.
 func selloNota(t time.Time) string {
-	return fmt.Sprintf("%s, %d de %s de %d — %02d:%02d",
+	return fmt.Sprintf("%s, %d de %s de %d — %02d:%02d %s",
 		diasSemanaNotas[t.Weekday()], t.Day(), mesesNotas[t.Month()-1],
-		t.Year(), t.Hour(), t.Minute())
+		t.Year(), t.Hour(), t.Minute(), t.Format("-07:00"))
 }
 
 // AnotarNota escribe una nota de Igor en el índice y

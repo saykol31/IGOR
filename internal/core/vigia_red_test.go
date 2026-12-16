@@ -23,15 +23,21 @@ func TestLeerLibreta(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "HOUSE.md"), []byte(casaDePrueba), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	libreta := leerLibreta(dir)
+	libreta, err := leerLibreta(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(libreta) != 2 {
 		t.Fatalf("la libreta debe tener 2 fichas con MAC, tiene %d", len(libreta))
 	}
 	if !macEnLibreta(libreta, "1a:e4:48:ca:82:0b") {
 		t.Error("la MAC del iPad debe estar en la libreta")
 	}
-	if !nombreConocido("iPad", libreta) {
-		t.Error("el nombre anunciado iPad debe conocerse por la libreta")
+	if nombreConocido("iPad", libreta) {
+		t.Error("iPad genérico no es identidad (repasada 2026-12-15)")
+	}
+	if !nombreConocido("iPad de Dafne", libreta) {
+		t.Error("el nombre distintivo debe conocerse por la libreta")
 	}
 	if nombreConocido("unknown341513BBE526", libreta) {
 		t.Error("un raspado unknown nunca es un nombre conocido")
@@ -48,9 +54,9 @@ func TestClasificarCensoTresReglas(t *testing.T) {
 		Alertados:  map[string]string{},
 	}
 	censo1 := contrato.CensoRed{Fecha: "2026-12-04T19:00:00-06:00", Dispositivos: []contrato.DispositivoRed{
-		{IP: "192.168.1.78", MAC: "1a:e4:48:ca:82:0b", Nombre: "iPad"},        // piso 1: MAC conocida
-		{IP: "192.168.1.80", MAC: "aa:bb:cc:dd:ee:ff", Nombre: "iPad"},        // piso 2: nombre conocido, MAC rotada
-		{IP: "192.168.1.99", MAC: "11:22:33:44:55:66", Nombre: "unknownX"},    // piso 3: sospechoso, primera vista
+		{IP: "192.168.1.78", MAC: "1a:e4:48:ca:82:0b", Nombre: "iPad de Dafne"}, // piso 1: MAC conocida
+		{IP: "192.168.1.80", MAC: "aa:bb:cc:dd:ee:ff", Nombre: "iPad de Dafne"}, // piso 2: nombre conocido, MAC rotada
+		{IP: "192.168.1.99", MAC: "11:22:33:44:55:66", Nombre: "unknownX"},      // piso 3: sospechoso, primera vista
 	}}
 	if alertas := clasificarCenso(censo1, libreta, &est); len(alertas) != 0 {
 		t.Fatalf("a la primera vista nadie alerta: %v", alertas)
@@ -63,7 +69,7 @@ func TestClasificarCensoTresReglas(t *testing.T) {
 	}
 	censo2 := contrato.CensoRed{Fecha: "2026-12-04T19:05:00-06:00", Dispositivos: []contrato.DispositivoRed{
 		{IP: "192.168.1.99", MAC: "11:22:33:44:55:66", Nombre: "unknownX"},
-		{IP: "192.168.1.80", MAC: "aa:bb:cc:dd:ee:ff", Nombre: "iPad"},
+		{IP: "192.168.1.80", MAC: "aa:bb:cc:dd:ee:ff", Nombre: "iPad de Dafne"},
 	}}
 	alertas := clasificarCenso(censo2, libreta, &est)
 	if len(alertas) != 1 || alertas[0].MAC != "11:22:33:44:55:66" {

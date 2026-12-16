@@ -21,17 +21,17 @@ fe80::e222:2ff:fe29:8411 dev enp8s0 lladdr e0:22:02:29:84:11 router STALE
 
 func TestInterpretarVecinos(t *testing.T) {
 	disp := InterpretarVecinos(muestraVecinos)
-	// Entran 64, 68, 69, 77, 254 y 9; quedan fuera el
-	// FAILED, el INCOMPLETE y la línea IPv6.
-	if len(disp) != 6 {
-		t.Fatalf("dispositivos = %d, quiero 6: %+v", len(disp), disp)
+	// Entran solo los REACHABLE: 64, 68, 77 y 254. Fuera
+	// PROBE, STALE, FAILED, INCOMPLETE y la línea IPv6: no
+	// prueban respuesta (medias repasada 2026-12-15).
+	if len(disp) != 4 {
+		t.Fatalf("dispositivos = %d, quiero 4: %+v", len(disp), disp)
 	}
-	// Orden numérico: el .9 va primero y el .254 cierra.
-	if disp[0].IP != "192.168.1.9" || disp[5].IP != "192.168.1.254" {
-		t.Errorf("orden mal: primero %s, último %s", disp[0].IP, disp[5].IP)
+	if disp[0].IP != "192.168.1.64" || disp[3].IP != "192.168.1.254" {
+		t.Errorf("orden mal: primero %s, último %s", disp[0].IP, disp[3].IP)
 	}
-	if disp[5].MAC != "e0:22:02:29:84:11" || disp[5].Estado != "REACHABLE" {
-		t.Errorf("el gateway salió mal: %+v", disp[5])
+	if disp[3].MAC != "e0:22:02:29:84:11" || disp[3].Estado != "REACHABLE" {
+		t.Errorf("el gateway salió mal: %+v", disp[3])
 	}
 }
 

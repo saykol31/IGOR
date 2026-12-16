@@ -32,12 +32,14 @@ func Registrar(r *tools.Registro) {
 		PermisoH:     tools.PermisoLectura,
 		Funcion: func(_ context.Context, _ tools.Argumentos) (tools.Resultado, error) {
 			vols, err := Volumenes()
-			if err != nil {
-				return tools.Resultado{}, err
-			}
 			var lineas []string
 			for _, v := range vols {
 				lineas = append(lineas, TextoVolumen(v))
+			}
+			if err != nil {
+				// Parcial declarado: lo medido se dice y el
+				// hueco se nombra, no se tira todo.
+				lineas = append(lineas, "Sin medir: "+err.Error())
 			}
 			if len(lineas) == 0 {
 				lineas = append(lineas, "Sin volúmenes legibles.")
@@ -47,7 +49,7 @@ func Registrar(r *tools.Registro) {
 	})
 	r.DebeRegistrar(tools.HerramientaFunc{
 		NombreH:      "discos.smart",
-		DescripcionH: "Salud SMART de un disco (argumentos: disco, p. ej. /dev/sda; sat: true si va tras puente USB/SATA).",
+		DescripcionH: "Salud SMART de un disco (argumentos: disco, p. ej. /dev/sda; sat: true si va tras puente USB/SATA, con reintento sntasmedia para puentes ASMedia como el del T7).",
 		PermisoH:     tools.PermisoLectura,
 		ArgumentosH: []tools.ArgumentoSpec{
 			{Nombre: "disco", Tipo: tools.ArgTexto},
@@ -73,10 +75,34 @@ func TextoVolumen(v contrato.Volumen) string {
 
 // TextoSMART resume la salud de un disco en una línea de informe.
 func TextoSMART(d contrato.DatosSMART) string {
-	if d.ErrorDisponible != "" {
-		return fmt.Sprintf("SMART de %s no disponible: %s", d.Dispositivo, d.ErrorDisponible)
+	// El desgaste solo se dice si se midió: sin bloque NVMe no
+	// hay número que inventar (repasada 2026-12-15).
+	// Solo se dice lo medido: el hueco no se imprime como 0.
+	var partes []string
+	if d.TemperaturaC != nil {
+		partes = append(partes, fmt.Sprintf("%d °C", *d.TemperaturaC))
 	}
-	return fmt.Sprintf("SMART %s: %s, %d °C, %d h, reasignados %d, pendientes %d",
-		d.Dispositivo, d.Salud, d.TemperaturaC, d.HorasEncendido,
-		d.SectoresReasignados, d.SectoresPendientes)
+	if d.HorasEncendido != nil {
+		partes = append(partes, fmt.Sprintf("%d h", *d.HorasEncendido))
+	}
+	if d.SectoresReasignados != nil {
+		partes = append(partes, fmt.Sprintf("reasignados %d", *d.SectoresReasignados))
+	}
+	if d.SectoresPendientes != nil {
+		partes = append(partes, fmt.Sprintf("pendientes %d", *d.SectoresPendientes))
+	}
+	if d.DesgastePct != nil {
+		partes = append(partes, fmt.Sprintf("desgaste %d%%", *d.DesgastePct))
+	}
+	if d.RepuestosPct != nil {
+		partes = append(partes, fmt.Sprintf("repuestos %d%%", *d.RepuestosPct))
+	}
+	detalle := ""
+	if len(partes) > 0 {
+		detalle = ", " + strings.Join(partes, ", ")
+	}
+	if d.ErrorDisponible != "" {
+		return fmt.Sprintf("SMART de %s no disponible: %s%s", d.Dispositivo, d.ErrorDisponible, detalle)
+	}
+	return fmt.Sprintf("SMART %s: %s%s", d.Dispositivo, d.Salud, detalle)
 }

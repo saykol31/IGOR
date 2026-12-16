@@ -113,11 +113,11 @@ func TestDelegacionDesdeElRegistro(t *testing.T) {
 	if v := p.Autorizar(pet, herramientaDePrueba(tools.PermisoEscritura), ""); v.Permitido {
 		t.Fatal("sin bandera ni expresa, escribir no debe pasar")
 	}
-	ap.Conceder("prueba.herramienta", "", "delegación de escritura")
+	ap.ConcederPara("prueba.herramienta", "", "delegación de escritura", contrato.QuienMuse)
 	if v := p.Autorizar(pet, herramientaDePrueba(tools.PermisoEscritura), ""); !v.Permitido {
 		t.Fatal("con la expresa vigente, la escritura delegada debe pasar")
 	}
-	ap.Conceder("prueba.herramienta", "cmd-9", "delegación destructiva")
+	ap.ConcederPara("prueba.herramienta", "cmd-9", "delegación destructiva", contrato.QuienMuse)
 	if v := p.Autorizar(pet, herramientaDePrueba(tools.PermisoDestructivo), "cmd-9"); !v.Permitido {
 		t.Fatal("con la expresa, lo destructivo delegado debe pasar")
 	}

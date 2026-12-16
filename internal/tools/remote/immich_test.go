@@ -57,7 +57,7 @@ func TestComponerImmich(t *testing.T) {
 }
 
 func TestInterpretarServiciosImmichCompuesto(t *testing.T) {
-	salida := "active\nactive\nposte|running\njellyfin|running\nimmich_server|running\nimmich_postgres|running\nimmich_machine_learning|running\nimmich_redis|running\nIMMICH|/immich_server|healthy\nIMMICH|/immich_postgres|healthy\nIMMICH|/immich_machine_learning|healthy\nIMMICH|/immich_redis|healthy\nPING|{\"res\":\"pong\"}\n"
+	salida := "UNIDAD|docker|active\nUNIDAD|smbd|active\nposte|running\njellyfin|running\nimmich_server|running\nimmich_postgres|running\nimmich_machine_learning|running\nimmich_redis|running\nIMMICH|/immich_server|healthy\nIMMICH|/immich_postgres|healthy\nIMMICH|/immich_machine_learning|healthy\nIMMICH|/immich_redis|healthy\nPING|{\"res\":\"pong\"}\n"
 	lista := interpretarServicios(salida)
 	for _, s := range lista {
 		if s.Nombre == "immich" {

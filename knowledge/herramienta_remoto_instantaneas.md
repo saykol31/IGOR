@@ -31,3 +31,17 @@ la herramienta remoto.correo, que cuenta los buzones de
 poste en la Legion. La conducta de esta página no
 cambia; la mano nueva tiene su propia página
 (herramienta_remoto_correo.md).
+
+## Actualización 2026-12-15 (core en verde)
+El brazo registra además las manos de correo
+(listar, leer, marcar, archivar con puerta); la
+conducta de instantáneas no cambia.
+
+
+> 2026-12-15: rebanada utilidades — itoa a mano sustituido por strconv y guardas getenv/contiene unidas en internal/utilidades; conducta igual.
+
+> 2026-12-15: Rebanada 1 de la repasada (puerta e identidad, 2026-12-15): código tocado por esa rebanada; huella recalculada.
+
+Nota 2026-12-15 (alta 29): el brazo ganó una costura examinadora solo para tests; en producción sigue saliendo por SSH o local como siempre.
+
+> 2026-12-15 (rebanada 8 de bajas, familia 6 sondas/métricas): la sonda declara el hueco en vez de inventar el cero — duplicados y degradado no cuentan como fallo ni recuperación, Jellyfin activo exige cuerpo Healthy, unidad inexistente no es inactiva, SMART sin veredicto no es FAILED, available_spare se guarda y alerta bajo, lo no medido no se imprime como 0, correo/servicios contradictorios salen desconocidos declarados y el parcial bueno no se tira por el hueco.

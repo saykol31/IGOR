@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"io"
 )
 
@@ -72,7 +73,53 @@ func migrarDiario(db *sql.DB) error {
 			return err
 		}
 	}
-	return nil
+	return migrarSelloDiario(db)
+}
+
+// migrarSelloDiario crea el sello de cola del diario (bajas
+// familia 9): cuántos asientos encadenados hay, la última
+// huella y su id, guardados aparte de la cadena. Sin sello,
+// borrar las últimas líneas dejaba una cadena más corta que
+// verificaba intacta. Un disparador actualiza el sello en
+// la misma transacción de cada asiento nuevo, así que el
+// sello no depende de que quien inserta se acuerde; borrar
+// filas no lo actualiza y el truncamiento se detecta. El
+// sello nace de la cadena tal como está al migrar: un
+// truncamiento anterior a esta migración no se puede
+// detectar a toro pasado, como las filas anteriores a X.
+// Si la tabla del sello ya existía y su fila falta, no se
+// resiembra: la verificación lo declara roto.
+func migrarSelloDiario(db *sql.DB) error {
+	var existia int
+	err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'diario_sello'`).Scan(&existia)
+	if err != nil {
+		return err
+	}
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS diario_sello (
+		id INTEGER PRIMARY KEY CHECK (id = 1),
+		encadenadas INTEGER NOT NULL,
+		ultima TEXT NOT NULL,
+		ultimo_id INTEGER NOT NULL
+	)`); err != nil {
+		return err
+	}
+	if existia == 0 {
+		if _, err := db.Exec(`INSERT INTO diario_sello (id, encadenadas, ultima, ultimo_id)
+			SELECT 1, COUNT(*),
+				COALESCE((SELECT huella FROM operations WHERE huella != '' ORDER BY id DESC LIMIT 1), ?),
+				COALESCE(MAX(id), 0)
+			FROM operations WHERE huella != ''`, genesisDiario); err != nil {
+			return err
+		}
+	}
+	_, err = db.Exec(`CREATE TRIGGER IF NOT EXISTS diario_sello_al_insertar
+		AFTER INSERT ON operations WHEN NEW.huella != ''
+		BEGIN
+			UPDATE diario_sello
+			SET encadenadas = encadenadas + 1, ultima = NEW.huella, ultimo_id = NEW.id
+			WHERE id = 1;
+		END`)
+	return err
 }
 
 // VerificacionDiario es el resultado de recorrer la
@@ -86,7 +133,9 @@ type VerificacionDiario struct {
 // VerificarDiario recorre los asientos encadenados en
 // orden y recomputa cada huella: la primera que no case
 // — contenido editado o eslabón cambiado — nombra la
-// fila donde la cadena se rompe.
+// fila donde la cadena se rompe. Al final coteja la cola
+// contra el sello guardado aparte: una cadena truncada
+// por el final no pasa por intacta (bajas familia 9).
 func (a *Almacen) VerificarDiario(ctx context.Context) (VerificacionDiario, error) {
 	filas, err := a.db.QueryContext(ctx,
 		`SELECT id, tool, action, authorized, result, created_at, previa, huella
@@ -97,6 +146,7 @@ func (a *Almacen) VerificarDiario(ctx context.Context) (VerificacionDiario, erro
 	defer filas.Close()
 	v := VerificacionDiario{Intacto: true}
 	esperada := genesisDiario
+	var ultimoID int64
 	for filas.Next() {
 		var id int64
 		var herramienta, accion, resultado, creada, previa, huella string
@@ -112,6 +162,35 @@ func (a *Almacen) VerificarDiario(ctx context.Context) (VerificacionDiario, erro
 			return v, nil
 		}
 		esperada = huella
+		ultimoID = id
 	}
-	return v, filas.Err()
+	if err := filas.Err(); err != nil {
+		return v, err
+	}
+	if err := filas.Close(); err != nil {
+		return v, err
+	}
+	var selladas, selloUltimoID int64
+	var selloUltima string
+	err = a.db.QueryRowContext(ctx,
+		`SELECT encadenadas, ultima, ultimo_id FROM diario_sello WHERE id = 1`).
+		Scan(&selladas, &selloUltima, &selloUltimoID)
+	if errors.Is(err, sql.ErrNoRows) {
+		// Sin sello no hay cola que valga: roto, declarado.
+		v.Intacto = false
+		v.RotaEn = ultimoID
+		return v, nil
+	}
+	if err != nil {
+		return VerificacionDiario{}, err
+	}
+	if selladas != int64(v.Encadenadas) || selloUltima != esperada || selloUltimoID != ultimoID {
+		v.Intacto = false
+		v.RotaEn = ultimoID
+		if selloUltimoID > ultimoID {
+			// La cola que falta: el último asiento sellado.
+			v.RotaEn = selloUltimoID
+		}
+	}
+	return v, nil
 }

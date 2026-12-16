@@ -250,13 +250,13 @@ corre, y en esta distribución eso es la máquina equivocada. Se
 fijan en el mismo override de la unidad que el brazo:
 
     [Service]
-    Environment=IGOR_JELLYFIN_URL=http://192.168.1.72:8096
+    Environment=IGOR_JELLYFIN_URL=http://<ip-lan-servidor>:8096
     Environment=IGOR_BIBLIOTECA_IMMICH=<la biblioteca de Immich en la Legion>
 
 - `IGOR_JELLYFIN_URL` — dónde Igor pregunta por Jellyfin. Sin
   fijarla vale `http://127.0.0.1:8096`: la MSI, donde no hay
   ningún Jellyfin. El de la casa está en la Legion
-  (192.168.1.72, puerto 8096).
+  (<ip-lan-servidor>, puerto 8096).
 - `IGOR_BIBLIOTECA_IMMICH` — la carpeta raíz de la biblioteca
   de Immich **en el disco de la Legion**: es allí donde el
   recolector trabaja cuando Igor le ordena un ingreso o el
@@ -272,7 +272,7 @@ puerto 8081 publicado. Se levanta con:
     cd /compose/llama && docker compose up -d
 
 Igor lo busca por su nombre de la tailnet,
-`http://omv.tail7e6858.ts.net:8081`, como va en
+`http://<nodo>.<tailnet>.ts.net:8081`, como va en
 `models/model-config.json`.
 
 ## 5. El recolector en la Legion

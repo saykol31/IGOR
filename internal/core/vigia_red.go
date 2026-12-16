@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -22,9 +21,11 @@ import (
 // con las tres reglas de la casa:
 //
 //  1. MAC conocida → de la casa, con su nombre.
-//  2. MAC nueva pero nombre anunciado conocido → el mismo
-//     aparato con la MAC rotada (el vicio del wifi y de
-//     Apple): de la casa, y la MAC nueva se aprende.
+//  2. MAC nueva pero nombre anunciado distintivo y
+//     conocido → el mismo aparato con la MAC rotada (el
+//     vicio del wifi y de Apple): de la casa, y la MAC
+//     nueva se aprende. Un hostname genérico («iphone»,
+//     «casa») no es identidad (repasada 2026-12-15).
 //  3. MAC nueva y nombre desconocido → sospechoso: a la
 //     primera vista se anota en silencio; si sigue en el
 //     censo siguiente, la alerta salta.
@@ -49,10 +50,14 @@ type entradaLibreta struct {
 // crudo del archivo: la libreta manda el archivo, no la
 // memoria acumulada — lo que se borra de HOUSE deja de
 // ser conocido en el censo siguiente.
-func leerLibreta(dirMemoria string) []entradaLibreta {
+// leerLibreta devuelve error si HOUSE.md no se puede leer:
+// libreta ilegible no es «todos desconocidos» (medias
+// repasada 2026-12-15) — es un hueco, y sin libreta no se
+// juzga ni se borra lo aprendido.
+func leerLibreta(dirMemoria string) ([]entradaLibreta, error) {
 	crudo, err := os.ReadFile(filepath.Join(dirMemoria, "HOUSE.md"))
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var libreta []entradaLibreta
 	for _, linea := range strings.Split(string(crudo), "\n") {
@@ -67,7 +72,7 @@ func leerLibreta(dirMemoria string) []entradaLibreta {
 		}
 		libreta = append(libreta, entradaLibreta{texto: minus, macs: macs})
 	}
-	return libreta
+	return libreta, nil
 }
 
 func macEnLibreta(libreta []entradaLibreta, mac string) bool {
@@ -81,20 +86,66 @@ func macEnLibreta(libreta []entradaLibreta, mac string) bool {
 	return false
 }
 
-// nombreConocido dice si el nombre que un aparato anuncia
-// aparece en alguna viñeta de la libreta. Los raspados
-// genéricos («unknown…») nunca son un nombre.
+// nombresGenericos son tipos de aparato o palabras de la
+// casa: anunciarse así no prueba ser el de la libreta.
+var nombresGenericos = map[string]bool{
+	"iphone": true, "ipad": true, "ipod": true, "macbook": true,
+	"imac": true, "android": true, "samsung": true, "galaxy": true,
+	"casa": true, "home": true, "router": true, "pc": true,
+	"laptop": true, "telefono": true, "celular": true, "movil": true,
+	"tv": true, "smarttv": true, "printer": true, "impresora": true,
+	"desktop": true, "windows": true, "linux": true, "unknown": true,
+}
+
+func normalizarNombre(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	for _, r := range []string{"-", "_", ".", ",", ";", ":", "(", ")"} {
+		s = strings.ReplaceAll(s, r, " ")
+	}
+	return strings.Join(strings.Fields(s), " ")
+}
+
+// nombreConocido exige nombre distintivo: frase completa de
+// al menos dos palabras presente en la viñeta, o una sola
+// palabra larga y no genérica como token exacto. Subcadena
+// suelta no basta.
 func nombreConocido(nombre string, libreta []entradaLibreta) bool {
-	n := strings.ToLower(strings.TrimSpace(nombre))
-	if len(n) < 3 || strings.HasPrefix(n, "unknown") {
+	n := normalizarNombre(nombre)
+	palabras := strings.Fields(n)
+	if len(palabras) == 0 || strings.HasPrefix(n, "unknown") {
+		return false
+	}
+	distintivo := false
+	for _, palabra := range palabras {
+		if !nombresGenericos[palabra] && len(palabra) >= 3 {
+			distintivo = true
+		}
+	}
+	if !distintivo {
+		return false
+	}
+	if len(palabras) == 1 && (len(n) < 6 || nombresGenericos[n]) {
 		return false
 	}
 	for _, e := range libreta {
-		if strings.Contains(e.texto, n) {
+		texto := " " + normalizarNombre(e.texto) + " "
+		if strings.Contains(texto, " "+n+" ") {
 			return true
 		}
 	}
 	return false
+}
+
+// Aprendidas guarda «nombre\x00última vista RFC3339»: sin
+// fecha no hay caducidad que valga. Los valores viejos sin
+// fecha se revalidan contra la libreta y se fechan hoy.
+const caducidadAprendida = 30 * 24 * time.Hour
+
+func partirAprendida(valor string) (nombre, vista string) {
+	if i := strings.Index(valor, "\x00"); i >= 0 {
+		return valor[:i], valor[i+1:]
+	}
+	return valor, ""
 }
 
 // sospechosoRed es un aparato que no cruzó por ningún
@@ -112,39 +163,34 @@ type sospechosoRed struct {
 // juzgado, las MAC aprendidas por nombre, los sospechosos
 // en su primera vista y los ya alertados.
 type estadoRed struct {
-	UltimoCenso string              `json:"ultimo_censo"`
-	Aprendidas  map[string]string   `json:"aprendidas"`
+	UltimoCenso string                   `json:"ultimo_censo"`
+	Aprendidas  map[string]string        `json:"aprendidas"`
 	Pendientes  map[string]sospechosoRed `json:"pendientes"`
-	Alertados   map[string]string   `json:"alertados"`
+	Alertados   map[string]string        `json:"alertados"`
 }
 
 func (c *Coordinador) cargarEstadoRed(ctx context.Context) estadoRed {
-	e := estadoRed{
-		Aprendidas: map[string]string{},
-		Pendientes: map[string]sospechosoRed{},
-		Alertados:  map[string]string{},
-	}
-	if texto, err := c.memoria.Estado(ctx, "red"); err == nil && texto != "" {
-		_ = json.Unmarshal([]byte(texto), &e)
-		if e.Aprendidas == nil {
-			e.Aprendidas = map[string]string{}
-		}
-		if e.Pendientes == nil {
-			e.Pendientes = map[string]sospechosoRed{}
-		}
-		if e.Alertados == nil {
-			e.Alertados = map[string]string{}
-		}
-	}
-	return e
+	return cargarEstado(c, ctx, "red",
+		estadoRed{
+			Aprendidas: map[string]string{},
+			Pendientes: map[string]sospechosoRed{},
+			Alertados:  map[string]string{},
+		},
+		func(e *estadoRed) {
+			if e.Aprendidas == nil {
+				e.Aprendidas = map[string]string{}
+			}
+			if e.Pendientes == nil {
+				e.Pendientes = map[string]sospechosoRed{}
+			}
+			if e.Alertados == nil {
+				e.Alertados = map[string]string{}
+			}
+		})
 }
 
 func (c *Coordinador) guardarEstadoRed(ctx context.Context, e estadoRed) {
-	datos, err := json.Marshal(e)
-	if err != nil {
-		return
-	}
-	_ = c.memoria.FijarEstado(ctx, "red", string(datos))
+	guardarEstado(c, ctx, "red", e)
 }
 
 // clasificarCenso cruza un censo con la libreta y el
@@ -155,9 +201,40 @@ func (c *Coordinador) guardarEstadoRed(ctx context.Context, e estadoRed) {
 func clasificarCenso(censo contrato.CensoRed, libreta []entradaLibreta, est *estadoRed) []sospechosoRed {
 	presentes := map[string]bool{}
 	var paraAlertar []sospechosoRed
+	ahora, errFecha := time.Parse(time.RFC3339, censo.Fecha)
+	// Revocar y caducar antes de juzgar: si la ficha salió
+	// de HOUSE.md, lo aprendido deja de ser conocido; si
+	// lleva más de 30 días sin verse, se olvida.
+	for mac, valor := range est.Aprendidas {
+		nombre, vista := partirAprendida(valor)
+		if !nombreConocido(nombre, libreta) {
+			delete(est.Aprendidas, mac)
+			continue
+		}
+		if errFecha == nil {
+			cuando, errVista := time.Parse(time.RFC3339, vista)
+			if vista == "" || errVista != nil || cuando.After(ahora) || ahora.Sub(cuando) > caducidadAprendida {
+				// Caducada: solo se renueva si el aparato está
+				// en este censo con su nombre distintivo; si
+				// no está, se olvida aquí.
+				sigue := false
+				for _, d := range censo.Dispositivos {
+					if strings.ToLower(strings.TrimSpace(d.MAC)) == mac && nombreConocido(d.Nombre, libreta) {
+						sigue = true
+					}
+				}
+				if !sigue {
+					delete(est.Aprendidas, mac)
+				}
+			}
+		}
+	}
 	for _, d := range censo.Dispositivos {
 		mac := strings.ToLower(strings.TrimSpace(d.MAC))
-		if mac == "" {
+		if mac == "" || presentes[mac] {
+			// Duplicado en el mismo censo no es una
+			// segunda vista: la regla es dos censos
+			// seguidos, no dos filas.
 			continue
 		}
 		presentes[mac] = true
@@ -165,19 +242,26 @@ func clasificarCenso(censo contrato.CensoRed, libreta []entradaLibreta, est *est
 			delete(est.Pendientes, mac)
 			continue
 		}
-		if _, aprendida := est.Aprendidas[mac]; aprendida {
+		if valor, aprendida := est.Aprendidas[mac]; aprendida {
+			// Renovar la última vista: la caducidad cuenta
+			// desde que se vio, no desde que se aprendió.
+			nombre, _ := partirAprendida(valor)
+			est.Aprendidas[mac] = nombre + "\x00" + censo.Fecha
 			delete(est.Pendientes, mac)
 			continue
 		}
 		if nombreConocido(d.Nombre, libreta) {
-			est.Aprendidas[mac] = d.Nombre
+			est.Aprendidas[mac] = d.Nombre + "\x00" + censo.Fecha
 			delete(est.Pendientes, mac)
 			continue
 		}
 		sospechoso := sospechosoRed{MAC: mac, IP: d.IP, Nombre: d.Nombre, PrimeraVez: censo.Fecha}
-		if _, ya := est.Pendientes[mac]; !ya {
+		if pendiente, ya := est.Pendientes[mac]; !ya {
 			est.Pendientes[mac] = sospechoso
 			continue
+		} else {
+			// La alerta dice la primera vista real.
+			sospechoso.PrimeraVez = pendiente.PrimeraVez
 		}
 		if _, alertado := est.Alertados[mac]; !alertado {
 			est.Alertados[mac] = censo.Fecha
@@ -234,11 +318,16 @@ func (c *Coordinador) rondaRed(ctx context.Context, dirMemoria string) {
 		c.log.Aviso("vigía de red: censo %s ilegible: %v", nuevo, err)
 		return
 	}
-	libreta := leerLibreta(dirMemoria)
+	libreta, err := leerLibreta(dirMemoria)
+	if err != nil {
+		c.log.Aviso("vigía de red: libreta HOUSE.md ilegible, no juzgo el censo: %v", err)
+		return
+	}
 	paraAlertar := clasificarCenso(censo, libreta, &est)
 	est.UltimoCenso = nuevo
 	_ = c.memoria.Aprender(ctx, "red", remote.ResumenCenso(censo), "censo")
-	c.guardarEstadoRed(ctx, est)
+	// Avisar antes de guardar (rebanada 3 medias): aviso
+	// caído no marca alertado ni censo juzgado.
 	for _, s := range paraAlertar {
 		c.avisar(monitor.Alerta{
 			Nivel:  monitor.NivelVigilar,
@@ -253,5 +342,6 @@ func (c *Coordinador) rondaRed(ctx context.Context, dirMemoria string) {
 			fmt.Sprintf("alguien nuevo en la red: IP %s, MAC %s, se anuncia como %q. Primera vista: %s.",
 				s.IP, s.MAC, s.Nombre, s.PrimeraVez))
 	}
+	c.guardarEstadoRed(ctx, est)
 	c.log.Evento("vigía de red", "censo juzgado el del "+censo.Fecha)
 }

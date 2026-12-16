@@ -10,8 +10,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha1"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"igor/internal/utilidades"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -19,6 +22,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"igor/internal/contrato"
@@ -57,6 +61,13 @@ type resultadoChequeo struct {
 // Chequear pregunta a Immich, en tandas, qué hashes ya tiene.
 // Devuelve el veredicto por id (la ruta relativa).
 func (c *clienteImmich) Chequear(ctx context.Context, items []itemChequeo) (map[string]resultadoChequeo, error) {
+	direccion, err := utilidades.UnirURLBase(c.base, "/api/assets/bulk-upload-check")
+	if err != nil {
+		return nil, err
+	}
+	if err := utilidades.ValidarValorCabecera(c.llave); err != nil {
+		return nil, fmt.Errorf("llave de Immich no apta para cabecera: %w", err)
+	}
 	veredictos := make(map[string]resultadoChequeo, len(items))
 	const tanda = 100
 	for i := 0; i < len(items); i += tanda {
@@ -69,7 +80,7 @@ func (c *clienteImmich) Chequear(ctx context.Context, items []itemChequeo) (map[
 			return nil, err
 		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost,
-			c.base+"/api/assets/bulk-upload-check", bytes.NewReader(cuerpo))
+			direccion, bytes.NewReader(cuerpo))
 		if err != nil {
 			return nil, err
 		}
@@ -87,7 +98,7 @@ func (c *clienteImmich) Chequear(ctx context.Context, items []itemChequeo) (map[
 			if resp.StatusCode != http.StatusOK {
 				return fmt.Errorf("chequear contra Immich: HTTP %d", resp.StatusCode)
 			}
-			return json.NewDecoder(resp.Body).Decode(&salida)
+			return decodificarConTecho(resp.Body, &salida)
 		}()
 		if err != nil {
 			return nil, err
@@ -107,14 +118,42 @@ func (c *clienteImmich) Subir(ctx context.Context, rutaAbs string, info os.FileI
 		return "", err
 	}
 	defer f.Close()
+	return c.SubirArchivo(ctx, f, info)
+}
 
+// SubirArchivo sube un archivo ya abierto — por el asa de la
+// biblioteca en el ingreso, para que ningún enlace lo saque
+// de ella entre el chequeo y la subida (alta 24).
+func (c *clienteImmich) SubirArchivo(ctx context.Context, f *os.File, info os.FileInfo) (string, error) {
 	// La subida va en streaming (H): el multipart se
 	// escribe en un tubo mientras el HTTP lo va leyendo.
-	// Antes se construía entero en un búfer: un archivo
-	// grande — un vídeo — cargaba su tamaño completo en
-	// la RAM de la Legion antes de enviar el primer byte.
+	// El escritor se une siempre (medias repasada
+	// 2026-12-15): sin done ni cierre del lector, una
+	// salida temprana lo dejaba bloqueado para siempre y
+	// un «created» sin consumir el cuerpo se daba por
+	// éxito con el archivo a medio enviar.
 	pr, pw := io.Pipe()
 	mw := multipart.NewWriter(pw)
+	direccion, err := utilidades.UnirURLBase(c.base, "/api/assets")
+	if err != nil {
+		pr.Close()
+		pw.Close()
+		return "", err
+	}
+	if err := utilidades.ValidarValorCabecera(c.llave); err != nil {
+		pr.Close()
+		pw.Close()
+		return "", fmt.Errorf("llave de Immich no apta para cabecera: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, direccion, pr)
+	if err != nil {
+		pr.Close()
+		pw.Close()
+		return "", err
+	}
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.Header.Set("x-api-key", c.llave)
+	hecho := make(chan error, 1)
 	go func() {
 		fecha := info.ModTime().UTC().Format("2006-01-02T15:04:05.000Z")
 		for campo, valor := range map[string]string{
@@ -124,40 +163,50 @@ func (c *clienteImmich) Subir(ctx context.Context, rutaAbs string, info os.FileI
 		} {
 			if err := mw.WriteField(campo, valor); err != nil {
 				pw.CloseWithError(err)
+				hecho <- err
 				return
 			}
 		}
 		parte, err := mw.CreateFormFile("assetData", info.Name())
 		if err != nil {
 			pw.CloseWithError(err)
+			hecho <- err
 			return
 		}
 		if _, err := io.Copy(parte, f); err != nil {
 			pw.CloseWithError(err)
+			hecho <- err
 			return
 		}
-		pw.CloseWithError(mw.Close())
+		err = mw.Close()
+		pw.CloseWithError(err)
+		hecho <- err
 	}()
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/api/assets", pr)
-	if err != nil {
-		return "", err
+	// terminar cierra el lector (desbloquea al escritor si
+	// el servidor dejó de leer) y espera su veredicto.
+	terminar := func() error {
+		pr.Close()
+		return <-hecho
 	}
-	req.Header.Set("Content-Type", mw.FormDataContentType())
-	req.Header.Set("x-api-key", c.llave)
 	resp, err := c.http.Do(req)
 	if err != nil {
+		_ = terminar()
 		return "", fmt.Errorf("subir a Immich: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+		_ = terminar()
 		return "", fmt.Errorf("subir a Immich: HTTP %d", resp.StatusCode)
 	}
 	var salida struct {
 		Status string `json:"status"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&salida); err != nil {
+	if err := decodificarConTecho(resp.Body, &salida); err != nil {
+		_ = terminar()
 		return "", fmt.Errorf("respuesta de Immich ilegible: %w", err)
+	}
+	if err := terminar(); err != nil {
+		return "", fmt.Errorf("el archivo no terminó de enviarse: %w", err)
 	}
 	return salida.Status, nil
 }
@@ -190,6 +239,13 @@ func ultimoInventario(salida string) (nombre, detalle string, err error) {
 	}
 	if inv.Detalle == "" {
 		return "", "", fmt.Errorf("el inventario %s no trae detalle", nombre)
+	}
+	// El detalle es un nombre dentro de la salida, nunca una
+	// ruta que escape de ella (alta 24).
+	if filepath.Base(inv.Detalle) != inv.Detalle ||
+		strings.ContainsAny(inv.Detalle, `/\`) ||
+		strings.IndexFunc(inv.Detalle, func(r rune) bool { return r < 0x20 || r == 0x7f }) >= 0 {
+		return "", "", fmt.Errorf("el inventario %s trae un detalle que escapa de la salida: %q", nombre, inv.Detalle)
 	}
 	return nombre, inv.Detalle, nil
 }
@@ -224,10 +280,61 @@ func destinoDe(v resultadoChequeo) (destinoVeredicto, string) {
 	}
 }
 
+// hashearEnBiblioteca hashea una única por el asa de la
+// biblioteca: la ruta ya validada y el asa impiden que un
+// enlace la saque fuera (alta 24). Solo archivos regulares.
+func hashearEnBiblioteca(raiz *os.Root, ruta string) (string, error) {
+	info, err := raiz.Stat(ruta)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("no es un archivo regular dentro de la biblioteca")
+	}
+	f, err := raiz.OpenFile(ruta, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		return "", fmt.Errorf("no es un archivo regular dentro de la biblioteca")
+	}
+	h := sha1.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// validarLimite declara el contrato del -limite: 0 = todas
+// (lo documentado en main.go), positivo = máximo de únicas.
+// Negativo no es «todas» en silencio (ampliación zona C,
+// hallazgo zona B): es error declarado.
+func validarLimite(limite int) error {
+	if limite < 0 {
+		return fmt.Errorf("limite negativo (%d): 0 = todas, positivo = máximo de únicas", limite)
+	}
+	return nil
+}
+
+// recortarUnicas aplica el -limite ya validado a la lista.
+func recortarUnicas(unicas []string, limite int) ([]string, error) {
+	if err := validarLimite(limite); err != nil {
+		return nil, err
+	}
+	if limite > 0 && len(unicas) > limite {
+		return unicas[:limite], nil
+	}
+	return unicas, nil
+}
+
 // correrIngreso es el modo ingresar completo: lista del
 // último inventario, chequeo por hash, subida de lo que
 // falta y cuenta cerrada en el ingreso-*.json.
 func correrIngreso(salida, biblioteca, baseAPI, rutaLlave string, limite int) error {
+	if err := validarLimite(limite); err != nil {
+		return err
+	}
 	ctx := context.Background()
 	nombreInv, nombreDetalle, err := ultimoInventario(salida)
 	if err != nil {
@@ -237,13 +344,18 @@ func correrIngreso(salida, biblioteca, baseAPI, rutaLlave string, limite int) er
 	if err != nil {
 		return fmt.Errorf("leer el detalle del inventario: %w", err)
 	}
-	unicas := fotos.LeerUnicas(crudoDetalle)
-	if limite > 0 && len(unicas) > limite {
-		unicas = unicas[:limite]
+	unicas, err := recortarUnicas(fotos.LeerUnicas(crudoDetalle), limite)
+	if err != nil {
+		return err
 	}
 	if len(unicas) == 0 {
 		return fmt.Errorf("el inventario %s no trae únicas: nada que ingresar", nombreInv)
 	}
+	raizBiblioteca, err := os.OpenRoot(biblioteca)
+	if err != nil {
+		return fmt.Errorf("abrir la biblioteca: %w", err)
+	}
+	defer raizBiblioteca.Close()
 	llaveCruda, err := os.ReadFile(rutaLlave)
 	if err != nil {
 		return fmt.Errorf("leer la llave de Immich: %w", err)
@@ -264,7 +376,11 @@ func correrIngreso(salida, biblioteca, baseAPI, rutaLlave string, limite int) er
 	porRuta := map[string]string{} // ruta -> hash
 	for _, ruta := range unicas {
 		ing.Intentadas++
-		h, err := hashear(filepath.Join(biblioteca, filepath.FromSlash(ruta)))
+		if !fotos.RutaDeBibliotecaValida(ruta) {
+			ing.Fallos = append(ing.Fallos, contrato.FalloIngreso{Ruta: ruta, Motivo: "ruta fuera de la biblioteca o con controles: no se toca"})
+			continue
+		}
+		h, err := hashearEnBiblioteca(raizBiblioteca, ruta)
 		if err != nil {
 			ing.Fallos = append(ing.Fallos, contrato.FalloIngreso{Ruta: ruta, Motivo: "sin hash: " + err.Error()})
 			continue
@@ -296,13 +412,19 @@ func correrIngreso(salida, biblioteca, baseAPI, rutaLlave string, limite int) er
 			ing.Fallos = append(ing.Fallos, contrato.FalloIngreso{Ruta: ruta, Motivo: motivo})
 			continue
 		}
-		rutaAbs := filepath.Join(biblioteca, filepath.FromSlash(ruta))
-		info, err := os.Stat(rutaAbs)
+		archivo, err := raizBiblioteca.OpenFile(ruta, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 		if err != nil {
 			ing.Fallos = append(ing.Fallos, contrato.FalloIngreso{Ruta: ruta, Motivo: "no está en el disco: " + err.Error()})
 			continue
 		}
-		estado, err := cliente.Subir(ctx, rutaAbs, info)
+		info, err := archivo.Stat()
+		if err != nil || !info.Mode().IsRegular() {
+			archivo.Close()
+			ing.Fallos = append(ing.Fallos, contrato.FalloIngreso{Ruta: ruta, Motivo: "no es un archivo regular dentro de la biblioteca"})
+			continue
+		}
+		estado, err := cliente.SubirArchivo(ctx, archivo, info)
+		archivo.Close()
 		if err != nil {
 			ing.Fallos = append(ing.Fallos, contrato.FalloIngreso{Ruta: ruta, Motivo: err.Error()})
 			continue
@@ -322,25 +444,35 @@ func correrIngreso(salida, biblioteca, baseAPI, rutaLlave string, limite int) er
 	}
 	ing.Fallidas = len(ing.Fallos)
 
+	if err := utilidades.AsegurarDirectorioPrivado(salida); err != nil {
+		return fmt.Errorf("crear la salida: %w", err)
+	}
 	crudo, err := json.MarshalIndent(ing, "", "  ")
 	if err != nil {
 		return fmt.Errorf("codificar: %w", err)
 	}
-	if err := os.WriteFile(filepath.Join(salida, nombre), crudo, 0o644); err != nil {
+	if err := escribirParte(salida, filepath.Join(salida, nombre), crudo); err != nil {
 		return fmt.Errorf("escribir el ingreso: %w", err)
 	}
 	var sb strings.Builder
 	sb.WriteString("[subidas] " + fmt.Sprint(len(subidas)) + "\n")
 	for _, r := range subidas {
-		sb.WriteString(r + "\n")
+		sb.WriteString(fotos.LineaDetalle(r) + "\n")
 	}
 	sb.WriteString("\n[fallidas] " + fmt.Sprint(len(ing.Fallos)) + "\n")
 	for _, f := range ing.Fallos {
-		sb.WriteString(f.Ruta + " — " + f.Motivo + "\n")
+		sb.WriteString(fotos.LineaDetalle(f.Ruta) + " — " + strings.ReplaceAll(f.Motivo, "\n", " ") + "\n")
 	}
-	if err := os.WriteFile(filepath.Join(salida, ing.Detalle), []byte(sb.String()), 0o644); err != nil {
+	if err := escribirParte(salida, filepath.Join(salida, ing.Detalle), []byte(sb.String())); err != nil {
 		return fmt.Errorf("escribir el detalle: %w", err)
 	}
 	fmt.Println(filepath.Join(salida, nombre))
+	if ing.Fallidas > 0 {
+		// El informe queda escrito y la cuenta es la que
+		// es, pero la corrida no fue un éxito: salir 0 con
+		// fallidas era éxito falso (medias repasada).
+		return fmt.Errorf("ingreso con %d fallidas de %d intentadas (informe en %s)",
+			ing.Fallidas, ing.Intentadas, nombre)
+	}
 	return nil
 }

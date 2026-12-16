@@ -29,7 +29,7 @@ type Almacen struct {
 	// La cola de escritura (R-5): una sola goroutine escribe y
 	// las demás piden por canal — la ley de la cabecera de este
 	// paquete, hecha realidad.
-	cola  chan peticionEscritura
+	cola  chan *peticionEscritura
 	listo chan struct{} // se cierra cuando la escritora termina
 	// El cierre ordenado (M-05): muCierre excluye a Cerrar de
 	// las escrituras en curso, cerrado dice «ya no» a las
@@ -38,15 +38,41 @@ type Almacen struct {
 	cerrado      atomic.Bool
 	cerrarUnaVez sync.Once
 	errCierre    error
-	// dirDiario es la carpeta del diario Markdown (M-01).
+	// dirDiario es la carpeta del diario Markdown (M-01);
+	// muDiario guarda su fijación y lectura (familia 8).
+	muDiario  sync.RWMutex
 	dirDiario string
 }
+
+// ejecutorSQL es lo que un encargo puede hacer contra la
+// base: ejecutar y consultar, nada más. Lo cumple la
+// conexión dedicada de la transacción (*sql.Conn) — el
+// encargo nunca recibe el pool entero (repasada 2026-12-15,
+// alta 13).
+type ejecutorSQL interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// Los estados de un encargo en la cola (alta 14): la
+// cancelación y la escritora se disputan el paso de
+// encolado a ejecutando con un CAS — quien gana manda. Si
+// gana la cancelación, el encargo no se ejecuta jamás; si
+// gana la escritora, ya está en marcha y su contexto manda.
+const (
+	encargoEncolado int32 = iota
+	encargoEjecutando
+	encargoCancelado
+)
 
 // peticionEscritura es un encargo para la goroutine escritora:
 // la función a ejecutar contra la base y dónde dejar el resultado.
 type peticionEscritura struct {
-	fn    func(*sql.DB) error
-	hecho chan error
+	ctx    context.Context
+	fn     func(ejecutorSQL) error
+	hecho  chan error
+	estado atomic.Int32
 }
 
 // Abrir abre (o crea) la memoria en la ruta dada y aplica el esquema.
@@ -55,7 +81,7 @@ func Abrir(ruta string) (*Almacen, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &Almacen{db: db, cola: make(chan peticionEscritura, 64), listo: make(chan struct{})}
+	a := &Almacen{db: db, cola: make(chan *peticionEscritura, 64), listo: make(chan struct{})}
 	if _, err := db.Exec(esquemaSQL); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("aplicar el esquema: %w", err)
@@ -108,13 +134,58 @@ func comprobarIntegridad(db *sql.DB) error {
 func (a *Almacen) servirEscrituras() {
 	defer close(a.listo)
 	for p := range a.cola {
-		p.hecho <- p.fn(a.db)
+		if !p.estado.CompareAndSwap(encargoEncolado, encargoEjecutando) {
+			continue
+		}
+		if err := p.ctx.Err(); err != nil {
+			p.hecho <- err
+			continue
+		}
+		p.hecho <- a.enTransaccion(p.ctx, p.fn)
 	}
+}
+
+// enTransaccion corre un encargo compuesto entero o nada
+// (rebanada 7 de medias): BEGIN antes, COMMIT si la función
+// devuelve nil, ROLLBACK si devuelve error. La transacción
+// vive en una conexión DEDICADA retenida hasta el COMMIT
+// (repasada 2026-12-15, alta 13): antes BEGIN salía por el
+// pool de una conexión y volvía a él, y una lectura
+// concurrente entraba dentro de la transacción y veía lo
+// sin confirmar. Con la conexión retenida, la lectura
+// espera fuera. Un pánico del encargo revierte y vuelve
+// como error: la escritora no muere con él (alta 14). Los
+// efectos fuera de la base (espejo Markdown) no revierten:
+// son reflejo, no dueño.
+func (a *Almacen) enTransaccion(ctx context.Context, fn func(ejecutorSQL) error) (err error) {
+	conn, err := a.db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, "BEGIN"); err != nil {
+		return err
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			_, _ = conn.ExecContext(context.Background(), "ROLLBACK")
+			err = fmt.Errorf("encargo de memoria en pánico, revertido: %v", r)
+		}
+	}()
+	if err := fn(conn); err != nil {
+		_, _ = conn.ExecContext(context.Background(), "ROLLBACK")
+		return err
+	}
+	if _, err := conn.ExecContext(context.Background(), "COMMIT"); err != nil {
+		_, _ = conn.ExecContext(context.Background(), "ROLLBACK")
+		return err
+	}
+	return nil
 }
 
 // escribir manda una escritura a la cola única y espera su
 // resultado: quien llama no toca la base, pide por canal.
-func (a *Almacen) escribir(ctx context.Context, fn func(*sql.DB) error) error {
+func (a *Almacen) escribir(ctx context.Context, fn func(ejecutorSQL) error) error {
 	// El cierre y la escritura se excluyen (M-05): mientras una
 	// escritura corre, Cerrar espera a que termine; una vez
 	// cerrado, escribir devuelve error en vez de enviar sobre
@@ -124,7 +195,7 @@ func (a *Almacen) escribir(ctx context.Context, fn func(*sql.DB) error) error {
 	if a.cerrado.Load() {
 		return fmt.Errorf("la memoria está cerrada")
 	}
-	p := peticionEscritura{fn: fn, hecho: make(chan error, 1)}
+	p := &peticionEscritura{ctx: ctx, fn: fn, hecho: make(chan error, 1)}
 	select {
 	case a.cola <- p:
 	case <-ctx.Done():
@@ -134,6 +205,7 @@ func (a *Almacen) escribir(ctx context.Context, fn func(*sql.DB) error) error {
 	case err := <-p.hecho:
 		return err
 	case <-ctx.Done():
+		p.estado.CompareAndSwap(encargoEncolado, encargoCancelado)
 		return ctx.Err()
 	}
 }
@@ -154,8 +226,9 @@ func (a *Almacen) Cerrar() error {
 	return a.errCierre
 }
 
-// DB expone la conexión para los archivos hermanos del paquete.
-func (a *Almacen) DB() *sql.DB { return a.db }
+// No hay DB() público (repasada 2026-12-15, alta 13): la
+// conexión no sale del paquete, o cualquiera escribiría
+// fuera de la cola única y de su transacción.
 
 // FijarEpocaMinima sube el cercado: a partir de aquí, toda escritura
 // de pensamiento con época menor queda rechazada.
@@ -191,7 +264,7 @@ type ResultadoBusqueda struct {
 
 // Indexar mete un texto en el índice FTS5 para encontrarlo después.
 func (a *Almacen) Indexar(ctx context.Context, clase, ref, texto string) error {
-	return a.escribir(ctx, func(db *sql.DB) error {
+	return a.escribir(ctx, func(db ejecutorSQL) error {
 		return indexarEn(ctx, db, clase, ref, texto)
 	})
 }
@@ -201,7 +274,7 @@ func (a *Almacen) Indexar(ctx context.Context, clase, ref, texto string) error {
 // su texto viejo sale y entra el nuevo — reindexar al
 // arrancar refleja la edición, no la duplica.
 func (a *Almacen) IndexarDocumento(ctx context.Context, nombre, texto string) error {
-	return a.escribir(ctx, func(db *sql.DB) error {
+	return a.escribir(ctx, func(db ejecutorSQL) error {
 		if _, err := db.ExecContext(ctx,
 			`DELETE FROM search_index WHERE kind = 'documento' AND ref_id = ?`, nombre); err != nil {
 			return err
@@ -222,7 +295,7 @@ func (a *Almacen) IndexarNota(ctx context.Context, ref, texto string) error {
 // indexarEn es el cuerpo de Indexar sobre una conexión dada: lo
 // usan los encargos compuestos que ya corren dentro de la
 // escritora (la escritora no puede pedirse a sí misma).
-func indexarEn(ctx context.Context, db *sql.DB, clase, ref, texto string) error {
+func indexarEn(ctx context.Context, db ejecutorSQL, clase, ref, texto string) error {
 	_, err := db.ExecContext(ctx,
 		`INSERT INTO search_index (kind, ref_id, content) VALUES (?, ?, ?)`,
 		clase, ref, texto)
@@ -241,9 +314,19 @@ func indexarEn(ctx context.Context, db *sql.DB, clase, ref, texto string) error 
 // de la Surface: cuatro «no se conoce» del propio Igor
 // rankeaban sobre el hecho que la trae). Dentro de cada
 // clase manda el rango FTS de siempre.
+// techoBusqueda acota cuántos hallazgos devuelve Buscar
+// aunque el llamador pida más (la API pasa el limite de la
+// query tal cual): sin techo, una petición se llevaba el
+// índice entero con su contenido (rebanada 5 medias
+// repasada, 2026-12-15).
+const techoBusqueda = 100
+
 func (a *Almacen) Buscar(ctx context.Context, consulta string, limite int) ([]ResultadoBusqueda, error) {
 	if limite <= 0 {
 		limite = 10
+	}
+	if limite > techoBusqueda {
+		limite = techoBusqueda
 	}
 	consulta = strings.TrimSpace(consulta)
 	if consulta == "" {
@@ -291,7 +374,7 @@ func (a *Almacen) RegistrarOperacion(ctx context.Context, herramienta, accion st
 	if autorizada {
 		aut = 1
 	}
-	return a.escribir(ctx, func(db *sql.DB) error {
+	return a.escribir(ctx, func(db ejecutorSQL) error {
 		// El asiento nace encadenado (X): dentro de la
 		// misma escritura se lee la última huella y se
 		// calcula la propia — la escritora única hace

@@ -61,3 +61,20 @@ mete en el catálogo).
 - Sin ruta de estado, el calendario vive solo en la
   memoria del proceso: la primera vez de la casa cada
   vigilia espera su periodo completo.
+
+
+> 2026-12-15 (rebanada 7 de medias, persistencia atómica): escrituras por temporal+fsync+renombre (utilidades.EscribirAtomico/AgregarDurable) y cola de memoria en transacción con synchronous=FULL; un corte no deja archivos a medias ni compuestos a mitad.
+
+Nota 2026-12-15 (altas 20–21): la deuda de vigilia se reconoce buscando desde su hora sin techo de tareas viejas, y una deuda que no se pudo persistir no encola al segundo tic.
+
+> 2026-12-15 (rebanada 3 medias repasada, concurrencia): la época viaja con la respuesta que la produjo, no como global compartida; Cerrar cancela y espera la corrida de ingreso entera y cancelar antes de lanzar impide lanzar; FijarAvisador va bajo llave en jobs y los censos leen el avisador bajo la suya; un aviso no se consume sin avisador conectado; acuses idénticos no cuelgan Decir; el difusor no retiene su cerrojo durante SQLite; el contador JSON-RPC del puente es atómico.
+
+Medias repasada 2026-12-15: estado de vigilias corrupto se aparta intacto (.corrupto), se avisa por bitácora y el calendario nace vacío declarado; fechas ilegibles se avisan.
+
+> 2026-12-15 (bajas, rebanada 2, familia 1 secretos/permisos/forja): el estado del scheduler se escribe 640, no legible por todos.
+
+> 2026-12-15 (bajas familia 5, API/silencios): la huérfana solo se anuncia esperando autorización si llegó a en_espera; si el cambio de estado falla, Reclamar devuelve error nombrando la tarea.
+
+> 2026-12-15 (bajas familia 8, concurrencia menor): AvisarPregunta lee el avisador bajo la misma llave con la que se fija.
+
+> 2026-12-15 (rebanada 10 de bajas, familia 9): vigilia sin nombre, con periodo ≤0 o nombre duplicado no corre y se avisa; el estado corrupto apartado nunca pisa el apartado anterior; la próxima imposiblemente futura se acota a un periodo con aviso; la corrida de vigilia se reconoce por marca grabada, no por el texto del objetivo.

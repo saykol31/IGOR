@@ -20,7 +20,7 @@ func TestRespuestaDeOjos(t *testing.T) {
 		{"dime quién soy yo", "", false},
 	}
 	for _, caso := range casos {
-		respuesta, ok := respuestaDeOjos(caso.texto,
+		respuesta, ok := respuestaDeOjos(Peticion{Canal: "telefono", Quien: QuienEsequiel}, caso.texto,
 			strings.ToLower(caso.texto))
 		if ok != caso.ok || respuesta != caso.esperado {
 			t.Errorf("%q: %q %v, esperado %q %v",

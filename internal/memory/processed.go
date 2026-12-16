@@ -4,7 +4,6 @@ package memory
 
 import (
 	"context"
-	"database/sql"
 )
 
 // YaProcesado dice si un informe del brazo (una instantánea,
@@ -23,7 +22,7 @@ func (a *Almacen) YaProcesado(ctx context.Context, clase, nombre string) (bool, 
 // MarcarProcesado deja la marca: este informe ya tuvo su
 // ciclo y no lo tendrá dos veces.
 func (a *Almacen) MarcarProcesado(ctx context.Context, clase, nombre string) error {
-	return a.escribir(ctx, func(db *sql.DB) error {
+	return a.escribir(ctx, func(db ejecutorSQL) error {
 		_, err := db.ExecContext(ctx,
 			`INSERT INTO processed (kind, name, processed_at) VALUES (?, ?, ?)
 			 ON CONFLICT(kind, name) DO NOTHING`,

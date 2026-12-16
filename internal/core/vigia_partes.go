@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"sort"
 	"time"
@@ -137,22 +136,17 @@ func juzgarPartes(edades map[string]time.Time, est *estadoVigiaPartes, ahora tim
 }
 
 func (c *Coordinador) cargarEstadoVigiaPartes(ctx context.Context) estadoVigiaPartes {
-	e := estadoVigiaPartes{Propuestas: map[string]propuestaParte{}}
-	if texto, err := c.memoria.Estado(ctx, "vigia-partes"); err == nil && texto != "" {
-		_ = json.Unmarshal([]byte(texto), &e)
-		if e.Propuestas == nil {
-			e.Propuestas = map[string]propuestaParte{}
-		}
-	}
-	return e
+	return cargarEstado(c, ctx, "vigia-partes",
+		estadoVigiaPartes{Propuestas: map[string]propuestaParte{}},
+		func(e *estadoVigiaPartes) {
+			if e.Propuestas == nil {
+				e.Propuestas = map[string]propuestaParte{}
+			}
+		})
 }
 
 func (c *Coordinador) guardarEstadoVigiaPartes(ctx context.Context, e estadoVigiaPartes) {
-	datos, err := json.Marshal(e)
-	if err != nil {
-		return
-	}
-	_ = c.memoria.FijarEstado(ctx, "vigia-partes", string(datos))
+	guardarEstado(c, ctx, "vigia-partes", e)
 }
 
 // VigilarPartes es la ronda del vigía: juzga al arrancar
@@ -180,7 +174,8 @@ func (c *Coordinador) rondaPartes(ctx context.Context) {
 	}
 	est := c.cargarEstadoVigiaPartes(ctx)
 	avisos := juzgarPartes(edades, &est, time.Now())
-	c.guardarEstadoVigiaPartes(ctx, est)
+	// Avisar antes de guardar (rebanada 3 medias): aviso
+	// caído no marca propuesta; se reintenta.
 	for _, a := range avisos {
 		detalle := fmt.Sprintf("El parte de %s tiene %d días (umbral %d). Propongo el ingreso %s; espero tu fallo, no ingreso solo.",
 			a.Clave, a.EdadDias, a.UmbralDias, ingresoDeParte[a.Clave])
@@ -197,4 +192,5 @@ func (c *Coordinador) rondaPartes(ctx context.Context) {
 		_, _ = c.AnotarNota(ctx, "del vigía de partes", detalle)
 		c.log.Evento("vigía de partes", detalle)
 	}
+	c.guardarEstadoVigiaPartes(ctx, est)
 }

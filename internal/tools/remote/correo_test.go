@@ -10,8 +10,11 @@ func TestInterpretarCorreo(t *testing.T) {
 	salida := "BUZON|yolaymis|40|5|2\n" +
 		"ruido de la sonda\n" +
 		"BUZON|ezekiel|123|34|7\n" +
-		"BUZON|roto|x|1|1\n"
-	lista := interpretarCorreo(salida)
+		""
+	lista, err := interpretarCorreo(salida)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(lista) != 2 || lista[0].Usuario != "ezekiel" || lista[1].Usuario != "yolaymis" {
 		t.Fatalf("cuenta mal interpretada: %+v", lista)
 	}

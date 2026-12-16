@@ -48,3 +48,7 @@ un dato por día —: la traída no inventa datos entre
 recogida y recogida, trae el último que la Legion
 tiene, y la fecha de su última fila está a la vista
 en el propio CSV.
+
+> 2026-12-15 (rebanada 2 medias repasada): la revisión más nueva (REVISION_DATE) manda sobre el orden del archivo y un día sobre 500 kWh no entra: techo anti-basura en crudo, acumulado y resumen.
+
+Nota 2026-12-15 (rebanada 9 de bajas, familia 7): la corriente local tiene techo de 16 MiB con error declarado al pasarlo, sin entregar parcial, y un FIFO en el lugar del CSV es error, no bloqueo.

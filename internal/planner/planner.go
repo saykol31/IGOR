@@ -90,7 +90,7 @@ func (p *Planificador) Planificar(ctx context.Context, objetivo string) (TareaPl
 	return p.pedirPlan(ctx, brain.Partes{
 		Tarea:   tarea,
 		Memoria: "Herramientas disponibles:\n" + p.catalogo(),
-	}, objetivo)
+	}, objetivo, false)
 }
 
 // catalogo rinde las herramientas del registro como la
@@ -111,14 +111,25 @@ func (p *Planificador) catalogo() string {
 // es lo observado y viaja en la de observación; en la de
 // tarea quedan el objetivo y las instrucciones, que sí
 // caben en sus 192.
-func (p *Planificador) pedirPlan(ctx context.Context, partes brain.Partes, objetivo string) (TareaPlan, error) {
+func (p *Planificador) pedirPlan(ctx context.Context, partes brain.Partes, objetivo string, permiteFinal bool) (TareaPlan, error) {
 	partes.Identidad = p.identidad
-	sistema, mensajes := p.arena.Ensamblar(partes)
+	sistema, mensajes := p.arena.EnsamblarCtx(ctx, partes)
 	resp, err := p.cerebro.Pensar(ctx, brain.Peticion{Sistema: sistema, Mensajes: mensajes, MaxTokens: p.arena.Reserva})
 	if err != nil {
 		return TareaPlan{}, err
 	}
-	return p.interpretarPlan(resp.Texto, objetivo)
+	plan, err := p.interpretarPlan(resp.Texto, objetivo)
+	if err != nil {
+		return plan, err
+	}
+	if len(plan.Pasos) == 0 && !permiteFinal {
+		// El plan inicial vacío con «final» declaraba el
+		// objetivo cumplido sin ejecutar nada: el final
+		// solo vale al replanificar sobre hechos (medias
+		// repasada 2026-12-15).
+		return TareaPlan{}, fmt.Errorf("plan vacío: el objetivo no se declara cumplido sin pasos")
+	}
+	return plan, nil
 }
 
 // Replanificar devuelve el informe de una ejecución al
@@ -142,7 +153,7 @@ func (p *Planificador) Replanificar(ctx context.Context, objetivo, informe strin
 		Tarea:       tarea,
 		Memoria:     "Herramientas disponibles:\n" + p.catalogo(),
 		Observacion: "Informe de la ejecución anterior:\n" + informe,
-	}, objetivo)
+	}, objetivo, true)
 }
 
 // interpretarPlan extrae y valida el JSON del plan propuesto.

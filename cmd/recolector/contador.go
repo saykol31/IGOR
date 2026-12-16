@@ -11,6 +11,7 @@ package main
 
 import (
 	"fmt"
+	"igor/internal/utilidades"
 	"os"
 	"path/filepath"
 
@@ -27,11 +28,11 @@ func correrContador(dirSalida, fuente string) error {
 	if len(datos) == 0 {
 		return fmt.Errorf("el CSV de la corriente está vacío: %s", fuente)
 	}
-	if err := os.MkdirAll(dirSalida, 0o755); err != nil {
+	if err := utilidades.AsegurarDirectorioPrivado(dirSalida); err != nil {
 		return fmt.Errorf("crear la salida: %w", err)
 	}
 	ruta := filepath.Join(dirSalida, remote.NombreDatosCorriente)
-	if err := os.WriteFile(ruta, datos, 0o644); err != nil {
+	if err := escribirParte(dirSalida, ruta, datos); err != nil {
 		return fmt.Errorf("escribir la copia: %w", err)
 	}
 	fmt.Println(ruta)

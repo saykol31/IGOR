@@ -13,13 +13,35 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"sync/atomic"
 	"time"
+
+	"igor/internal/utilidades"
 )
+
+// techoCuerpoPuente acota lo que el puente lee de
+// status-backend: el mismo techo que un marco de señales
+// (topeMarco), muy por encima de cuentas, configuración y
+// resultados RPC de la casa. Sin techo, un servidor local
+// desbocado metía la respuesta entera en memoria (bajas
+// familia 8).
+const techoCuerpoPuente = 32 << 20
+
+// leerCuerpoConTecho lee el cuerpo hasta el techo y dice si
+// lo pasó: quien llama decide si el exceso es el error o si
+// manda el estado HTTP.
+func leerCuerpoConTecho(cuerpo io.Reader) (crudo []byte, excedido bool, err error) {
+	crudo, err = io.ReadAll(io.LimitReader(cuerpo, techoCuerpoPuente+1))
+	if err != nil {
+		return nil, false, err
+	}
+	return crudo, len(crudo) > techoCuerpoPuente, nil
+}
 
 type cliente struct {
 	base   string
 	http   *http.Client
-	ultimo int // id correlativo del JSON-RPC
+	ultimo atomic.Int64 // id correlativo del JSON-RPC, sin carrera entre llamadas
 }
 
 func nuevoCliente(base string) *cliente {
@@ -38,14 +60,26 @@ func (c *cliente) post(ruta string, cuerpo any) (respuestaAPI, error) {
 	if err != nil {
 		return salida, err
 	}
-	resp, err := c.http.Post(c.base+ruta, "application/json", bytes.NewReader(b))
+	direccion, err := utilidades.UnirURLBase(c.base, ruta)
+	if err != nil {
+		return salida, err
+	}
+	resp, err := c.http.Post(direccion, "application/json", bytes.NewReader(b))
 	if err != nil {
 		return salida, err
 	}
 	defer resp.Body.Close()
-	crudo, err := io.ReadAll(resp.Body)
+	crudo, excedido, err := leerCuerpoConTecho(resp.Body)
 	if err != nil {
 		return salida, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		// Un 500 con {} no es éxito: el estado HTTP manda
+		// (medias repasada 2026-12-15).
+		return salida, fmt.Errorf("%s: HTTP %d: %s", ruta, resp.StatusCode, recortar(string(crudo)))
+	}
+	if excedido {
+		return salida, fmt.Errorf("%s: respuesta pasa el techo de %d bytes", ruta, techoCuerpoPuente)
 	}
 	if err := json.Unmarshal(crudo, &salida); err != nil {
 		return salida, fmt.Errorf("%s devolvió algo ilegible (%s): %w", ruta, resp.Status, err)
@@ -58,9 +92,13 @@ func (c *cliente) post(ruta string, cuerpo any) (respuestaAPI, error) {
 
 // esperarSalud aguanta hasta que GET /health responde 200 o vence el plazo.
 func (c *cliente) esperarSalud(plazo time.Duration) error {
+	direccion, err := utilidades.UnirURLBase(c.base, "/health")
+	if err != nil {
+		return err
+	}
 	tope := time.Now().Add(plazo)
 	for {
-		resp, err := c.http.Get(c.base + "/health")
+		resp, err := c.http.Get(direccion)
 		if err == nil {
 			resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {
@@ -105,10 +143,9 @@ func (c *cliente) entrar(keyUID, hash string) error {
 // llamarRPCResultado pasa por la puerta JSON-RPC (wakuext_* y demás
 // servicios) y devuelve el resultado crudo para quien lo necesite.
 func (c *cliente) llamarRPCResultado(metodo string, params []any) (json.RawMessage, error) {
-	c.ultimo++
 	b, err := json.Marshal(map[string]any{
 		"jsonrpc": "2.0",
-		"id":      c.ultimo,
+		"id":      c.ultimo.Add(1),
 		"method":  metodo,
 		"params":  params,
 	})
@@ -120,9 +157,15 @@ func (c *cliente) llamarRPCResultado(metodo string, params []any) (json.RawMessa
 		return nil, err
 	}
 	defer resp.Body.Close()
-	crudo, err := io.ReadAll(resp.Body)
+	crudo, excedido, err := leerCuerpoConTecho(resp.Body)
 	if err != nil {
 		return nil, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return nil, fmt.Errorf("CallRPC %s: HTTP %d: %s", metodo, resp.StatusCode, recortar(string(crudo)))
+	}
+	if excedido {
+		return nil, fmt.Errorf("CallRPC %s: respuesta pasa el techo de %d bytes", metodo, techoCuerpoPuente)
 	}
 	var r struct {
 		Result json.RawMessage `json:"result"`
@@ -175,13 +218,25 @@ func (c *cliente) configNodo() (map[string]any, error) {
 		return nil, err
 	}
 	defer resp.Body.Close()
-	crudo, err := io.ReadAll(resp.Body)
+	crudo, excedido, err := leerCuerpoConTecho(resp.Body)
 	if err != nil {
 		return nil, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return nil, fmt.Errorf("GetNodeConfig: HTTP %d: %s", resp.StatusCode, recortar(string(crudo)))
+	}
+	if excedido {
+		return nil, fmt.Errorf("GetNodeConfig: respuesta pasa el techo de %d bytes", techoCuerpoPuente)
 	}
 	var cfg map[string]any
 	if err := json.Unmarshal(crudo, &cfg); err != nil {
 		return nil, fmt.Errorf("GetNodeConfig devolvió algo ilegible: %w", err)
+	}
+	if cfg == nil {
+		// Un null no es una configuración vacía: seguir con el
+		// mapa nil panicaba al escribir en él, y devolverlo
+		// como vacío pisaría la guardada (bajas familia 9).
+		return nil, fmt.Errorf("GetNodeConfig devolvió null, no una configuración")
 	}
 	if e, ok := cfg["error"].(string); ok && e != "" {
 		return nil, fmt.Errorf("GetNodeConfig: %s", e)
@@ -235,6 +290,9 @@ func (c *cliente) repararConPlantilla(ruta, datos, nombre string) error {
 	if err := json.Unmarshal(crudo, &cfg); err != nil {
 		return fmt.Errorf("la plantilla no es un JSON legible: %w", err)
 	}
+	if cfg == nil {
+		return fmt.Errorf("la plantilla es null, no una configuración")
+	}
 	cfg["DataDir"] = datos
 	cluster, _ := cfg["ClusterConfig"].(map[string]any)
 	if cluster == nil {
@@ -248,4 +306,18 @@ func (c *cliente) repararConPlantilla(ruta, datos, nombre string) error {
 		return err
 	}
 	return c.cambiarFlota(nombre, string(b))
+}
+
+// recortar acota un cuerpo de error para el mensaje, a
+// 200 runas sin partir la que cae en el borde: el corte
+// por bytes dejaba media runa multibyte (bajas familia 3).
+func recortar(s string) string {
+	n := 0
+	for i := range s {
+		if n == 200 {
+			return s[:i] + "…"
+		}
+		n++
+	}
+	return s
 }

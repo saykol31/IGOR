@@ -3,7 +3,10 @@ package remote
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"math"
+	"net"
 	"strconv"
 	"strings"
 	"time"
@@ -20,7 +23,7 @@ import (
 // cada minuto (sellado del grupo docker, 2026-12-05):
 // la cuenta SSH del brazo ya no toca el socket de
 // Docker — lee la instantánea que la sonda deja.
-const SondaServicios = "systemctl is-active docker; systemctl is-active smbd; docker ps -a --format '{{.Names}}|{{.State}}'; echo \"HOST|$(cut -d' ' -f1 /proc/uptime)|$(cut -d' ' -f1 /proc/loadavg)\"; testparm -s 2>/dev/null | sed -n 's/^\\[\\(.*\\)\\]$/SHARE|\\1/p'; docker info --format 'ENGINE|{{.ServerVersion}}|{{.Containers}}|{{.ContainersRunning}}|{{.ContainersStopped}}' 2>/dev/null; docker inspect --format 'HEALTH|{{if .State.Health}}{{.State.Health.Status}}{{end}}' poste 2>/dev/null; timeout 3 bash -c 'exec 3<>/dev/tcp/127.0.0.1/25; IFS= read -r l <&3; echo \"MAIL|$l\"' 2>/dev/null; docker inspect --format 'IMMICH|{{.Name}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}sin chequeo{{end}}' immich_server immich_postgres immich_machine_learning immich_redis 2>/dev/null; echo \"PING|$(curl -s --max-time 3 http://127.0.0.1:2283/api/server/ping)\"; docker inspect --format 'VPN|{{if .State.Health}}{{.State.Health.Status}}{{else}}sin chequeo{{end}}' gluetun 2>/dev/null; echo \"TUNEL|$(docker exec gluetun wget -q -O- -T 5 https://ipinfo.io/ip 2>/dev/null)\"; echo \"PANEL|$(curl -s --max-time 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:8085/)\"; docker inspect --format 'LLAMA|{{if .State.Health}}{{.State.Health.Status}}{{else}}sin chequeo{{end}}' llama 2>/dev/null; echo \"CEREBRO|$(curl -s --max-time 3 http://127.0.0.1:8081/health)\"; echo \"MODELO|$(curl -s --max-time 3 http://127.0.0.1:8081/props | jq -r '.model_path // empty' 2>/dev/null | sed 's/.*\\///')\"; echo \"WAKU|$(curl -s --max-time 3 http://127.0.0.1:8646/health)\"; echo \"INFO|$(curl -s --max-time 3 http://127.0.0.1:8646/debug/v1/info | grep -o 'tcp/60000' | head -1)\"; a=$(apt list --upgradable 2>/dev/null) && echo \"APT|$(echo \"$a\" | grep -c upgradable)|$(echo \"$a\" | grep upgradable | grep -c security)\""
+const SondaServicios = "echo \"UNIDAD|docker|$(systemctl is-active docker 2>/dev/null)\"; echo \"UNIDAD|smbd|$(systemctl is-active smbd 2>/dev/null)\"; docker ps -a --format '{{.Names}}|{{.State}}'; echo \"HOST|$(cut -d' ' -f1 /proc/uptime)|$(cut -d' ' -f1 /proc/loadavg)\"; testparm -s 2>/dev/null | sed -n 's/^\\[\\(.*\\)\\]$/SHARE|\\1/p'; docker info --format 'ENGINE|{{.ServerVersion}}|{{.Containers}}|{{.ContainersRunning}}|{{.ContainersStopped}}' 2>/dev/null; docker inspect --format 'HEALTH|{{if .State.Health}}{{.State.Health.Status}}{{end}}' poste 2>/dev/null; timeout 3 bash -c 'exec 3<>/dev/tcp/127.0.0.1/25; IFS= read -r l <&3; echo \"MAIL|$l\"' 2>/dev/null; docker inspect --format 'IMMICH|{{.Name}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}sin chequeo{{end}}' immich_server immich_postgres immich_machine_learning immich_redis 2>/dev/null; echo \"PING|$(curl -s --max-time 3 http://127.0.0.1:2283/api/server/ping)\"; docker inspect --format 'VPN|{{if .State.Health}}{{.State.Health.Status}}{{else}}sin chequeo{{end}}' gluetun 2>/dev/null; echo \"TUNEL|$(docker exec gluetun wget -q -O- -T 5 https://ipinfo.io/ip 2>/dev/null)\"; echo \"PANEL|$(curl -s --max-time 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:8085/)\"; docker inspect --format 'LLAMA|{{if .State.Health}}{{.State.Health.Status}}{{else}}sin chequeo{{end}}' llama 2>/dev/null; echo \"CEREBRO|$(curl -s --max-time 3 http://127.0.0.1:8081/health)\"; echo \"MODELO|$(curl -s --max-time 3 http://127.0.0.1:8081/props | jq -r '.model_path // empty' 2>/dev/null | sed 's/.*\\///')\"; echo \"WAKU|$(curl -s --max-time 3 http://127.0.0.1:8646/health)\"; echo \"INFO|$(curl -s --max-time 3 http://127.0.0.1:8646/debug/v1/info | grep -o 'tcp/60000' | head -1)\"; " + sondaAptServicios
 
 // serviciosDesconocidos declara los diez servicios sin
 // pulso, con el motivo a la vista: el hueco se
@@ -53,11 +56,19 @@ func (b *Brazo) ServiciosRemotos(ctx context.Context) []contrato.Servicio {
 	if err != nil {
 		return serviciosDesconocidos("sin instantánea de servicios: " + err.Error())
 	}
-	if fecha, err := time.Parse(time.RFC3339, inst.Fecha); err == nil {
+	fecha, errFecha := time.Parse(time.RFC3339, inst.Fecha)
+	if errFecha != nil || time.Until(fecha) > time.Minute {
+		return serviciosDesconocidos("la instantánea de servicios trae fecha ilegible o futura (" + inst.Fecha + "): no la doy por fresca")
+	}
+	{
 		if atraso := time.Since(fecha); atraso > 10*time.Minute {
 			return serviciosDesconocidos(fmt.Sprintf(
 				"la instantánea de servicios es de hace %s (del %s): la sonda del recolector no está corriendo",
-				atraso.Round(time.Minute), inst.Fecha))
+				// Sin redondear al minuto: 10m20s de atraso
+				// se decía «10m0s» y contradecía el umbral
+				// de diez minutos que lo rechazaba (bajas
+				// familia 3).
+				atraso.Truncate(time.Second), inst.Fecha))
 		}
 	}
 	return interpretarServicios(inst.Salida)
@@ -79,20 +90,36 @@ func (b *Brazo) ServiciosConVeredicto(ctx context.Context) []contrato.Servicio {
 // única entrada de jellyfin.
 func componerServicios(remotos []contrato.Servicio, sonda contrato.Servicio) []contrato.Servicio {
 	var lista []contrato.Servicio
+	posicion := map[string]int{}
 	var contenedor *contrato.Servicio
+	jellyfinContradictorio := false
 	for _, sv := range remotos {
 		if sv.Nombre == "jellyfin" {
-			c := sv
-			contenedor = &c
+			if contenedor == nil {
+				c := sv
+				contenedor = &c
+			} else if *contenedor != sv {
+				jellyfinContradictorio = true
+			}
 			continue
 		}
+		if i, existe := posicion[sv.Nombre]; existe {
+			if lista[i] != sv {
+				lista[i] = contrato.Servicio{Nombre: sv.Nombre, Estado: "desconocido",
+					Detalle: "sondas contradictorias de " + sv.Nombre + ": no elijo una"}
+			}
+			continue
+		}
+		posicion[sv.Nombre] = len(lista)
 		lista = append(lista, sv)
+	}
+	if jellyfinContradictorio {
+		contenedor = &contrato.Servicio{Nombre: "jellyfin", Estado: "desconocido",
+			Detalle: "sondas contradictorias del contenedor jellyfin"}
 	}
 	return append(lista, monitor.VeredictoJellyfin(sonda, contenedor))
 }
 
-// textoServicios rinde la lista en líneas: nombre, estado y el
-// detalle cuando lo hay.
 func textoServicios(lista []contrato.Servicio) string {
 	lineas := make([]string, 0, len(lista))
 	for _, s := range lista {
@@ -105,8 +132,26 @@ func textoServicios(lista []contrato.Servicio) string {
 	return strings.Join(lineas, "\n")
 }
 
-// interpretarServicios lee la salida del pulso: las dos primeras
-// líneas son las unidades (docker, samba), detrás vienen los
+// valorUnico lee las líneas con un prefijo de sonda: el
+// valor si todas dicen lo mismo, presente=false si no hay
+// línea y contradictorio=true si hay valores distintos.
+// Antes cada lector elegía el primero o el último según el
+// servicio, y un duplicado contradictorio salía activo o
+// caído según el orden (bajas familia 6).
+func valorUnico(lineas []string, prefijo string) (valor string, presente, contradictorio bool) {
+	vistos := map[string]bool{}
+	for _, l := range lineas {
+		if resto, ok := strings.CutPrefix(l, prefijo); ok {
+			vistos[resto] = true
+			valor = resto
+		}
+	}
+	return valor, len(vistos) > 0, len(vistos) > 1
+}
+
+// interpretarServicios lee la salida del pulso: las unidades
+// vienen etiquetadas UNIDAD|docker|estado y UNIDAD|smbd|estado,
+// detrás vienen los
 // contenedores como nombre|estado, la línea HOST del servidor,
 // las líneas SHARE| de los compartidos de Samba, la línea
 // ENGINE| del motor Docker, las líneas HEALTH| y MAIL| de
@@ -121,21 +166,30 @@ func interpretarServicios(salida string) []contrato.Servicio {
 			lineas = append(lineas, l)
 		}
 	}
-	estadoUnidad := func(i int) (string, string) {
-		if i >= len(lineas) {
+	// estadoUnidad lee la unidad por su clave UNIDAD|nombre|:
+	// si la línea falta o systemd no contestó, la unidad se
+	// declara desconocida y ninguna otra se desplaza.
+	estadoUnidad := func(nombre string) (string, string) {
+		estado, presente, contradictorio := valorUnico(lineas, "UNIDAD|"+nombre+"|")
+		if contradictorio {
+			return "desconocido", "sondas contradictorias de la unidad " + nombre
+		}
+		if !presente {
 			return "desconocido", ""
 		}
-		switch lineas[i] {
+		switch estado {
 		case "active":
 			return "activo", ""
 		case "inactive", "failed":
 			return "caido", "la unidad no está activa"
+		case "":
+			return "desconocido", ""
 		default:
-			return "desconocido", "systemd dice " + lineas[i]
+			return "desconocido", "systemd dice " + estado
 		}
 	}
-	docker, detDocker := estadoUnidad(0)
-	samba, detSamba := estadoUnidad(1)
+	docker, detDocker := estadoUnidad("docker")
+	samba, detSamba := estadoUnidad("smbd")
 	servicios := []contrato.Servicio{
 		componerDocker(docker, detDocker, lineas),
 		componerSamba(samba, detSamba, lineas),
@@ -158,11 +212,17 @@ func interpretarServicios(salida string) []contrato.Servicio {
 // del listado es desconocido con el hueco dicho.
 func estadoContenedor(lineas []string, buscado string) contrato.Servicio {
 	s := contrato.Servicio{Nombre: buscado, Estado: "desconocido", Detalle: "sin contenedor " + buscado}
+	estados := map[string]bool{}
 	for _, l := range lineas {
-		nombre, estado, ok := strings.Cut(l, "|")
-		if !ok || nombre != buscado {
-			continue
+		if nombre, estado, ok := strings.Cut(l, "|"); ok && nombre == buscado {
+			estados[estado] = true
 		}
+	}
+	if len(estados) > 1 {
+		s.Detalle = "sondas contradictorias del contenedor " + buscado
+		return s
+	}
+	for estado := range estados {
 		switch estado {
 		case "running":
 			s.Estado, s.Detalle = "activo", ""
@@ -175,37 +235,32 @@ func estadoContenedor(lineas []string, buscado string) contrato.Servicio {
 	return s
 }
 
-// estadoServidor lee la línea HOST|segundos|carga que el pulso
-// trae del /proc de la Legion: si el comando corrió allí, la
-// máquina está encendida; el detalle dice desde cuándo y con
-// qué carga. Sin línea HOST no hay lectura del servidor y no se
-// inventa: la lista sale sin omv.
 func estadoServidor(lineas []string) (contrato.Servicio, bool) {
-	for _, l := range lineas {
-		resto, ok := strings.CutPrefix(l, "HOST|")
-		if !ok {
-			continue
-		}
-		seg, carga, ok := strings.Cut(resto, "|")
-		if !ok {
-			return contrato.Servicio{}, false
-		}
-		segundos, err := strconv.ParseFloat(seg, 64)
-		if err != nil {
-			return contrato.Servicio{}, false
-		}
-		return contrato.Servicio{
-			Nombre:  "omv",
-			Estado:  "activo",
-			Detalle: "encendida desde hace " + duracionEncendida(segundos) + " · carga " + carga,
-		}, true
+	resto, presente, contradictorio := valorUnico(lineas, "HOST|")
+	if !presente {
+		return contrato.Servicio{}, false
 	}
-	return contrato.Servicio{}, false
+	desconocido := contrato.Servicio{Nombre: "omv", Estado: "desconocido"}
+	if contradictorio {
+		desconocido.Detalle = "sondas contradictorias del servidor (líneas HOST distintas)"
+		return desconocido, true
+	}
+	seg, cargaTexto, ok := strings.Cut(resto, "|")
+	segundos, err1 := strconv.ParseFloat(seg, 64)
+	carga, err2 := strconv.ParseFloat(cargaTexto, 64)
+	if !ok || err1 != nil || err2 != nil || segundos < 0 || carga < 0 ||
+		math.IsNaN(segundos) || math.IsInf(segundos, 0) ||
+		math.IsNaN(carga) || math.IsInf(carga, 0) {
+		desconocido.Detalle = "línea HOST ilegible o imposible: " + resto
+		return desconocido, true
+	}
+	return contrato.Servicio{
+		Nombre:  "omv",
+		Estado:  "activo",
+		Detalle: "encendida desde hace " + duracionEncendida(segundos) + " · carga " + cargaTexto,
+	}, true
 }
 
-// duracionEncendida dice el tiempo encendida en la medida que
-// se lee de un vistazo: días y horas, horas y minutos, o solo
-// minutos.
 func duracionEncendida(segundos float64) string {
 	total := int(segundos)
 	dias := total / 86400
@@ -263,10 +318,18 @@ func compartidosSamba(lineas []string) (nombres []string, contesto bool) {
 			contesto = true
 			continue
 		}
-		if nombre == "printers" || nombre == "print$" {
+		if nombre == "" || nombre == "printers" || nombre == "print$" {
 			continue
 		}
-		nombres = append(nombres, nombre)
+		repetido := false
+		for _, n := range nombres {
+			if n == nombre {
+				repetido = true
+			}
+		}
+		if !repetido {
+			nombres = append(nombres, nombre)
+		}
 	}
 	return nombres, contesto
 }
@@ -283,9 +346,13 @@ func componerDocker(estadoUnidad, detUnidad string, lineas []string) contrato.Se
 	if estadoUnidad != "activo" {
 		return s
 	}
-	version, total, corriendo, parados, ok := lineaMotor(lineas)
+	version, total, corriendo, parados, ok, contradictorio := lineaMotor(lineas)
+	if contradictorio {
+		s.Estado, s.Detalle = "desconocido", "sondas contradictorias del motor Docker"
+		return s
+	}
 	if !ok {
-		s.Estado, s.Detalle = "desconocido", "la unidad corre pero el motor no contestó"
+		s.Estado, s.Detalle = "desconocido", "la unidad corre pero el motor no contestó o contestó imposible"
 		return s
 	}
 	s.Detalle = fmt.Sprintf("motor %s · %d contenedores: %d corriendo", version, total, corriendo)
@@ -297,86 +364,76 @@ func componerDocker(estadoUnidad, detUnidad string, lineas []string) contrato.Se
 
 // lineaMotor lee la línea ENGINE|versión|total|corriendo|
 // parados que el pulso trae de docker info.
-func lineaMotor(lineas []string) (version string, total, corriendo, parados int, ok bool) {
-	for _, l := range lineas {
-		resto, es := strings.CutPrefix(l, "ENGINE|")
-		if !es {
-			continue
-		}
-		partes := strings.Split(resto, "|")
-		if len(partes) != 4 {
-			return "", 0, 0, 0, false
-		}
-		var err error
-		if total, err = strconv.Atoi(partes[1]); err != nil {
-			return "", 0, 0, 0, false
-		}
-		if corriendo, err = strconv.Atoi(partes[2]); err != nil {
-			return "", 0, 0, 0, false
-		}
-		if parados, err = strconv.Atoi(partes[3]); err != nil {
-			return "", 0, 0, 0, false
-		}
-		return partes[0], total, corriendo, parados, true
+func lineaMotor(lineas []string) (version string, total, corriendo, parados int, ok, contradictorio bool) {
+	resto, presente, contradictorio := valorUnico(lineas, "ENGINE|")
+	if contradictorio || !presente {
+		return "", 0, 0, 0, false, contradictorio
 	}
-	return "", 0, 0, 0, false
+	partes := strings.Split(resto, "|")
+	if len(partes) != 4 || partes[0] == "" {
+		return "", 0, 0, 0, false, false
+	}
+	var err error
+	if total, err = strconv.Atoi(partes[1]); err != nil {
+		return "", 0, 0, 0, false, false
+	}
+	if corriendo, err = strconv.Atoi(partes[2]); err != nil {
+		return "", 0, 0, 0, false, false
+	}
+	if parados, err = strconv.Atoi(partes[3]); err != nil {
+		return "", 0, 0, 0, false, false
+	}
+	if total < 0 || corriendo < 0 || parados < 0 || corriendo+parados > total {
+		return "", 0, 0, 0, false, false
+	}
+	return partes[0], total, corriendo, parados, true, false
 }
 
-// componerPoste cruza el contenedor con la salud que poste se
-// da a sí mismo — su chequeo interno mira sus demonios (SMTP,
-// Dovecot, Rspamd, Redis…) — y con su saludo SMTP en el puerto
-// 25, donde el servidor de correo se presenta por su nombre.
-// Si su chequeo dice no sano, el caído lo dice él mismo; si el
-// contenedor corre pero ni su salud ni su SMTP contestan, es
-// desconocido: correr no es servir.
 func componerPoste(contenedor contrato.Servicio, lineas []string) contrato.Servicio {
 	if contenedor.Estado != "activo" {
 		return contenedor
 	}
 	s := contenedor
-	banner := lineaBanner(lineas)
-	switch lineaSalud(lineas) {
+	salud, _, saludContradictoria := valorUnico(lineas, "HEALTH|")
+	banner, hayBanner, bannerContradictorio := valorUnico(lineas, "MAIL|")
+	if saludContradictoria || bannerContradictorio {
+		s.Estado, s.Detalle = "desconocido", "sondas contradictorias de poste (salud o saludo SMTP)"
+		return s
+	}
+	switch salud {
 	case "unhealthy":
 		s.Estado, s.Detalle = "caido", "su chequeo interno dice: no sano"
 		return s
 	case "starting":
 		s.Estado, s.Detalle = "desconocido", "su chequeo interno aún está arrancando"
 		return s
-	case "healthy":
-		s.Detalle = "sano por dentro"
-		if banner != "" {
-			s.Detalle += " · SMTP: " + banner
-		}
+	case "healthy", "":
+	default:
+		s.Estado, s.Detalle = "desconocido", "su chequeo interno dice algo ilegible: "+salud
 		return s
 	}
-	if banner != "" {
-		s.Detalle = "SMTP: " + banner
+	// Sin saludo SMTP no hay activo aunque el chequeo interno
+	// diga sano: el servicio es que el puerto 25 salude con
+	// su 220 (bajas familia 6). Un saludo que no es 220 es el
+	// servidor rechazando: caído, no desconocido.
+	if hayBanner && banner != "" {
+		if banner == "220" || strings.HasPrefix(banner, "220 ") || strings.HasPrefix(banner, "220-") {
+			if salud == "healthy" {
+				s.Detalle = "sano por dentro · SMTP: " + banner
+			} else {
+				s.Detalle = "SMTP: " + banner
+			}
+			return s
+		}
+		s.Estado, s.Detalle = "caido", "su SMTP contestó sin saludo 220: "+banner
+		return s
+	}
+	if salud == "healthy" {
+		s.Estado, s.Detalle = "desconocido", "sano por dentro pero su SMTP no saludó en el puerto 25"
 		return s
 	}
 	s.Estado, s.Detalle = "desconocido", "el contenedor corre pero ni su salud ni su SMTP contestaron"
 	return s
-}
-
-// lineaSalud lee la línea HEALTH|estado que el pulso trae del
-// chequeo interno de poste; sin línea, cadena vacía.
-func lineaSalud(lineas []string) string {
-	for _, l := range lineas {
-		if resto, ok := strings.CutPrefix(l, "HEALTH|"); ok {
-			return resto
-		}
-	}
-	return ""
-}
-
-// lineaBanner lee la línea MAIL|saludo del pulso: solo vale el
-// saludo 220, con el que el SMTP se presenta.
-func lineaBanner(lineas []string) string {
-	for _, l := range lineas {
-		if resto, ok := strings.CutPrefix(l, "MAIL|"); ok && strings.HasPrefix(resto, "220") {
-			return resto
-		}
-	}
-	return ""
 }
 
 // componerImmich compone el servicio de fotos desde sus cuatro
@@ -388,15 +445,19 @@ func lineaBanner(lineas []string) string {
 // al servicio, pero jamás se esconde.
 func componerImmich(lineas []string) contrato.Servicio {
 	s := contrato.Servicio{Nombre: "immich", Estado: "activo"}
-	saludes := saludesImmich(lineas)
+	saludes, saludesContradictorias := saludesImmich(lineas)
 	for _, nombre := range []string{"immich_server", "immich_postgres", "immich_redis"} {
 		pieza := estadoContenedor(lineas, nombre)
 		if pieza.Estado == "desconocido" {
-			s.Estado, s.Detalle = "desconocido", "sin contenedor "+nombre
+			s.Estado, s.Detalle = "desconocido", pieza.Detalle
 			return s
 		}
 		if pieza.Estado == "caido" {
 			s.Estado, s.Detalle = "caido", nombre+": "+pieza.Detalle
+			return s
+		}
+		if saludesContradictorias[nombre] {
+			s.Estado, s.Detalle = "desconocido", "sondas contradictorias de la salud de "+nombre
 			return s
 		}
 		switch saludes[nombre] {
@@ -408,12 +469,19 @@ func componerImmich(lineas []string) contrato.Servicio {
 			return s
 		}
 	}
-	if !pingImmich(lineas) {
-		s.Estado, s.Detalle = "desconocido", "las piezas corren pero su API no contesta"
+	pong, pingContradictorio := pingImmich(lineas)
+	if pingContradictorio {
+		s.Estado, s.Detalle = "desconocido", "sondas contradictorias del ping de su API"
+		return s
+	}
+	if !pong {
+		s.Estado, s.Detalle = "desconocido", "las piezas corren pero su API no contesta pong"
 		return s
 	}
 	ml := estadoContenedor(lineas, "immich_machine_learning")
 	switch {
+	case saludesContradictorias["immich_machine_learning"]:
+		s.Detalle = "la API contesta · machine learning con sondas contradictorias de salud"
 	case ml.Estado == "caido" || saludes["immich_machine_learning"] == "unhealthy":
 		s.Detalle = "la API contesta · machine learning caído: las fotos sirven, la búsqueda inteligente no"
 	case ml.Estado != "activo":
@@ -426,8 +494,9 @@ func componerImmich(lineas []string) contrato.Servicio {
 
 // saludesImmich lee las líneas IMMICH|nombre|salud del pulso:
 // la salud que cada pieza de Immich se da a sí misma.
-func saludesImmich(lineas []string) map[string]string {
+func saludesImmich(lineas []string) (map[string]string, map[string]bool) {
 	saludes := map[string]string{}
+	contradictorias := map[string]bool{}
 	for _, l := range lineas {
 		resto, ok := strings.CutPrefix(l, "IMMICH|")
 		if !ok {
@@ -437,23 +506,20 @@ func saludesImmich(lineas []string) map[string]string {
 		if !ok {
 			continue
 		}
-		saludes[strings.TrimPrefix(nombre, "/")] = salud
+		nombre = strings.TrimPrefix(nombre, "/")
+		if anterior, existe := saludes[nombre]; existe && anterior != salud {
+			contradictorias[nombre] = true
+		}
+		saludes[nombre] = salud
 	}
-	return saludes
+	return saludes, contradictorias
 }
 
-// componerQbittorrent compone el servicio de descargas desde
-// sus dos contenedores y el túnel que los envuelve: qbittorrent
-// vive dentro de la red de gluetun, así que el servicio es los
-// dos en pie, gluetun sano, el túnel saliendo a internet por
-// Proton y el panel contestando. Sin túnel no hay descargas:
-// es el interruptor de seguridad de la casa, verificado en
-// campo — túnel apagado, cero salida.
 func componerQbittorrent(lineas []string) contrato.Servicio {
 	s := contrato.Servicio{Nombre: "qbittorrent", Estado: "activo"}
 	qbit := estadoContenedor(lineas, "qbittorrent")
 	if qbit.Estado == "desconocido" {
-		s.Estado, s.Detalle = "desconocido", "sin contenedor qbittorrent"
+		s.Estado, s.Detalle = "desconocido", qbit.Detalle
 		return s
 	}
 	if qbit.Estado == "caido" {
@@ -462,63 +528,99 @@ func componerQbittorrent(lineas []string) contrato.Servicio {
 	}
 	tunel := estadoContenedor(lineas, "gluetun")
 	if tunel.Estado == "desconocido" {
-		s.Estado, s.Detalle = "desconocido", "sin contenedor gluetun"
+		s.Estado, s.Detalle = "desconocido", tunel.Detalle
 		return s
 	}
 	if tunel.Estado == "caido" {
 		s.Estado, s.Detalle = "caido", "gluetun caído: sin túnel no hay descargas"
 		return s
 	}
-	if saludGluetun(lineas) == "unhealthy" {
+	salud, _, saludContradictoria := valorUnico(lineas, "VPN|")
+	if saludContradictoria {
+		s.Estado, s.Detalle = "desconocido", "sondas contradictorias de la salud de gluetun"
+		return s
+	}
+	switch salud {
+	case "unhealthy":
 		s.Estado, s.Detalle = "caido", "gluetun se dice no sano"
 		return s
+	case "starting":
+		s.Estado, s.Detalle = "desconocido", "gluetun aún está arrancando su chequeo"
+		return s
+	case "healthy", "sin chequeo", "":
+	default:
+		s.Estado, s.Detalle = "desconocido", "la salud de gluetun dice algo ilegible: "+salud
+		return s
 	}
-	ip := lineaTunel(lineas)
+	ip, tunelContradictorio, tunelIlegible := lineaTunel(lineas)
+	if tunelContradictorio {
+		s.Estado, s.Detalle = "desconocido", "sondas contradictorias del túnel (IPs de salida distintas)"
+		return s
+	}
 	if ip == "" {
-		s.Estado, s.Detalle = "desconocido", "los contenedores corren pero el túnel no contestó"
+		if tunelIlegible {
+			s.Estado, s.Detalle = "desconocido", "el túnel contestó algo que no es una IP de salida"
+		} else {
+			s.Estado, s.Detalle = "desconocido", "los contenedores corren pero el túnel no contestó"
+		}
 		return s
 	}
-	if lineaPanel(lineas) != "200" {
-		s.Estado, s.Detalle = "desconocido", "el túnel vive (sale por "+ip+") pero el panel no contesta"
+	panel, hayPanel, panelContradictorio := valorUnico(lineas, "PANEL|")
+	if panelContradictorio {
+		s.Estado, s.Detalle = "desconocido", "sondas contradictorias del panel de qbittorrent"
 		return s
 	}
-	s.Detalle = "túnel Proton en pie · sale por " + ip + " · panel en el 8085"
+	if panel != "200" {
+		s.Estado = "desconocido"
+		switch {
+		case !hayPanel || panel == "" || panel == "000":
+			s.Detalle = "el túnel vive (sale por " + ip + ") pero el panel no contesta"
+		case panel == "401" || panel == "403":
+			// El panel SÍ contesta: exige autenticación. Decir
+			// «no contesta» era falso (bajas familia 6).
+			s.Detalle = "el túnel vive (sale por " + ip + ") y el panel contesta " + panel +
+				" (exige autenticación): no verifico su sesión"
+		default:
+			if _, err := strconv.Atoi(panel); err == nil {
+				s.Detalle = "el túnel vive (sale por " + ip + ") pero el panel contesta " + panel
+			} else {
+				s.Detalle = "el túnel vive (sale por " + ip + ") pero el panel contestó ilegible: " + panel
+			}
+		}
+		return s
+	}
+	// El proveedor no se mide: se mide la IP de salida.
+	// Proton es la configuración de Gluetun, no la sonda.
+	s.Detalle = "túnel en pie · sale por " + ip + " · panel en el 8085"
 	return s
 }
 
-// saludGluetun lee la línea VPN|salud del pulso: la salud que
-// gluetun se da a sí mismo; sin línea, cadena vacía.
-func saludGluetun(lineas []string) string {
+// lineaTunel lee las líneas TUNEL|ip del pulso: la IP
+// pública por la que el túnel sale a internet, pedida desde
+// dentro de gluetun. IPs distintas en la misma sonda son
+// contradictorias; texto que no es IP es ilegible, no «no
+// contestó».
+func lineaTunel(lineas []string) (ip string, contradictorio, ilegible bool) {
+	ips := map[string]bool{}
+	hayLinea := false
 	for _, l := range lineas {
-		if resto, ok := strings.CutPrefix(l, "VPN|"); ok {
-			return resto
+		if resto, ok := strings.CutPrefix(l, "TUNEL|"); ok {
+			if strings.TrimSpace(resto) != "" {
+				hayLinea = true
+			}
+			if medida := net.ParseIP(strings.TrimSpace(resto)); medida != nil {
+				ips[medida.String()] = true
+				ip = medida.String()
+			}
 		}
 	}
-	return ""
-}
-
-// lineaTunel lee la línea TUNEL|ip del pulso: la IP pública por
-// la que el túnel sale a internet, pedida desde dentro de
-// gluetun. Sin salida no hay línea: el interruptor de seguridad
-// corta la red cuando el túnel cae.
-func lineaTunel(lineas []string) string {
-	for _, l := range lineas {
-		if resto, ok := strings.CutPrefix(l, "TUNEL|"); ok && strings.Contains(resto, ".") && !strings.Contains(resto, " ") {
-			return resto
-		}
+	if len(ips) > 1 {
+		return "", true, false
 	}
-	return ""
-}
-
-// lineaPanel lee la línea PANEL|código del pulso: el código
-// HTTP con que el panel de qbittorrent contesta en el 8085.
-func lineaPanel(lineas []string) string {
-	for _, l := range lineas {
-		if resto, ok := strings.CutPrefix(l, "PANEL|"); ok {
-			return resto
-		}
+	if len(ips) == 0 && hayLinea {
+		return "", false, true
 	}
-	return ""
+	return ip, false, false
 }
 
 // componerLlama compone el servicio del cerebro: el
@@ -530,26 +632,44 @@ func componerLlama(lineas []string) contrato.Servicio {
 	s := contrato.Servicio{Nombre: "llama", Estado: "activo"}
 	cont := estadoContenedor(lineas, "llama")
 	if cont.Estado == "desconocido" {
-		s.Estado, s.Detalle = "desconocido", "sin contenedor llama"
+		s.Estado, s.Detalle = "desconocido", cont.Detalle
 		return s
 	}
 	if cont.Estado == "caido" {
 		s.Estado, s.Detalle = "caido", "llama: "+cont.Detalle
 		return s
 	}
-	switch saludLlama(lineas) {
+	salud, _, saludContradictoria := valorUnico(lineas, "LLAMA|")
+	if saludContradictoria {
+		s.Estado, s.Detalle = "desconocido", "sondas contradictorias de la salud de llama"
+		return s
+	}
+	switch salud {
 	case "unhealthy":
 		s.Estado, s.Detalle = "caido", "su chequeo interno dice: no sano"
 		return s
 	case "starting":
 		s.Estado, s.Detalle = "desconocido", "su chequeo interno aún está arrancando"
 		return s
+	case "healthy", "sin chequeo", "":
+	default:
+		s.Estado, s.Detalle = "desconocido", "su chequeo interno dice algo ilegible: "+salud
+		return s
 	}
-	switch estadoCerebro(lineas) {
+	estado, cerebroContradictorio := estadoCerebro(lineas)
+	if cerebroContradictorio {
+		s.Estado, s.Detalle = "desconocido", "sondas contradictorias del cerebro (/health)"
+		return s
+	}
+	switch estado {
 	case "ok":
 		s.Detalle = "el cerebro contesta"
-		if m := lineaModelo(lineas); m != "" {
-			s.Detalle += " · modelo " + m
+		modelo, hayModelo, modeloContradictorio := valorUnico(lineas, "MODELO|")
+		switch {
+		case modeloContradictorio:
+			s.Detalle += " · modelo con sondas contradictorias"
+		case hayModelo && modelo != "":
+			s.Detalle += " · modelo " + strings.TrimSuffix(modelo, ".gguf")
 		}
 		return s
 	case "cargando":
@@ -560,45 +680,32 @@ func componerLlama(lineas []string) contrato.Servicio {
 	return s
 }
 
-// saludLlama lee la línea LLAMA|salud del pulso: la salud que
-// el contenedor del cerebro se da a sí mismo; sin línea, vacía.
-func saludLlama(lineas []string) string {
-	for _, l := range lineas {
-		if resto, ok := strings.CutPrefix(l, "LLAMA|"); ok {
-			return resto
-		}
+// estadoCerebro lee la línea CEREBRO| del pulso, la
+// respuesta de /health, parseando el JSON: la subcadena
+// exacta fallaba con espacios y casaba dentro de un error
+// (bajas familia 6).
+func estadoCerebro(lineas []string) (string, bool) {
+	resto, presente, contradictorio := valorUnico(lineas, "CEREBRO|")
+	if contradictorio || !presente || strings.TrimSpace(resto) == "" {
+		return "", contradictorio
 	}
-	return ""
-}
-
-// estadoCerebro lee la línea CEREBRO| del pulso, la respuesta
-// de /health: "ok" si el cerebro está listo, "cargando" si el
-// modelo aún viene de camino, "" si nadie contestó.
-func estadoCerebro(lineas []string) string {
-	for _, l := range lineas {
-		resto, ok := strings.CutPrefix(l, "CEREBRO|")
-		if !ok {
-			continue
-		}
-		if strings.Contains(resto, "\"status\":\"ok\"") {
-			return "ok"
-		}
-		if strings.Contains(resto, "loading") {
-			return "cargando"
-		}
+	var respuesta struct {
+		Status string `json:"status"`
+		Error  struct {
+			Message string `json:"message"`
+		} `json:"error"`
 	}
-	return ""
-}
-
-// lineaModelo lee la línea MODELO|archivo del pulso: el modelo
-// cargado en el cerebro, sin la extensión del archivo.
-func lineaModelo(lineas []string) string {
-	for _, l := range lineas {
-		if resto, ok := strings.CutPrefix(l, "MODELO|"); ok {
-			return strings.TrimSuffix(resto, ".gguf")
-		}
+	if err := json.Unmarshal([]byte(resto), &respuesta); err != nil {
+		return "", false
 	}
-	return ""
+	switch {
+	case respuesta.Status == "ok":
+		return "ok", false
+	case strings.Contains(strings.ToLower(respuesta.Status), "loading") ||
+		strings.Contains(strings.ToLower(respuesta.Error.Message), "loading"):
+		return "cargando", false
+	}
+	return "", false
 }
 
 // componerNwaku compone el servicio del nodo de la isla: el
@@ -610,14 +717,19 @@ func componerNwaku(lineas []string) contrato.Servicio {
 	s := contrato.Servicio{Nombre: "nwaku", Estado: "activo"}
 	cont := estadoContenedor(lineas, "nwaku-casa")
 	if cont.Estado == "desconocido" {
-		s.Estado, s.Detalle = "desconocido", "sin contenedor nwaku-casa"
+		s.Estado, s.Detalle = "desconocido", cont.Detalle
 		return s
 	}
 	if cont.Estado == "caido" {
 		s.Estado, s.Detalle = "caido", "nwaku: "+cont.Detalle
 		return s
 	}
-	switch estadoNodo(lineas) {
+	estado, nodoContradictorio := estadoNodo(lineas)
+	if nodoContradictorio {
+		s.Estado, s.Detalle = "desconocido", "sondas contradictorias del nodo (su API)"
+		return s
+	}
+	switch estado {
 	case "listo":
 		s.Detalle = "el nodo de la isla está listo"
 		if escuchaNodo(lineas) {
@@ -632,28 +744,38 @@ func componerNwaku(lineas []string) contrato.Servicio {
 	return s
 }
 
-// estadoNodo lee la línea WAKU| del pulso, la salud que la API
-// local del nodo reporta: "listo" si el nodo se dice Ready,
+// estadoNodo lee la línea WAKU| del pulso parseando el
+// JSON de su API local: "listo" si nodeHealth es Ready,
 // "no listo" si contestó otra cosa, "" si nadie contestó.
-func estadoNodo(lineas []string) string {
-	for _, l := range lineas {
-		resto, ok := strings.CutPrefix(l, "WAKU|")
-		if !ok || resto == "" {
-			continue
-		}
-		if strings.Contains(resto, "\"nodeHealth\":\"Ready\"") {
-			return "listo"
-		}
-		return "no listo"
+func estadoNodo(lineas []string) (string, bool) {
+	resto, presente, contradictorio := valorUnico(lineas, "WAKU|")
+	if contradictorio || !presente || strings.TrimSpace(resto) == "" {
+		return "", contradictorio
 	}
-	return ""
+	var respuesta struct {
+		NodeHealth string `json:"nodeHealth"`
+	}
+	if err := json.Unmarshal([]byte(resto), &respuesta); err != nil || respuesta.NodeHealth == "" {
+		return "no listo", false
+	}
+	if respuesta.NodeHealth == "Ready" {
+		return "listo", false
+	}
+	return "no listo", false
 }
 
-// escuchaNodo dice si la línea INFO| del pulso confirma que el
-// nodo escucha en su puerto 60000.
+// escuchaNodo dice si la línea INFO| del pulso confirma que
+// el nodo escucha en su puerto 60000: el token exacto
+// tcp/60000, no cualquier número que lo contenga.
 func escuchaNodo(lineas []string) bool {
-	for _, l := range lineas {
-		if resto, ok := strings.CutPrefix(l, "INFO|"); ok && strings.Contains(resto, "60000") {
+	resto, presente, contradictorio := valorUnico(lineas, "INFO|")
+	if !presente || contradictorio {
+		return false
+	}
+	for _, campo := range strings.FieldsFunc(resto, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '/')
+	}) {
+		if campo == "tcp/60000" {
 			return true
 		}
 	}
@@ -668,9 +790,13 @@ func escuchaNodo(lineas []string) bool {
 // con aprobación.
 func componerActualizaciones(lineas []string) contrato.Servicio {
 	s := contrato.Servicio{Nombre: "actualizaciones", Estado: "activo"}
-	n, seg, ok := lineaAPT(lineas)
+	n, seg, ok, contradictorio := lineaAPT(lineas)
+	if contradictorio {
+		s.Estado, s.Detalle = "desconocido", "sondas contradictorias de actualizaciones (líneas APT distintas)"
+		return s
+	}
 	if !ok {
-		s.Estado, s.Detalle = "desconocido", "no pude leer las actualizaciones pendientes"
+		s.Estado, s.Detalle = "desconocido", "no pude leer las actualizaciones pendientes o la cuenta es imposible"
 		return s
 	}
 	if n == 0 {
@@ -688,35 +814,40 @@ func componerActualizaciones(lineas []string) contrato.Servicio {
 	return s
 }
 
-// lineaAPT lee la línea APT|pendientes|seguridad del pulso y
-// devuelve los dos conteos; ok es falso si la línea no vino o
-// no trae dos números.
-func lineaAPT(lineas []string) (int, int, bool) {
-	for _, l := range lineas {
-		resto, ok := strings.CutPrefix(l, "APT|")
-		if !ok {
-			continue
-		}
-		partes := strings.Split(resto, "|")
-		if len(partes) != 2 {
-			return 0, 0, false
-		}
-		n, err1 := strconv.Atoi(partes[0])
-		seg, err2 := strconv.Atoi(partes[1])
-		if err1 != nil || err2 != nil {
-			return 0, 0, false
-		}
-		return n, seg, true
+// lineaAPT lee la línea APT|pendientes|seguridad del pulso
+// y devuelve los dos conteos; ok es falso si la línea no
+// vino, no trae dos números o la cuenta es imposible
+// (negativos, más de seguridad que pendientes).
+func lineaAPT(lineas []string) (int, int, bool, bool) {
+	resto, presente, contradictorio := valorUnico(lineas, "APT|")
+	if contradictorio || !presente {
+		return 0, 0, false, contradictorio
 	}
-	return 0, 0, false
+	partes := strings.Split(resto, "|")
+	if len(partes) != 2 {
+		return 0, 0, false, false
+	}
+	n, err1 := strconv.Atoi(partes[0])
+	seg, err2 := strconv.Atoi(partes[1])
+	if err1 != nil || err2 != nil || n < 0 || seg < 0 || seg > n {
+		return 0, 0, false, false
+	}
+	return n, seg, true, false
 }
 
-// pingImmich dice si la API de Immich contestó pong a su ping.
-func pingImmich(lineas []string) bool {
-	for _, l := range lineas {
-		if resto, ok := strings.CutPrefix(l, "PING|"); ok && strings.Contains(resto, "\"pong\"") {
-			return true
-		}
+// pingImmich dice si la API de Immich contestó pong a su
+// ping, parseando el JSON ({"res":"pong"}): la subcadena
+// casaba un pong dentro de un error.
+func pingImmich(lineas []string) (bool, bool) {
+	resto, presente, contradictorio := valorUnico(lineas, "PING|")
+	if contradictorio || !presente || strings.TrimSpace(resto) == "" {
+		return false, contradictorio
 	}
-	return false
+	var respuesta struct {
+		Res string `json:"res"`
+	}
+	if err := json.Unmarshal([]byte(resto), &respuesta); err != nil {
+		return false, false
+	}
+	return respuesta.Res == "pong", false
 }

@@ -37,8 +37,9 @@ func TestResolverSaldaYContinua(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pasos[0].Estado != memory.PasoSaldado || !pasos[0].Verificado {
-		t.Fatalf("el paso debía constar saldado y verificado: %+v", pasos[0])
+	// Saldado por su palabra, no verificado (bajas familia 9).
+	if pasos[0].Estado != memory.PasoSaldado || pasos[0].Verificado {
+		t.Fatalf("el paso debía constar saldado y no verificado: %+v", pasos[0])
 	}
 	tr, err := almacen.ObtenerTarea(ctx, id)
 	if err != nil || tr.Estado != memory.TareaPendiente {

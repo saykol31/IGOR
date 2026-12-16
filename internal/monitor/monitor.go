@@ -31,6 +31,11 @@ type Monitor struct {
 	// la goroutine de la vigilia: solo unaPasada los toca.
 	fallos    map[string]int
 	avisadoEn map[string]time.Time
+	// El enfriamiento del ruido de la memoria caída, y el reloj
+	// (inyectable para las pruebas, como el de la vigía).
+	ahora            func() time.Time
+	memoriaMal       bool
+	memoriaAvisadoEn time.Time
 }
 
 // fallosParaAvisar es cuántos chequeos seguidos deben fallar
@@ -49,7 +54,7 @@ func NuevoMonitor(b Registro, chequeo ChequeoSalud, avisador Avisador, periodo t
 		periodo = 5 * time.Minute
 	}
 	return &Monitor{bitacora: b, chequeo: chequeo, avisador: avisador, periodo: periodo,
-		fallos: map[string]int{}, avisadoEn: map[string]time.Time{}}
+		fallos: map[string]int{}, avisadoEn: map[string]time.Time{}, ahora: time.Now}
 }
 
 // FijarAvisador conecta el canal de avisos (el flujo 2) una vez
@@ -83,8 +88,23 @@ func (m *Monitor) unaPasada(ctx context.Context) {
 		return
 	}
 	salud := m.chequeo(ctx)
-	if !salud.MemoriaOK && m.bitacora != nil {
-		m.bitacora.Error("monitor: la memoria no responde")
+	ahora := time.Now()
+	if m.ahora != nil {
+		ahora = m.ahora()
+	}
+	// La memoria caída se dice una vez y luego con el mismo
+	// enfriamiento que las alertas: una línea por pasada es
+	// ruido que entierra la bitácora (familia 6). La
+	// recuperación rearma el aviso.
+	if !salud.MemoriaOK {
+		if m.bitacora != nil && (!m.memoriaMal ||
+			ahora.Sub(m.memoriaAvisadoEn) >= enfriamientoAviso) {
+			m.bitacora.Error("monitor: la memoria no responde")
+			m.memoriaAvisadoEn = ahora
+		}
+		m.memoriaMal = true
+	} else {
+		m.memoriaMal = false
 	}
 	m.mu.RLock()
 	avisador := m.avisador
@@ -94,27 +114,50 @@ func (m *Monitor) unaPasada(ctx context.Context) {
 	// tropiezo no es una caída, y la falsa «Servicio caído»
 	// de Jellyfin del 2026-12-01 nació de uno solo — y,
 	// avisada una vez, la misma caída no se repite hasta
-	// pasado el enfriamiento. La recuperación limpia la
-	// cuenta: la próxima caída vuelve a contar desde cero.
-	ahora := time.Now()
+	// pasado el enfriamiento. Solo «activo» es recuperación y
+	// limpia la cuenta: degradado o desconocido ni suman ni
+	// limpian (familia 6). Un servicio duplicado en la misma
+	// pasada cuenta una vez (manda la primera lectura), y el
+	// que desaparece de la pasada no conserva cuenta ni
+	// enfriamiento para cuando reaparezca.
+	vistos := map[string]bool{}
 	for _, s := range salud.Servicios {
-		if s.Estado != "caido" {
+		if vistos[s.Nombre] {
+			continue
+		}
+		vistos[s.Nombre] = true
+		switch s.Estado {
+		case "activo":
 			delete(m.fallos, s.Nombre)
 			delete(m.avisadoEn, s.Nombre)
-			continue
-		}
-		m.fallos[s.Nombre]++
-		if m.fallos[s.Nombre] < fallosParaAvisar {
-			continue
-		}
-		if ultimo, ok := m.avisadoEn[s.Nombre]; ok && ahora.Sub(ultimo) < enfriamientoAviso {
-			continue
-		}
-		m.avisadoEn[s.Nombre] = ahora
-		if avisador != nil {
+		case "caido":
+			m.fallos[s.Nombre]++
+			if m.fallos[s.Nombre] < fallosParaAvisar {
+				continue
+			}
+			if ultimo, ok := m.avisadoEn[s.Nombre]; ok && ahora.Sub(ultimo) < enfriamientoAviso {
+				continue
+			}
+			if avisador == nil {
+				// Sin avisador conectado el aviso no se
+				// consume: cuando el difusor llegue, la
+				// caída aún se anuncia (medias repasada).
+				continue
+			}
+			m.avisadoEn[s.Nombre] = ahora
 			avisador.Avisar(Alerta{Nivel: NivelVigilar,
 				Titulo:  "Servicio caído: " + s.Nombre,
 				Detalle: s.Detalle})
+		}
+	}
+	for nombre := range m.fallos {
+		if !vistos[nombre] {
+			delete(m.fallos, nombre)
+		}
+	}
+	for nombre := range m.avisadoEn {
+		if !vistos[nombre] {
+			delete(m.avisadoEn, nombre)
 		}
 	}
 }

@@ -59,3 +59,17 @@ el vigía del correo, piso 2 del circuito del
 correo. La conducta de esta página no cambia; el
 órgano nuevo tiene su propia página
 (vigia_de_correo.md).
+
+
+> 2026-12-15: rebanada utilidades — itoa a mano sustituido por strconv y guardas getenv/contiene unidas en internal/utilidades; conducta igual.
+
+2026-12-15: rebanada 5 de medias, concurrencia y ciclo de vida.
+
+
+> 2026-12-15 (rebanada 7 de medias, persistencia atómica): escrituras por temporal+fsync+renombre (utilidades.EscribirAtomico/AgregarDurable) y cola de memoria en transacción con synchronous=FULL; un corte no deja archivos a medias ni compuestos a mitad.
+
+> 2026-12-15 (rebanada 3 medias repasada, concurrencia): la época viaja con la respuesta que la produjo, no como global compartida; Cerrar cancela y espera la corrida de ingreso entera y cancelar antes de lanzar impide lanzar; FijarAvisador va bajo llave en jobs y los censos leen el avisador bajo la suya; un aviso no se consume sin avisador conectado; acuses idénticos no cuelgan Decir; el difusor no retiene su cerrojo durante SQLite; el contador JSON-RPC del puente es atómico.
+
+> 2026-12-15 (bajas, rebanada 2, familia 1 secretos/permisos/forja): el directorio de datos nace privado (750) y el diario DAILY también: cada hecho es una sola viñeta saneada (un salto no inyecta viñetas que al reimportar serían hechos forjados) y su archivo queda 640.
+
+> 2026-12-15 (bajas familia 8, concurrencia menor): FijarDiario y la anotación en el diario van bajo la misma llave; AgregarDurable serializa escritores (cerrojo en el proceso y flock entre procesos), escribe separador+línea+salto de una vez y sincroniza el directorio antes de aplicar la línea, así un fsync fallido no deja efecto que el reintento duplique.

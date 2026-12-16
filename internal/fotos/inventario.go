@@ -41,6 +41,7 @@ type Listas struct {
 	Duplicadas []string
 	Unicas     []string
 	Raras      []string
+	SinHash    []string
 }
 
 // EsCaptura aplica la regla de la casa para los pantallazos:
@@ -140,7 +141,14 @@ func Armar(fecha, maquina, detalle string, registros []Registro, archivos []Arch
 		}
 		h := hashes[a.Ruta]
 		switch {
-		case h != "" && hashEnBase[h]:
+		case h == "":
+			// Sin hash no hay unicidad demostrada: su
+			// clase es no saber, y el ingreso no la lee
+			// (medias repasada 2026-12-15).
+			inv.SinHash++
+			inv.SinHashBytes += a.Bytes
+			listas.SinHash = append(listas.SinHash, a.Ruta)
+		case hashEnBase[h]:
 			inv.Duplicadas++
 			inv.DuplicadasBytes += a.Bytes
 			listas.Duplicadas = append(listas.Duplicadas, a.Ruta)

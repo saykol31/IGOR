@@ -29,3 +29,9 @@ salir de ella — la jaula se decide sobre lo abierto, no
 sobre una ruta comprobada antes de abrir, y la ventana
 TOCTOU en la que un enlace podía cambiar entre el
 chequeo y la apertura ya no existe.
+
+Nota 2026-12-15 (alta 27): buscar en una raíz inexistente es error, no «0 archivos»; detenerse en el límite o el techo se declara truncado y los rincones ilegibles se cuentan.
+
+> 2026-12-15 (rebanada 5 de medias de la repasada, API/tools): la búsqueda tiene techo de 1000 resultados y declara truncado al tocarlo; duplicados con techo de grupos y rutas por grupo.
+
+Nota 2026-12-15 (rebanada 9 de bajas, familia 7): patrón vacío es error, no casa todo; enlace roto o que escapa no sale como hallazgo y cuenta en ilegibles, enlace a directorio no sale como archivo; `Truncado` solo si hay un hallazgo más allá del límite, y sin hallazgos `rutas` es `[]`, no null.

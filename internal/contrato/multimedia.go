@@ -17,8 +17,9 @@ type BibliotecaJellyfin struct {
 // Jellyfin en un instante: los totales por clase y el
 // desglose por biblioteca, tal como la API los cuenta.
 type InventarioMultimedia struct {
-	Fecha   string `json:"fecha"`   // RFC 3339, la hora real de la corrida
-	Maquina string `json:"maquina"` // quién la tomó
+	Version int    `json:"version,omitempty"` // ver VersionContrato
+	Fecha   string `json:"fecha"`             // RFC 3339, la hora real de la corrida
+	Maquina string `json:"maquina"`           // quién la tomó
 
 	Bibliotecas []BibliotecaJellyfin `json:"bibliotecas"`
 

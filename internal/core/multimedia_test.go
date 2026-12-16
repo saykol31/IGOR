@@ -41,7 +41,9 @@ func coordinadorConParteMultimedia(t *testing.T, cerebro *cerebroCapturador) *Co
 	return c
 }
 
-func TestParteMultimediaRespondeMedular(t *testing.T) {
+// Rebanada 3 (2026-12-14): parte-estado sube como
+// ficha-dato y el motor lo dice con sus palabras.
+func TestParteMultimediaRespondeConFichaDato(t *testing.T) {
 	falso := &cerebroCapturador{}
 	c := coordinadorConParteMultimedia(t, falso)
 	resp, err := c.responder(context.Background(),
@@ -49,8 +51,11 @@ func TestParteMultimediaRespondeMedular(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(resp, "850 películas") || resp == "Son las tres." {
-		t.Fatalf("la respuesta debe ser el parte tal cual, sin cerebro: %q", resp)
+	if resp != "Son las tres." {
+		t.Fatalf("con motor, responde el motor desde la ficha: %q", resp)
+	}
+	if !strings.Contains(falso.sistema, "850 películas") {
+		t.Fatalf("la ficha multimedia con su número exacto debe subir al motor: %q", falso.sistema)
 	}
 }
 
@@ -98,7 +103,10 @@ func TestPreguntaDeMultimediaClasifica(t *testing.T) {
 	}
 }
 
-func TestLineaJellyfinSeDiceMedular(t *testing.T) {
+// Rebanada 3 (2026-12-14): la línea de Jellyfin sube
+// como ficha-dato del tablero; ya no se enseña cruda
+// con motor presente.
+func TestLineaJellyfinSubeComoFichaDato(t *testing.T) {
 	llamadas := 0
 	falso := &cerebroCapturador{}
 	c := coordinadorConTablero(t, falso, &llamadas)
@@ -107,8 +115,11 @@ func TestLineaJellyfinSeDiceMedular(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resp != "- jellyfin: activo — responde" {
-		t.Fatalf("la línea de Jellyfin se dice tal cual: %q", resp)
+	if resp != "Son las tres." {
+		t.Fatalf("con motor, responde el motor desde la ficha: %q", resp)
+	}
+	if !strings.Contains(falso.sistema, "- jellyfin: activo — responde") {
+		t.Fatalf("la línea medida de Jellyfin debe subir al motor: %q", falso.sistema)
 	}
 }
 

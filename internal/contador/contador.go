@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"time"
@@ -77,7 +78,39 @@ func Leer(ctx context.Context, cfg Config) (Informe, error) {
 	if err := json.Unmarshal(salida, &inf); err != nil {
 		return inf, fmt.Errorf("contador: informe ilegible: %w", err)
 	}
+	if err := inf.validar(); err != nil {
+		return Informe{}, err
+	}
+	// El veredicto debe ser del ciclo pedido: un informe de
+	// otra ventana —o sin ventana declarada— no entra como
+	// vigente.
+	if inf.Inicio != cfg.Inicio || inf.Fin != cfg.Fin {
+		return Informe{}, fmt.Errorf("contador: informe de otro ciclo (%s a %s, pedido %s a %s)",
+			inf.Inicio, inf.Fin, cfg.Inicio, cfg.Fin)
+	}
 	return inf, nil
+}
+
+// TechoKwhDia es el techo anti-basura de un día de la casa
+// (medias repasada 2026-12-15): la banda del ciclo es
+// 1.000–1.050 kWh al mes y un día real anda en decenas;
+// 500 es media banda en un día. Una lectura acumulada
+// colada por desplazamiento de columna no entra como día.
+const TechoKwhDia = 500.0
+
+// validar: ningún número roto entra como veredicto.
+func (inf Informe) validar() error {
+	for _, v := range []float64{inf.Proyeccion, inf.PBanda, inf.Credito, inf.Factura} {
+		if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 {
+			return fmt.Errorf("contador: informe con número inválido")
+		}
+	}
+	if inf.PBanda > 1 || inf.DiasTotales < 0 || inf.DiaDelCiclo < 0 ||
+		(inf.DiasTotales > 0 && inf.DiaDelCiclo > inf.DiasTotales) ||
+		(inf.DiasTotales > 0 && inf.Proyeccion > TechoKwhDia*float64(inf.DiasTotales)) {
+		return fmt.Errorf("contador: informe fuera de rango")
+	}
+	return nil
 }
 
 // Aviso traduce el informe al aviso que Igor debe mandar, si
@@ -113,13 +146,23 @@ func (inf Informe) Aviso() (nivel, titulo, detalle string, hay bool) {
 // Clave identifica el estado del aviso para no repetirlo: la
 // alerta manda por su nivel (el mismo nivel no se reenvía
 // aunque los números se muevan); la guardia es un evento de
-// su día y lleva la fecha del ciclo.
+// su día. La clave lleva el inicio del ciclo: el mismo
+// nivel en el ciclo siguiente es otro aviso, no uno
+// suprimido por el anterior. Y solo hay clave si hay
+// aviso: un estado que Aviso calla (sin datos, alerta o
+// guardia desconocidas) no genera una clave que suprima
+// el aviso de verdad que venga detrás.
 func (inf Informe) Clave() string {
-	if inf.Alerta != "" {
-		return "alerta:" + inf.Alerta
+	if inf.SinDatos {
+		return ""
 	}
-	if inf.Guardia != "" {
-		return fmt.Sprintf("guardia:%s:%d", inf.Guardia, inf.DiaDelCiclo)
+	switch inf.Alerta {
+	case "PASE", "EMPUJE", "FUERA DE ALCANCE":
+		return fmt.Sprintf("alerta:%s:%s", inf.Inicio, inf.Alerta)
+	}
+	switch inf.Guardia {
+	case "roja", "amarilla":
+		return fmt.Sprintf("guardia:%s:%s:%d", inf.Inicio, inf.Guardia, inf.DiaDelCiclo)
 	}
 	return ""
 }

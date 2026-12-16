@@ -132,10 +132,10 @@ func TestLaDudaSube(t *testing.T) {
 }
 
 // TestNumerosDigitoADigito: la regla de magnitudes del
-// tokenizador.
+// tokenizador. Los acentos se normalizan (bajas familia 4).
 func TestNumerosDigitoADigito(t *testing.T) {
 	toks := Tokenizar("El G-DRIVE llegó al 77%")
-	esperados := []string{"el", "g", "drive", "llegó", "al", "7", "7", "%"}
+	esperados := []string{"el", "g", "drive", "llego", "al", "7", "7", "%"}
 	if len(toks) != len(esperados) {
 		t.Fatalf("tokens = %v, se esperaban %v", toks, esperados)
 	}

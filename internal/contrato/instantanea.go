@@ -7,14 +7,25 @@ package contrato
 
 // DatosSMART es la salud de un disco según su propio firmware.
 type DatosSMART struct {
-	Dispositivo         string `json:"dispositivo"`
-	Modelo              string `json:"modelo,omitempty"`
-	Salud               string `json:"salud"` // PASSED | FAILED | desconocida
-	TemperaturaC        int    `json:"temperatura_c"`
-	HorasEncendido      int    `json:"horas_encendido"`
-	SectoresReasignados int    `json:"sectores_reasignados"`
-	SectoresPendientes  int    `json:"sectores_pendientes"`
-	ErrorDisponible     string `json:"error,omitempty"` // por qué no se pudo leer, si no se pudo
+	Dispositivo string `json:"dispositivo"`
+	Modelo      string `json:"modelo,omitempty"`
+	Salud       string `json:"salud"` // PASSED | FAILED | desconocida
+	// Punteros: nil es «no medido», distinto de un 0 medido.
+	// Antes eran int y el hueco se imprimía como 0 °C /
+	// reasignados 0 en un NVMe sin tabla ATA (bajas familia 6).
+	TemperaturaC        *int `json:"temperatura_c,omitempty"`
+	HorasEncendido      *int `json:"horas_encendido,omitempty"`
+	SectoresReasignados *int `json:"sectores_reasignados,omitempty"`
+	SectoresPendientes  *int `json:"sectores_pendientes,omitempty"`
+	// DesgastePct es el percentage_used NVMe tal como lo mide el
+	// firmware. Puntero: nil es «no medido» (disco ATA o bloque
+	// ausente), distinto de un 0% medido (repasada 2026-12-15).
+	DesgastePct *int `json:"desgaste_pct,omitempty"`
+	// RepuestosPct es el available_spare NVMe: porcentaje de
+	// bloques de repuesto que quedan. Se parseaba y se tiraba
+	// por no tener campo (bajas familia 6).
+	RepuestosPct    *int   `json:"repuestos_pct,omitempty"`
+	ErrorDisponible string `json:"error,omitempty"` // por qué no se pudo leer, si no se pudo
 }
 
 // Volumen es el espacio de un sistema de archivos montado.
@@ -41,9 +52,10 @@ type Servicio struct {
 // brazo no toca el socket de Docker desde el sellado
 // del 2026-12-05.
 type InstantaneaServicios struct {
-	Fecha   string `json:"fecha"`   // RFC 3339, la hora real de la corrida
-	Maquina string `json:"maquina"` // quién la tomó
-	Salida  string `json:"salida"`  // la salida de la sonda, con sus etiquetas
+	Version int    `json:"version,omitempty"` // ver VersionContrato
+	Fecha   string `json:"fecha"`             // RFC 3339, la hora real de la corrida
+	Maquina string `json:"maquina"`           // quién la tomó
+	Salida  string `json:"salida"`            // la salida de la sonda, con sus etiquetas
 }
 
 // Instantanea es la foto completa de la casa en un instante.
@@ -51,9 +63,10 @@ type InstantaneaServicios struct {
 // una instantánea atrasada se procesa con la fecha que trae,
 // no con la de hoy.
 type Instantanea struct {
-	Fecha     string       `json:"fecha"`   // RFC 3339, la hora real de la corrida
-	Maquina   string       `json:"maquina"` // quién la tomó
-	Corrida   string       `json:"corrida"` // corta | larga
+	Version   int          `json:"version,omitempty"` // ver VersionContrato
+	Fecha     string       `json:"fecha"`             // RFC 3339, la hora real de la corrida
+	Maquina   string       `json:"maquina"`           // quién la tomó
+	Corrida   string       `json:"corrida"`           // corta | larga
 	SMART     []DatosSMART `json:"smart"`
 	Volumenes []Volumen    `json:"volumenes"`
 	Servicios []Servicio   `json:"servicios"`

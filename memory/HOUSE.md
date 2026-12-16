@@ -10,10 +10,10 @@ Las máquinas se reconocen por su identidad — su nombre en la
 tailnet y la huella de su llave SSH —, nunca por una IP escrita
 en el código. La IP es solo el último-visto: si cambia, el
 nombre manda. Nada de la casa se expone a la red abierta: a
-todo se llega por la tailnet (dominio `tail7e6858.ts.net`).
+todo se llega por la tailnet (dominio `<nodo>.<tailnet>.ts.net`).
 
-La red local es 192.168.1.0/24, con el gateway de AT&T en
-192.168.1.254.
+La red local es <red-lan>, con el gateway de AT&T en
+<gateway>.
 
 ## omv — la Legion, el servidor
 
@@ -21,21 +21,21 @@ La caja de los servicios y de las manos de Igor: ahí corren el
 cerebro principal y el recolector.
 
 - **Identidad:** hostname `omv`; nombre tailnet
-  `omv.tail7e6858.ts.net`; OpenMediaVault 8.7.1 sobre Debian.
+  `<nodo>.<tailnet>.ts.net`; OpenMediaVault 8.7.1 sobre Debian.
 - **SSH:** huella ED25519 de su llave —
-  `SHA256:A3Eo95Vl22PdpnFidobWbl9U+kwIP7Sd9P+w/wiM9Xw`
+  `SHA256:<huella-local>`
   (verificada el 2026-12-01 en la propia máquina). Sin esa
   huella no hay SSH: es la que Igor comprueba antes de
   conectar (`IGOR_SSH_HUELLA`).
-- **Último-visto:** LAN 192.168.1.72 (fija), Tailscale
-  100.107.192.57.
+- **Último-visto:** LAN <ip-lan-servidor> (fija), Tailscale
+  <ip-tailnet-servidor>.
 - **Discos:** SN7100 de 1 TB (sistema y datos) y el G-DRIVE
   (WD40EMRX de 4 TB: fotos y media). Sin batería: trabaja
   siempre enchufada, con Wake-on-LAN activado.
 - **Servicios:**
   - Jellyfin — `:8096` (las películas y los animados de la
     familia).
-  - poste — `:8080` y `:8443`, el correo de penabarro.com.
+  - poste — `:8080` y `:8443`, el correo de <dominio-local>.
   - Immich — `:2283`, el respaldo de fotos de los teléfonos.
   - llama.cpp — `:8081`, el cerebro principal de Igor:
     Qwen3-4B-Instruct-2507 Q4_K_M sobre Vulkan.
@@ -81,10 +81,10 @@ Las máquinas se reconocen por su identidad — su nombre en la
 tailnet y la huella de su llave SSH —, nunca por una IP escrita
 en el código. La IP es solo el último-visto: si cambia, el
 nombre manda. Nada de la casa se expone a la red abierta: a
-todo se llega por la tailnet (dominio `tail7e6858.ts.net`).
+todo se llega por la tailnet (dominio `<nodo>.<tailnet>.ts.net`).
 
-La red local es 192.168.1.0/24, con el gateway de AT&T en
-192.168.1.254.
+La red local es <red-lan>, con el gateway de AT&T en
+<gateway>.
 
 ## omv — la Legion, el servidor
 
@@ -92,21 +92,21 @@ La caja de los servicios y de las manos de Igor: ahí corren el
 cerebro principal y el recolector.
 
 - **Identidad:** hostname `omv`; nombre tailnet
-  `omv.tail7e6858.ts.net`; OpenMediaVault 8.7.1 sobre Debian.
+  `<nodo>.<tailnet>.ts.net`; OpenMediaVault 8.7.1 sobre Debian.
 - **SSH:** huella ED25519 de su llave —
-  `SHA256:A3Eo95Vl22PdpnFidobWbl9U+kwIP7Sd9P+w/wiM9Xw`
+  `SHA256:<huella-local>`
   (verificada el 2026-12-01 en la propia máquina). Sin esa
   huella no hay SSH: es la que Igor comprueba antes de
   conectar (`IGOR_SSH_HUELLA`).
-- **Último-visto:** LAN 192.168.1.72 (fija), Tailscale
-  100.107.192.57.
+- **Último-visto:** LAN <ip-lan-servidor> (fija), Tailscale
+  <ip-tailnet-servidor>.
 - **Discos:** SN7100 de 1 TB (sistema y datos) y el G-DRIVE
   (WD40EMRX de 4 TB: fotos y media). Sin batería: trabaja
   siempre enchufada, con Wake-on-LAN activado.
 - **Servicios:**
   - Jellyfin — `:8096` (las películas y los animados de la
     familia).
-  - poste — `:8080` y `:8443`, el correo de penabarro.com.
+  - poste — `:8080` y `:8443`, el correo de <dominio-local>.
   - Immich — `:2283`, el respaldo de fotos de los teléfonos.
   - llama.cpp — `:8081`, el cerebro principal de Igor:
     Qwen3-4B-Instruct-2507 Q4_K_M sobre Vulkan.

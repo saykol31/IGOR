@@ -44,7 +44,7 @@ Las ausencias no avisan: que un aparato conocido esté
 apagado o no responda no es asunto de este vigía.
 
 ## Límites y leyes que la gobiernan
-Su vista es la red de la casa (192.168.1.0/24): la red
+Su vista es la red de la casa (<red-lan>): la red
 Invitado está aislada y no se ve desde aquí — el Fire TV
 viejo vive allí y este vigía jamás lo verá, ni a quien se
 conecte por ese lado. Un aparato nuevo *de la casa*
@@ -74,3 +74,22 @@ el vigía del correo, piso 2 del circuito del
 correo. La conducta de esta página no cambia; el
 órgano nuevo tiene su propia página
 (vigia_de_correo.md).
+
+Nota 2026-12-15: el estado del vigía se carga y guarda
+con el helper genérico de `vigia_estado.go`; clave, JSON
+y conducta ante estado ausente o ilegible, iguales.
+
+
+> 2026-12-15: rebanada utilidades — itoa a mano sustituido por strconv y guardas getenv/contiene unidas en internal/utilidades; conducta igual.
+
+Nota 2026-12-15 (rebanada 3 medias): avisar antes de guardar estado; aviso caído no marca propuesta/alertado y la ronda reintenta. Censos con dedup C-01, marca tras avisar.
+
+2026-12-15: rebanada 5 de medias, concurrencia y ciclo de vida.
+
+> 2026-12-15: Hostname genérico no es identidad: nombre distintivo completo, aprendizaje revocable al salir de HOUSE.md y caducidad de 30 días sin verse.
+
+> 2026-12-15 (rebanada 2 medias repasada): libreta HOUSE.md ilegible ya no es «todos desconocidos»: sin libreta no se juzga ni se marca el censo; duplicado en el mismo censo no cuenta como segunda vista.
+
+> 2026-12-15 (rebanada 3 medias repasada, concurrencia): la época viaja con la respuesta que la produjo, no como global compartida; Cerrar cancela y espera la corrida de ingreso entera y cancelar antes de lanzar impide lanzar; FijarAvisador va bajo llave en jobs y los censos leen el avisador bajo la suya; un aviso no se consume sin avisador conectado; acuses idénticos no cuelgan Decir; el difusor no retiene su cerrojo durante SQLite; el contador JSON-RPC del puente es atómico.
+
+> 2026-12-15 (bajas, rebanada 2, familia 1 secretos/permisos/forja): el directorio de datos de Igor nace privado (750) y el preexistente flojo se aprieta al arrancar.

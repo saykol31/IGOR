@@ -19,6 +19,7 @@ type diarioFalso struct {
 	previosInicio map[int]string
 	cierres       map[int]bool
 	errInicio     error
+	errInicioEn   map[int]error
 }
 
 func nuevoDiarioFalso() *diarioFalso {
@@ -37,6 +38,9 @@ func (d *diarioFalso) Registrados(context.Context) (map[int]memory.PasoRegistrad
 func (d *diarioFalso) AnotarInicio(_ context.Context, indice int, huella string, previo string) error {
 	if d.errInicio != nil {
 		return d.errInicio
+	}
+	if err := d.errInicioEn[indice]; err != nil {
+		return err
 	}
 	d.inicios[indice] = huella
 	d.previosInicio[indice] = previo
@@ -116,7 +120,7 @@ func TestReconciliaEfectoYaAplicado(t *testing.T) {
 	ej := NuevoEjecutor(registro, security.NuevaPuerta(security.PoliticaDeLaCasa(), security.NuevasAprobaciones()), nil, nil)
 	paso := pasoReconciliable()
 	diario := nuevoDiarioFalso()
-	diario.previos[0] = memory.PasoRegistrado{Indice: 0, Huella: HuellaPaso(paso), Estado: memory.PasoIniciado}
+	diario.previos[0] = memory.PasoRegistrado{Indice: 0, Huella: HuellaPaso(paso), Estado: memory.PasoIniciado, Previo: "todavía no hay nada"}
 	inf := ej.EjecutarConDiario(context.Background(), petAprobada, TareaPlan{Titulo: "Reconciliar", Pasos: []Paso{paso}}, diario)
 	if !inf.Completo {
 		t.Fatalf("el plan reconciliado debe completarse: %+v", inf)

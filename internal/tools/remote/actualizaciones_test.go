@@ -32,7 +32,7 @@ func TestComponerActualizaciones(t *testing.T) {
 }
 
 func TestInterpretarServiciosActualizacionesCompuestas(t *testing.T) {
-	salida := "active\nactive\nposte|running\njellyfin|running\nAPT|7|2\n"
+	salida := "UNIDAD|docker|active\nUNIDAD|smbd|active\nposte|running\njellyfin|running\nAPT|7|2\n"
 	lista := interpretarServicios(salida)
 	for _, s := range lista {
 		if s.Nombre == "actualizaciones" {

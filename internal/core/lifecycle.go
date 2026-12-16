@@ -4,6 +4,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"igor/internal/utilidades"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,7 +33,7 @@ func Arrancar(dirBase string) (*Igor, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(cfg.DirDatos(), 0o755); err != nil {
+	if err := utilidades.AsegurarDirectorioPrivado(cfg.DirDatos()); err != nil {
 		return nil, err
 	}
 	log, err := AbrirBitacora(cfg.DirDatos())
@@ -104,11 +105,11 @@ func Arrancar(dirBase string) (*Igor, error) {
 	files.Registrar(registro, files.Raices(raices))
 	brazo := &remote.Brazo{
 		DestinoSSH:      os.Getenv("IGOR_SSH_DESTINO"),
-		DirInstantaneas: getenv("IGOR_INSTANTANEAS_DIR", "/Igor/instantaneas"),
+		DirInstantaneas: utilidades.Getenv("IGOR_INSTANTANEAS_DIR", "/Igor/instantaneas"),
 		Biblioteca:      os.Getenv("IGOR_BIBLIOTECA_IMMICH"),
 		Local:           os.Getenv("IGOR_INSTANTANEAS_LOCAL") == "1",
 		HuellaSSH:       os.Getenv("IGOR_SSH_HUELLA"),
-		ArchivoHosts:    getenv("IGOR_SSH_KNOWN_HOSTS", filepath.Join(cfg.BaseDir, "data", "known_hosts")),
+		ArchivoHosts:    utilidades.Getenv("IGOR_SSH_KNOWN_HOSTS", filepath.Join(cfg.BaseDir, "data", "known_hosts")),
 		LlaveSSH:        os.Getenv("IGOR_SSH_LLAVE"),
 		URLJellyfin:     urlJellyfin,
 	}
@@ -123,7 +124,7 @@ func Arrancar(dirBase string) (*Igor, error) {
 		Reserva:      cfg.Presupuesto.Techo("respuesta_reserva_intocable"),
 		Regiones:     cfg.Presupuesto.Regiones,
 	}
-	arena.Resumidor = brain.ResumidorConCerebro(cerebro)
+	arena.ResumidorCtx = brain.ResumidorConCerebroCtx(cerebro)
 	arrend := NuevoArrendamiento()
 	coordinador := NuevoCoordinador(cfg, log, mem, cerebro,
 		planner.NuevoPlanificador(cerebro, registro, arena, ""), // la identidad la fija el coordinador abajo
@@ -297,19 +298,17 @@ func raicesArchivos(cfg *Config) []string {
 	return raices
 }
 
-func getenv(clave, defecto string) string {
-	if v := os.Getenv(clave); v != "" {
-		return v
-	}
-	return defecto
-}
-
 // Cerrar apaga a Igor en orden: se detienen las vigilias y el
 // trabajador, se agota el cauce del cerebro y se cierra la memoria.
 func (i *Igor) Cerrar() {
 	i.Log.Info("Igor se acuesta: apagado ordenado")
-	i.Coordinador.DetenerPrimitivo()
+	if i.Coordinador != nil {
+		i.Coordinador.DetenerPrimitivo()
+	}
 	i.cancelar()
+	if i.Coordinador != nil {
+		i.Coordinador.DetenerIngreso()
+	}
 	i.wg.Wait()
 	_ = i.Memoria.Cerrar()
 	_ = i.Log.Cerrar()

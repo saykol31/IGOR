@@ -5,10 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"strconv"
 	"time"
 
 	"igor/internal/contrato"
 	"igor/internal/jobs"
+	"igor/internal/utilidades"
 )
 
 // Registro es lo que el planificador necesita de la bitácora.
@@ -54,12 +56,20 @@ func (p *PlanificadorVigilias) Servir(ctx context.Context) {
 	// vencida durante el apagón se debe: corre al primer tic,
 	// no un periodo después. Solo sin estado (la primera vez
 	// de la casa) cada vigilia espera su periodo completo.
+	validas, motivos := p.validezVigilias()
+	for i, v := range p.vigilias {
+		if !validas[i] && p.bitacora != nil {
+			p.bitacora.Error("vigilia %q no corre: %s", v.Nombre, motivos[i])
+		}
+	}
 	estado := p.cargarEstado()
 	for i, v := range p.vigilias {
 		proximas[i] = ahora.Add(v.Periodo)
 		if texto, ok := estado.Proximas[v.Nombre]; ok {
 			if t, err := time.Parse(time.RFC3339, texto); err == nil {
 				proximas[i] = t
+			} else if p.bitacora != nil {
+				p.bitacora.Error("vigilias: próxima corrida ilegible de %s (%q): espera su periodo", v.Nombre, texto)
 			}
 		}
 	}
@@ -73,7 +83,7 @@ func (p *PlanificadorVigilias) Servir(ctx context.Context) {
 			return
 		case ahora := <-reloj.C:
 			for i, v := range p.vigilias {
-				if ahora.Before(proximas[i]) {
+				if !validas[i] || ahora.Before(proximas[i]) {
 					continue
 				}
 				p.disparar(ctx, v, proximas, debidas, i, ahora)
@@ -109,9 +119,12 @@ type estadoVigilias struct {
 	Debidas  map[string]string `json:"debidas,omitempty"`
 }
 
-// cargarEstado lee el estado guardado. Sin archivo o
-// ilegible, devuelve el estado vacío: la casa arranca su
-// calendario de cero, como la primera vez.
+// cargarEstado lee el estado guardado. Sin archivo, el
+// calendario nace vacío como la primera vez. Corrupto no
+// es lo mismo que ausente (medias repasada 2026-12-15):
+// se avisa por bitácora y el archivo se aparta intacto
+// con sufijo .corrupto, para que la siguiente escritura
+// no lo sobrescriba en silencio.
 func (p *PlanificadorVigilias) cargarEstado() estadoVigilias {
 	estado := estadoVigilias{Proximas: map[string]string{}, Debidas: map[string]string{}}
 	if p.rutaEstado == "" {
@@ -119,21 +132,116 @@ func (p *PlanificadorVigilias) cargarEstado() estadoVigilias {
 	}
 	crudo, err := os.ReadFile(p.rutaEstado)
 	if err != nil {
-		return estado
-	}
-	var nuevo estadoVigilias
-	if json.Unmarshal(crudo, &nuevo) == nil && nuevo.Proximas != nil {
-		estado.Proximas = nuevo.Proximas
-		if nuevo.Debidas != nil {
-			estado.Debidas = nuevo.Debidas
+		if !os.IsNotExist(err) && p.bitacora != nil {
+			p.bitacora.Error("vigilias: leer el estado %s: %v", p.rutaEstado, err)
 		}
 		return estado
 	}
+	var nuevo estadoVigilias
+	if json.Unmarshal(crudo, &nuevo) == nil && (nuevo.Proximas != nil || nuevo.Debidas != nil) {
+		if nuevo.Proximas != nil {
+			estado.Proximas = nuevo.Proximas
+		}
+		if nuevo.Debidas != nil {
+			estado.Debidas = nuevo.Debidas
+		}
+		p.acotarProximas(estado)
+		return estado
+	}
 	var viejo map[string]string
-	if json.Unmarshal(crudo, &viejo) == nil {
+	if json.Unmarshal(crudo, &viejo) == nil && viejo != nil {
 		estado.Proximas = viejo
+		p.acotarProximas(estado)
+		return estado
+	}
+	apartado, err := apartarCorrupto(p.rutaEstado)
+	if err != nil {
+		if p.bitacora != nil {
+			p.bitacora.Error("vigilias: estado corrupto en %s y no se pudo apartar (%v): queda en su sitio, declarado", p.rutaEstado, err)
+		}
+		return estado
+	}
+	if p.bitacora != nil {
+		p.bitacora.Error("vigilias: estado corrupto en %s; apartado en %s y calendario de cero, declarado", p.rutaEstado, apartado)
 	}
 	return estado
+}
+
+// apartarCorrupto mueve el estado corrupto al primer nombre
+// libre (.corrupto, .corrupto-1, ...): apartar no pisa el
+// apartado anterior (bajas familia 9). El enlace duro falla
+// si el destino existe, así que ningún apartado se sobrescribe.
+func apartarCorrupto(ruta string) (string, error) {
+	for n := 0; ; n++ {
+		apartado := ruta + ".corrupto"
+		if n > 0 {
+			apartado += "-" + strconv.Itoa(n)
+		}
+		err := os.Link(ruta, apartado)
+		if err == nil {
+			if err := os.Remove(ruta); err != nil {
+				return apartado, err
+			}
+			return apartado, nil
+		}
+		if !os.IsExist(err) {
+			return "", err
+		}
+	}
+}
+
+// validezVigilias dice qué vigilias pueden correr (bajas
+// familia 9): sin nombre, con periodo no positivo o con el
+// nombre repetido no corren — el periodo no positivo
+// disparaba cada minuto y el nombre repetido compartía
+// estado entre dos trabajos. Manda la primera de cada nombre.
+func (p *PlanificadorVigilias) validezVigilias() ([]bool, []string) {
+	validas := make([]bool, len(p.vigilias))
+	motivos := make([]string, len(p.vigilias))
+	vistos := map[string]bool{}
+	for i, v := range p.vigilias {
+		switch {
+		case v.Nombre == "":
+			motivos[i] = "sin nombre"
+		case v.Periodo <= 0:
+			motivos[i] = "periodo no positivo (" + v.Periodo.String() + ")"
+		case vistos[v.Nombre]:
+			motivos[i] = "nombre duplicado: el estado es de la primera"
+		default:
+			validas[i] = true
+		}
+		vistos[v.Nombre] = true
+	}
+	return validas, motivos
+}
+
+// acotarProximas corrige una próxima imposiblemente futura
+// (bajas familia 9): una próxima legítima nunca pasa de un
+// periodo desde ahora — nace de un disparo pasado más su
+// periodo —, así que lo que lo pasa (año 2999, reloj movido)
+// se acota a un periodo y se avisa, no duerme en silencio.
+func (p *PlanificadorVigilias) acotarProximas(estado estadoVigilias) {
+	validas, _ := p.validezVigilias()
+	ahora := time.Now()
+	for i, v := range p.vigilias {
+		if !validas[i] {
+			continue
+		}
+		texto, ok := estado.Proximas[v.Nombre]
+		if !ok {
+			continue
+		}
+		t, err := time.Parse(time.RFC3339, texto)
+		if err != nil {
+			continue // la ilegible ya se avisa al servir
+		}
+		if techo := ahora.Add(v.Periodo); t.After(techo) {
+			estado.Proximas[v.Nombre] = techo.UTC().Format(time.RFC3339)
+			if p.bitacora != nil {
+				p.bitacora.Error("vigilia %s: próxima imposible %s, acotada a %s", v.Nombre, texto, estado.Proximas[v.Nombre])
+			}
+		}
+	}
 }
 
 // guardarEstado persiste el calendario y las deudas, de
@@ -146,18 +254,17 @@ func (p *PlanificadorVigilias) guardarEstado(proximas []time.Time, debidas map[s
 		return nil
 	}
 	estado := estadoVigilias{Proximas: map[string]string{}, Debidas: debidas}
+	validas, _ := p.validezVigilias()
 	for i, v := range p.vigilias {
-		estado.Proximas[v.Nombre] = proximas[i].UTC().Format(time.RFC3339)
+		if validas[i] {
+			estado.Proximas[v.Nombre] = proximas[i].UTC().Format(time.RFC3339)
+		}
 	}
 	crudo, err := json.Marshal(estado)
 	if err != nil {
 		return err
 	}
-	temporal := p.rutaEstado + ".tmp"
-	if err := os.WriteFile(temporal, crudo, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(temporal, p.rutaEstado)
+	return utilidades.EscribirAtomico(p.rutaEstado, crudo, 0o640)
 }
 
 // disparar entrega una vigilia vencida con entrega durable
@@ -172,10 +279,20 @@ func (p *PlanificadorVigilias) guardarEstado(proximas []time.Time, debidas map[s
 // falla, la deuda también queda: la entrega se reintenta,
 // no se olvida.
 func (p *PlanificadorVigilias) disparar(ctx context.Context, v Vigilia, proximas []time.Time, debidas map[string]string, i int, ahora time.Time) {
+	if validas, motivos := p.validezVigilias(); i < 0 || i >= len(validas) || !validas[i] {
+		if p.bitacora != nil && i >= 0 && i < len(motivos) {
+			p.bitacora.Error("vigilia %q no dispara: %s", v.Nombre, motivos[i])
+		}
+		return
+	}
 	_, ya := debidas[v.Nombre]
 	if !ya {
 		debidas[v.Nombre] = proximas[i].UTC().Format(time.RFC3339)
 		if err := p.guardarEstado(proximas, debidas); err != nil {
+			// La deuda no quedó durable: tampoco queda en
+			// memoria, o al segundo tic se trataría como
+			// deuda vieja y se encolaría sin red (alta 21).
+			delete(debidas, v.Nombre)
 			if p.bitacora != nil {
 				p.bitacora.Error("vigilias: anotar la deuda de %s: %v", v.Nombre, err)
 			}
@@ -188,9 +305,26 @@ func (p *PlanificadorVigilias) disparar(ctx context.Context, v Vigilia, proximas
 		// de encolar una copia, se mira la cola: si la
 		// tarea de esta vigilia ya nació después de la hora
 		// debida, la deuda se da por entregada.
-		debida, _ := time.Parse(time.RFC3339, debidas[v.Nombre])
-		existe, err := p.cola.TrabajoDeLaVigiliaDesde(ctx, "Vigilia "+v.Nombre, debida)
-		if err == nil && existe {
+		debida, errFecha := time.Parse(time.RFC3339, debidas[v.Nombre])
+		if errFecha != nil {
+			// Deuda con fecha ilegible: vencida ya, nunca
+			// tiempo cero — con cero, una tarea vieja
+			// casaría y la deuda se daría por entregada.
+			if p.bitacora != nil {
+				p.bitacora.Error("vigilias: deuda con fecha ilegible de %s (%q): se trata como vencida", v.Nombre, debidas[v.Nombre])
+			}
+			debida = ahora
+		}
+		existe, err := p.cola.TrabajoDeLaVigiliaDesde(ctx, v.Nombre, debida)
+		if err != nil {
+			// Sin poder mirar la cola no se encola una copia
+			// a ciegas: la deuda queda y se reintenta.
+			if p.bitacora != nil {
+				p.bitacora.Error("vigilias: mirar la cola por la deuda de %s: %v", v.Nombre, err)
+			}
+			return
+		}
+		if existe {
 			delete(debidas, v.Nombre)
 			proximas[i] = ahora.Add(v.Periodo)
 			if err := p.guardarEstado(proximas, debidas); err != nil && p.bitacora != nil {
@@ -225,12 +359,16 @@ func (p *PlanificadorVigilias) encolar(ctx context.Context, v Vigilia) error {
 		}
 		return nil
 	}
-	_, err := p.cola.EncolarTrabajo(ctx, jobs.Trabajo{
+	// La marca de vigilia viaja en el sobre (bajas familia
+	// 9): el objetivo sigue diciendo «Vigilia nombre» para
+	// quien lo lea, pero reconocer la corrida es por la
+	// marca, no por ese texto adivinable.
+	_, err := p.cola.EncolarTrabajoVigilia(ctx, jobs.Trabajo{
 		Plan: plan,
 		Peticion: contrato.Peticion{
 			Quien: contrato.QuienSistema, Canal: "interno",
 			Objetivo: "Vigilia " + v.Nombre,
 		},
-	})
+	}, v.Nombre)
 	return err
 }

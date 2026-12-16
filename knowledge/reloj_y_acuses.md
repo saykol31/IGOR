@@ -36,3 +36,12 @@ cualquier motor que se monte: el modelo no tiene reloj, Igor
 sí. La identidad manda usar el sello — nunca decir que no se
 tiene acceso a la hora. Y la memoria recuperada no trae
 mensajes: un error viejo no se vuelve precedente (rebanada 0).
+
+## Actualización 2026-12-15 (core en verde)
+Los acuses se acuerdan a la intención clasificada
+por el primitivo; la hora sigue siendo sello del
+sistema, nunca del modelo.
+
+> 2026-12-15 (rebanada 3 medias repasada, concurrencia): la época viaja con la respuesta que la produjo, no como global compartida; Cerrar cancela y espera la corrida de ingreso entera y cancelar antes de lanzar impide lanzar; FijarAvisador va bajo llave en jobs y los censos leen el avisador bajo la suya; un aviso no se consume sin avisador conectado; acuses idénticos no cuelgan Decir; el difusor no retiene su cerrojo durante SQLite; el contador JSON-RPC del puente es atómico.
+
+> 2026-12-15 (bajas familia 2, substrings): las rutas y la clasificación casan por palabra entera o frase, no por subcadena — «llamada» no es llama, «tipo» no es ip, «credencial» no es red, «andaluz» no es luz, «cuidado» no es uid, «no autorizo» no autoriza, «borrador/apagado» no ordenan, «excelente pregunta» no aprueba ni enunciar la ley corrige, «## No importantes» no clasifica; phishing mira también parte local, etiquetas del dominio, homoglyphs y asunto con contexto; la lista prohibida se lee por segmentos shell, no por subcadena.

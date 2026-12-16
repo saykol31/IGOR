@@ -29,7 +29,6 @@ package brain
 import (
 	"math"
 	"math/rand"
-	"sort"
 )
 
 // Los tamaños del peldaño: el menor que pase el examen. La
@@ -52,21 +51,23 @@ const (
 // Convive con el de conteo y con el MLP; cada peldaño se
 // sella contra los anteriores con el mismo examen.
 type ClasificadorAtencion struct {
-	Umbral float32 // bajo esta confianza, la duda sube a anomalía
-	DimEmb int     // dimensión del embedding de token
-	MaxSec int     // secuencia máxima; lo que sobra se corta por la cabeza
-	Epocas int     // vueltas de lote completo al entrenar
-	Tasa   float64 // tasa de aprendizaje de AdamW
+	// La forma nace en el constructor y no se muta desde
+	// fuera (medias repasada 2026-12-15).
+	umbral float32 // bajo esta confianza, la duda sube a anomalía
+	dimEmb int     // dimensión del embedding de token
+	maxSec int     // secuencia máxima; lo que sobra se corta por la cabeza
+	epocas int     // vueltas de lote completo al entrenar
+	tasa   float64 // tasa de aprendizaje de AdamW
 
 	vocab       map[string]int
 	clases      []string // clases vistas, en orden alfabético
 	indiceClase map[string]int
-	embTok      []float64 // [vocab][DimEmb], row-major
-	embPos      []float64 // [MaxSec][DimEmb], row-major
-	wq          []float64 // [DimEmb][DimEmb], row-major
-	wk          []float64 // [DimEmb][DimEmb], row-major
-	wv          []float64 // [DimEmb][DimEmb], row-major
-	wc          []float64 // [DimEmb][clases], row-major
+	embTok      []float64 // [vocab][dimEmb], row-major
+	embPos      []float64 // [maxSec][dimEmb], row-major
+	wq          []float64 // [dimEmb][dimEmb], row-major
+	wk          []float64 // [dimEmb][dimEmb], row-major
+	wv          []float64 // [dimEmb][dimEmb], row-major
+	wc          []float64 // [dimEmb][clases], row-major
 	bc          []float64 // [clases]
 	listo       bool      // vocabulario y pesos creados
 	entrenado   bool      // AdamW ya corrió
@@ -76,15 +77,12 @@ type ClasificadorAtencion struct {
 // tamaños del peldaño. Sin entrenar, todo lo que vea será
 // anomalía.
 func NuevoClasificadorAtencion(umbral float32) *ClasificadorAtencion {
-	if umbral <= 0 {
-		umbral = 0.5
-	}
 	return &ClasificadorAtencion{
-		Umbral: umbral,
-		DimEmb: dimEmbAten,
-		MaxSec: maxSecAten,
-		Epocas: epocasAten,
-		Tasa:   tasaAten,
+		umbral: umbralPorDefecto(umbral),
+		dimEmb: dimEmbAten,
+		maxSec: maxSecAten,
+		epocas: epocasAten,
+		tasa:   tasaAten,
 	}
 }
 
@@ -92,12 +90,11 @@ func NuevoClasificadorAtencion(umbral float32) *ClasificadorAtencion {
 // misma tubería de la rebanada 1 (serializar, tokenizar,
 // ids), cortada a la secuencia máxima por la cabeza, para
 // que el último token sea siempre el de cierre.
+// Umbral rinde el umbral de duda con el que nació.
+func (c *ClasificadorAtencion) Umbral() float32 { return c.umbral }
+
 func (c *ClasificadorAtencion) tokensDe(ev Evento) []int {
-	ids := IDs(c.vocab, Tokenizar(Serializar(ev)))
-	if len(ids) > c.MaxSec {
-		ids = ids[len(ids)-c.MaxSec:]
-	}
-	return ids
+	return tokensCortados(c.vocab, ev, c.maxSec)
 }
 
 // preparar construye el vocabulario y la lista de clases, y
@@ -105,31 +102,14 @@ func (c *ClasificadorAtencion) tokensDe(ev Evento) []int {
 // Determinista: el mismo corpus da los mismos ids y los
 // mismos pesos iniciales.
 func (c *ClasificadorAtencion) preparar(ejemplos []Ejemplo) {
-	corpus := make([]string, 0, len(ejemplos))
-	for _, ej := range ejemplos {
-		corpus = append(corpus, Serializar(ej.Evento))
-	}
-	c.vocab = NuevoVocabulario(corpus)
-	vistas := map[string]bool{}
-	c.clases = nil
-	for _, ej := range ejemplos {
-		if !vistas[ej.Clase] {
-			vistas[ej.Clase] = true
-			c.clases = append(c.clases, ej.Clase)
-		}
-	}
-	sort.Strings(c.clases)
-	c.indiceClase = map[string]int{}
-	for i, cl := range c.clases {
-		c.indiceClase[cl] = i
-	}
-	D := c.DimEmb
+	c.vocab, c.clases, c.indiceClase = vocabularioYClases(ejemplos)
+	D := c.dimEmb
 	rng := rand.New(rand.NewSource(semillaAten))
 	c.embTok = make([]float64, len(c.vocab)*D)
 	for i := range c.embTok {
 		c.embTok[i] = rng.NormFloat64() * 0.1
 	}
-	c.embPos = make([]float64, c.MaxSec*D)
+	c.embPos = make([]float64, c.maxSec*D)
 	for i := range c.embPos {
 		c.embPos[i] = rng.NormFloat64() * 0.1
 	}
@@ -161,7 +141,7 @@ func (c *ClasificadorAtencion) preparar(ejemplos []Ejemplo) {
 // posición, la atención de una cabeza, el residual, y la
 // cabeza lineal sobre la representación del último token.
 func (c *ClasificadorAtencion) adelante(ids []int) []float64 {
-	D := c.DimEmb
+	D := c.dimEmb
 	T := len(ids)
 	x := make([]float64, T*D)
 	for t, id := range ids {
@@ -228,16 +208,15 @@ func (c *ClasificadorAtencion) perdida(ejemplos []Ejemplo) float64 {
 	if !c.listo {
 		return math.Inf(1)
 	}
-	total := 0.0
-	for _, ej := range ejemplos {
-		probs := c.adelante(c.tokensDe(ej.Evento))
-		p := probs[c.indiceClase[ej.Clase]]
-		if p < 1e-12 {
-			p = 1e-12
-		}
-		total += -math.Log(p)
+	total, usados := perdidaSuma(ejemplos, c.indiceClase, func(ej Ejemplo) ([]float64, bool) {
+		return c.adelante(c.tokensDe(ej.Evento)), true
+	})
+	if usados == 0 {
+		// Corpus vacío: infinito declarado, no NaN (bajas
+		// familia 4).
+		return math.Inf(1)
 	}
-	return total / float64(len(ejemplos))
+	return total / float64(usados)
 }
 
 // entrenar corre AdamW en lote completo: cada época mira el
@@ -257,7 +236,7 @@ func (c *ClasificadorAtencion) entrenar(ejemplos []Ejemplo, epocas int) {
 	if len(datos) == 0 {
 		return
 	}
-	D := c.DimEmb
+	D := c.dimEmb
 	nC := len(c.clases)
 	esc := 1 / math.Sqrt(float64(D))
 	gEmbTok := make([]float64, len(c.embTok))
@@ -438,15 +417,17 @@ func (c *ClasificadorAtencion) entrenar(ejemplos []Ejemplo, epocas int) {
 				g[i] *= invN
 			}
 		}
-		adamwMLP(c.embTok, gEmbTok, mEmbTok, vEmbTok, epoca, c.Tasa)
-		adamwMLP(c.embPos, gEmbPos, mEmbPos, vEmbPos, epoca, c.Tasa)
-		adamwMLP(c.wq, gWQ, mWQ, vWQ, epoca, c.Tasa)
-		adamwMLP(c.wk, gWK, mWK, vWK, epoca, c.Tasa)
-		adamwMLP(c.wv, gWV, mWV, vWV, epoca, c.Tasa)
-		adamwMLP(c.wc, gWC, mWC, vWC, epoca, c.Tasa)
-		adamwMLP(c.bc, gBC, mBC, vBC, epoca, c.Tasa)
+		adamwMLP(c.embTok, gEmbTok, mEmbTok, vEmbTok, epoca, c.tasa)
+		adamwMLP(c.embPos, gEmbPos, mEmbPos, vEmbPos, epoca, c.tasa)
+		adamwMLP(c.wq, gWQ, mWQ, vWQ, epoca, c.tasa)
+		adamwMLP(c.wk, gWK, mWK, vWK, epoca, c.tasa)
+		adamwMLP(c.wv, gWV, mWV, vWV, epoca, c.tasa)
+		adamwMLP(c.wc, gWC, mWC, vWC, epoca, c.tasa)
+		adamwMLP(c.bc, gBC, mBC, vBC, epoca, c.tasa)
 	}
-	c.entrenado = true
+	if epocas > 0 {
+		c.entrenado = true
+	}
 }
 
 // proyectarVueltaAten retropropaga una proyección lineal
@@ -467,11 +448,9 @@ func proyectarVueltaAten(x, w, dsalida, gw, dx []float64, T, D int) {
 // prepara el vocabulario y los pesos, y entrena. Aprender
 // de nuevo es criar de nuevo, desde la misma semilla.
 func (c *ClasificadorAtencion) Aprender(ejemplos []Ejemplo) {
-	if len(ejemplos) == 0 {
-		return
-	}
-	c.preparar(ejemplos)
-	c.entrenar(ejemplos, c.Epocas)
+	aprenderCascara(ejemplos,
+		func() { c.preparar(ejemplos) },
+		func() { c.entrenar(ejemplos, c.epocas) })
 }
 
 // Clasificar mira el acontecimiento y devuelve el veredicto,
@@ -479,31 +458,7 @@ func (c *ClasificadorAtencion) Aprender(ejemplos []Ejemplo) {
 // contenido desconocido sube, y la confianza bajo el umbral
 // sube. Lo que la red no sabe, lo mira el motor.
 func (c *ClasificadorAtencion) Clasificar(ev Evento) Veredicto {
-	veredictoAnomalia := func(conf float32) Veredicto {
-		f := LaTabla[ClaseAnomalia]
-		return Veredicto{Clase: ClaseAnomalia, Avisa: f.Avisa, Motor: f.Motor, Confianza: conf}
-	}
-	if !c.entrenado {
-		return veredictoAnomalia(0)
-	}
-	if fraccion := fraccionDesconocida(c.vocab, ev.Texto); fraccion > 0.5 {
-		return veredictoAnomalia(float32(1 - fraccion))
-	}
-	probs := c.adelante(c.tokensDe(ev))
-	ganadora := 0
-	for cl := 1; cl < len(probs); cl++ {
-		if probs[cl] > probs[ganadora] {
-			ganadora = cl
-		}
-	}
-	confianza := float32(probs[ganadora])
-	if confianza < c.Umbral {
-		return veredictoAnomalia(confianza)
-	}
-	clase := c.clases[ganadora]
-	fila, ok := LaTabla[clase]
-	if !ok {
-		return veredictoAnomalia(confianza)
-	}
-	return Veredicto{Clase: clase, Avisa: fila.Avisa, Motor: fila.Motor, Confianza: confianza}
+	return clasificarCascara(c.entrenado, c.vocab, ev, c.umbral, c.clases, func() ([]float64, bool) {
+		return c.adelante(c.tokensDe(ev)), true
+	})
 }

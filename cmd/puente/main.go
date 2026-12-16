@@ -25,6 +25,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"igor/internal/utilidades"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -35,12 +36,12 @@ import (
 )
 
 func main() {
-	datos := flag.String("datos", getenv("PUENTE_DATOS", "/Igor/puente/datos"), "directorio de datos de la cuenta de Igor")
-	backend := flag.String("backend", getenv("PUENTE_BACKEND", "/Igor/puente/status-backend"), "ruta del ejecutable status-backend")
-	direccion := flag.String("direccion", getenv("PUENTE_DIRECCION", "127.0.0.1:8642"), "dirección local donde escucha status-backend")
-	clave := flag.String("clave", getenv("PUENTE_CLAVE", "/Igor/puente/clave.txt"), "archivo con la clave de la cuenta de Igor")
+	datos := flag.String("datos", utilidades.Getenv("PUENTE_DATOS", "/Igor/puente/datos"), "directorio de datos de la cuenta de Igor")
+	backend := flag.String("backend", utilidades.Getenv("PUENTE_BACKEND", "/Igor/puente/status-backend"), "ruta del ejecutable status-backend")
+	direccion := flag.String("direccion", utilidades.Getenv("PUENTE_DIRECCION", "127.0.0.1:8642"), "dirección local donde escucha status-backend")
+	clave := flag.String("clave", utilidades.Getenv("PUENTE_CLAVE", "/Igor/puente/clave.txt"), "archivo con la clave de la cuenta de Igor")
 	nombre := flag.String("nombre", "Igor Penabarro", "nombre visible de la cuenta al crearla (status-go exige de 5 a 24 caracteres)")
-	par := flag.String("par", "", "clave publica del otro puente, para hablar con el")
+	par := flag.String("par", utilidades.Getenv("PUENTE_PAR", ""), "clave publica del otro puente, para hablar con el (o PUENTE_PAR)")
 	peticion := flag.String("peticion", "", "texto de la peticion de contacto para el par")
 	mensaje := flag.String("mensaje", "", "mensaje a enviar al par tras abrir el chat")
 	aceptar := flag.Bool("aceptar", false, "aceptar las peticiones de contacto (del par si se señala; si no, de quien escriba)")
@@ -50,7 +51,7 @@ func main() {
 	volcarConfig := flag.String("volcar-config", "", "tras entrar, vuelca la configuración de la cuenta en esta ruta y sale")
 	igorURL := flag.String("igor", "", "base de la API de Igor (p. ej. http://127.0.0.1:8471): activa la costura")
 	igorClave := flag.String("igor-clave", "", "archivo con la llave de la API de Igor (para la costura)")
-	outboxMarca := flag.String("outbox-marca", getenv("PUENTE_OUTBOX_MARCA", "/Igor/puente/outbox.marca"), "archivo de la marca de agua de la outbox de Igor (la costura la guarda y la retoma al reconectar)")
+	outboxMarca := flag.String("outbox-marca", utilidades.Getenv("PUENTE_OUTBOX_MARCA", "/Igor/puente/outbox.marca"), "archivo de la marca de agua de la outbox de Igor (la costura la guarda y la retoma al reconectar)")
 	flag.Parse()
 
 	if err := correr(*datos, *backend, *direccion, *clave, *nombre, *par, *peticion, *mensaje, *aceptar, *flota, *flotaNombre, *plantilla, *volcarConfig, *igorURL, *igorClave, *outboxMarca); err != nil {
@@ -59,20 +60,29 @@ func main() {
 	}
 }
 
-func getenv(clave, defecto string) string {
-	if v := os.Getenv(clave); v != "" {
-		return v
-	}
-	return defecto
-}
-
 // entornoHijo compone el entorno del hijo: el del puente, la ruta de
 // las bibliotecas del backend y, si hay flota propia, su archivo y su
 // nombre — status-backend los honra al inicializar la aplicación
 // (STATUS_FLEET_CONFIG_FILE y STATUS_FLEET, en mobile/status.go de
 // status-go: el archivo SUSTITUYE al registro de flotas).
 func entornoHijo(carpetaBackend, flota, flotaNombre string) []string {
-	env := append(os.Environ(), "LD_LIBRARY_PATH="+carpetaBackend+":"+os.Getenv("LD_LIBRARY_PATH"))
+	// Sin elementos vacíos ni «.» en LD_LIBRARY_PATH: un vacío
+	// en la ruta de bibliotecas significa el directorio actual
+	// y el hijo cargaría librerías del cwd (bajas familia 9).
+	// La variable heredada se retira para no dejarla duplicada.
+	partes := []string{carpetaBackend}
+	for _, p := range strings.Split(os.Getenv("LD_LIBRARY_PATH"), ":") {
+		if p != "" && p != "." {
+			partes = append(partes, p)
+		}
+	}
+	env := []string{}
+	for _, e := range os.Environ() {
+		if !strings.HasPrefix(e, "LD_LIBRARY_PATH=") {
+			env = append(env, e)
+		}
+	}
+	env = append(env, "LD_LIBRARY_PATH="+strings.Join(partes, ":"))
 	if flota != "" {
 		env = append(env,
 			"STATUS_FLEET_CONFIG_FILE="+flota,
@@ -102,6 +112,14 @@ func leerClave(ruta string) (string, error) {
 }
 
 func correr(datos, backend, direccion, rutaClave, nombre, par, peticion, mensaje string, aceptar bool, flota, flotaNombre, plantilla, volcarConfig, igorURL, igorClave, outboxMarca string) error {
+	// La señal se registra ANTES de lanzar al hijo (medias
+	// repasada 2026-12-15): con el canal amortiguado, un
+	// SIGTERM durante el arranque no mata al puente dejando
+	// al hijo huérfano; se honra en los puntos de control y
+	// en la supervisión final.
+	avisos := make(chan os.Signal, 2)
+	signal.Notify(avisos, syscall.SIGINT, syscall.SIGTERM)
+	defer signal.Stop(avisos)
 	clave, err := leerClave(rutaClave)
 	if err != nil {
 		return err
@@ -136,10 +154,20 @@ func correr(datos, backend, direccion, rutaClave, nombre, par, peticion, mensaje
 		return err
 	}
 	fmt.Println("puente: status-backend responde")
+	if apagadoPedido(avisos) {
+		_ = hijo.Process.Kill()
+		fmt.Println("puente: apagado pedido durante el arranque")
+		return nil
+	}
 
 	// Las señales se conectan ANTES de cualquier llamada: el resultado
 	// del login llega por ahí, no por la respuesta HTTP.
-	senales, err := conectarSenales("ws://" + direccion + "/signals")
+	urlSenales, err := utilidades.UnirURLBase("ws://"+direccion, "/signals")
+	if err != nil {
+		_ = hijo.Process.Kill()
+		return err
+	}
+	senales, err := conectarSenales(urlSenales)
 	if err != nil {
 		_ = hijo.Process.Kill()
 		return err
@@ -168,12 +196,27 @@ func correr(datos, backend, direccion, rutaClave, nombre, par, peticion, mensaje
 		}
 	}
 
-	login, err := esperarLogin(senales, 120*time.Second)
+	login, previas, err := esperarLogin(senales, 120*time.Second)
 	if err != nil {
 		_ = hijo.Process.Kill()
 		return err
 	}
-	if login.Error != "" && login.Error != "node is already running" && flota != "" && len(cuentas) > 0 {
+	if apagadoPedido(avisos) {
+		_ = hijo.Process.Kill()
+		fmt.Println("puente: apagado pedido durante el arranque")
+		return nil
+	}
+	if keyUID == "" {
+		keyUID = login.Account.KeyUID
+	}
+	rescatar, errLogin := juzgarLogin(login, flota, len(cuentas))
+	if errLogin != nil {
+		// Login fallido sin rescate (alta 22): no se sigue
+		// como si Igor estuviera en la red con la clave mala.
+		_ = hijo.Process.Kill()
+		return errLogin
+	}
+	if rescatar {
 		// Rescate: el login murió (la configuración guardada quedó a
 		// cero por un cambio de flota sin config la deja inválida),
 		// pero la base de la cuenta quedó abierta al intentarlo —
@@ -233,7 +276,7 @@ func correr(datos, backend, direccion, rutaClave, nombre, par, peticion, mensaje
 			_ = hijo.Process.Kill()
 			return err
 		}
-		if err := os.WriteFile(volcarConfig, b, 0o600); err != nil {
+		if err := utilidades.EscribirAtomico(volcarConfig, b, 0o600); err != nil {
 			_ = hijo.Process.Kill()
 			return err
 		}
@@ -261,10 +304,10 @@ func correr(datos, backend, direccion, rutaClave, nombre, par, peticion, mensaje
 			_ = hijo.Process.Kill()
 			return fmt.Errorf("abriendo el chat con el par: %w", err)
 		}
-		costura = nuevaCostura(igorURL, claveIgor, outboxMarca, func(texto string) {
-			if err := cli.llamarRPC("wakuext_sendChatMessage", []any{map[string]any{"chatId": par, "text": texto, "contentType": 1}}); err != nil {
-				fmt.Println("puente: no pude contestar en el chat:", err)
-			}
+		costura = nuevaCostura(igorURL, claveIgor, outboxMarca, func(texto string) error {
+			// El error vuelve a la costura: sin entrega no hay
+			// confirmación de outbox (alta 23).
+			return cli.llamarRPC("wakuext_sendChatMessage", []any{map[string]any{"chatId": par, "text": texto, "contentType": 1}})
 		})
 		// La supervisora cose ahora y cose de nuevo tras
 		// cada corte (V): el puente ya no se queda sin
@@ -272,7 +315,10 @@ func correr(datos, backend, direccion, rutaClave, nombre, par, peticion, mensaje
 		go costura.supervisar()
 	}
 
-	go consumirSenales(senales, cli, par, aceptar, costura)
+	if len(previas) > 0 {
+		fmt.Println("puente:", len(previas), "señales llegaron antes del login; se consumen primero")
+	}
+	go consumirSenales(conPrevias(senales, previas), cli, par, aceptar, costura)
 	if par != "" && (peticion != "" || mensaje != "") {
 		if err := presentarseYEnviar(cli, par, peticion, mensaje); err != nil {
 			_ = hijo.Process.Kill()
@@ -288,8 +334,6 @@ func correr(datos, backend, direccion, rutaClave, nombre, par, peticion, mensaje
 
 	// Supervisión: vivir mientras viva el hijo; si llega una señal de
 	// apagado, bajar al hijo con la casa en orden.
-	avisos := make(chan os.Signal, 2)
-	signal.Notify(avisos, syscall.SIGINT, syscall.SIGTERM)
 	select {
 	case err := <-muerte:
 		if err != nil {
@@ -326,32 +370,99 @@ type eventoLogin struct {
 	} `json:"settings"`
 }
 
-// esperarLogin consume señales hasta que llega node.login o vence el plazo.
-func esperarLogin(senales *conexionSenales, plazo time.Duration) (eventoLogin, error) {
+// juzgarLogin decide qué significa el evento de login (alta
+// 22): limpio o «node is already running» entra; fallido con
+// flota y cuenta previa va al rescate de configuración; fallido
+// sin rescate es error y el puente sale, no imprime que Igor
+// está en la red.
+func juzgarLogin(login eventoLogin, flota string, cuentas int) (rescatar bool, err error) {
+	if login.Error == "" || login.Error == "node is already running" {
+		return false, nil
+	}
+	if flota != "" && cuentas > 0 {
+		return true, nil
+	}
+	return false, fmt.Errorf("el login falló: %s", login.Error)
+}
+
+// previasMaximas acota lo que se guarda de antes del login:
+// pasado el techo se cuenta lo descartado y se declara, no se
+// pierde en silencio ni crece sin cota (bajas familia 9).
+const previasMaximas = 512
+
+// esperarLogin consume señales hasta que llega node.login o
+// vence el plazo. Lo que no es el login no se tira: vuelve en
+// previas, en orden, para que la conversación lo consuma al
+// arrancar (un messages.new pre-login se perdía en silencio).
+func esperarLogin(senales *conexionSenales, plazo time.Duration) (eventoLogin, [][]byte, error) {
 	var login eventoLogin
+	var previas [][]byte
+	descartadas := 0
+	guardar := func(crudo []byte) {
+		if len(previas) < previasMaximas {
+			previas = append(previas, crudo)
+		} else {
+			descartadas++
+		}
+	}
 	tope := time.After(plazo)
 	for {
 		select {
 		case crudo, ok := <-senales.mensajes:
 			if !ok {
-				return login, fmt.Errorf("el canal de señales se cerró esperando el login")
+				return login, previas, fmt.Errorf("el canal de señales se cerró esperando el login")
 			}
 			var s struct {
 				Type  string          `json:"type"`
 				Event json.RawMessage `json:"event"`
 			}
 			if err := json.Unmarshal(crudo, &s); err != nil {
+				guardar(crudo)
 				continue
 			}
 			if s.Type != "node.login" {
+				guardar(crudo)
 				continue
 			}
 			if err := json.Unmarshal(s.Event, &login); err != nil {
-				return login, fmt.Errorf("leyendo el evento de login: %w", err)
+				return login, previas, fmt.Errorf("leyendo el evento de login: %w", err)
 			}
-			return login, nil
+			if descartadas > 0 {
+				fmt.Println("puente:", descartadas, "señales pre-login pasaron el techo de", previasMaximas, "y se descartaron")
+			}
+			return login, previas, nil
 		case <-tope:
-			return login, fmt.Errorf("sin señal node.login en %s", plazo)
+			return login, previas, fmt.Errorf("sin señal node.login en %s", plazo)
 		}
+	}
+}
+
+// conPrevias funde las señales pre-login delante del canal
+// vivo, en orden: la conversación consume primero lo que llegó
+// antes del login y luego lo que siga llegando.
+func conPrevias(senales *conexionSenales, previas [][]byte) *conexionSenales {
+	if len(previas) == 0 {
+		return senales
+	}
+	fusion := make(chan []byte, 16)
+	go func() {
+		defer close(fusion)
+		for _, crudo := range previas {
+			fusion <- crudo
+		}
+		for crudo := range senales.mensajes {
+			fusion <- crudo
+		}
+	}()
+	return &conexionSenales{conn: senales.conn, mensajes: fusion}
+}
+
+// apagadoPedido dice si ya llegó una señal de apagado.
+func apagadoPedido(avisos chan os.Signal) bool {
+	select {
+	case <-avisos:
+		return true
+	default:
+		return false
 	}
 }

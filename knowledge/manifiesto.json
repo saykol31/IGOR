@@ -64,7 +64,7 @@
         "discos.lista"
       ],
       "termino": "volúmenes",
-      "huella": "dbdf8650daa977a065a90ec43e537cf9c6edeb2416838d5e6e08c15b9a041d99"
+      "huella": "e413164f4468f1ccf039f74d9929c6775996e6a7e2437c019a6c686fe188896f"
     },
     {
       "nombre": "discos.espacio",
@@ -77,7 +77,7 @@
         "discos.espacio"
       ],
       "termino": "montada",
-      "huella": "dbdf8650daa977a065a90ec43e537cf9c6edeb2416838d5e6e08c15b9a041d99"
+      "huella": "e413164f4468f1ccf039f74d9929c6775996e6a7e2437c019a6c686fe188896f"
     },
     {
       "nombre": "discos.smart",
@@ -90,7 +90,7 @@
         "discos.smart"
       ],
       "termino": "SMART",
-      "huella": "dbdf8650daa977a065a90ec43e537cf9c6edeb2416838d5e6e08c15b9a041d99"
+      "huella": "e413164f4468f1ccf039f74d9929c6775996e6a7e2437c019a6c686fe188896f"
     },
     {
       "nombre": "archivos.metadatos",
@@ -103,7 +103,7 @@
         "archivos.metadatos"
       ],
       "termino": "metadatos",
-      "huella": "98386d8d787f53b3beb96ea2aea54a3ee60cc6b51dc6751e5c6061eb173116e2"
+      "huella": "da4e74be64569cb42437f4f349f94e6d80d8c89a849793bee018e84ea6a30a26"
     },
     {
       "nombre": "archivos.buscar",
@@ -117,7 +117,7 @@
         "archivos.buscar"
       ],
       "termino": "Busca",
-      "huella": "edf38f792c98bf2a69f757a4c6e02e4e356b5ec55e1193dcaf358ddcc0626a76"
+      "huella": "6f553aa4c3d2240c50e9c54873d870d4abd6418c3f006a6927df220b024d9aed"
     },
     {
       "nombre": "archivos.duplicados",
@@ -131,7 +131,7 @@
         "archivos.duplicados"
       ],
       "termino": "duplicados",
-      "huella": "edf38f792c98bf2a69f757a4c6e02e4e356b5ec55e1193dcaf358ddcc0626a76"
+      "huella": "6f553aa4c3d2240c50e9c54873d870d4abd6418c3f006a6927df220b024d9aed"
     },
     {
       "nombre": "servicios.docker",
@@ -144,7 +144,7 @@
         "servicios.docker"
       ],
       "termino": "contenedores",
-      "huella": "baf6a3f353007e00b300633a94e5c39ce16e248a2c5fd5f262257aa5dfa7b4b3"
+      "huella": "88ecdf1184753d2171c3fdd2b5513fca7d7b177d2e6979b1857beddcd8801ff6"
     },
     {
       "nombre": "servicios.unidad",
@@ -157,7 +157,7 @@
         "servicios.unidad"
       ],
       "termino": "systemd",
-      "huella": "baf6a3f353007e00b300633a94e5c39ce16e248a2c5fd5f262257aa5dfa7b4b3"
+      "huella": "88ecdf1184753d2171c3fdd2b5513fca7d7b177d2e6979b1857beddcd8801ff6"
     },
     {
       "nombre": "servicios.jellyfin",
@@ -170,7 +170,7 @@
         "servicios.jellyfin"
       ],
       "termino": "sonda",
-      "huella": "baf6a3f353007e00b300633a94e5c39ce16e248a2c5fd5f262257aa5dfa7b4b3"
+      "huella": "88ecdf1184753d2171c3fdd2b5513fca7d7b177d2e6979b1857beddcd8801ff6"
     },
     {
       "nombre": "remoto.servicios",
@@ -183,7 +183,7 @@
         "remoto.servicios"
       ],
       "termino": "tablero",
-      "huella": "14f1e6462c93185350b328b050d21a1f80ccbce6c22cc314fc0ee95e4663b5ba"
+      "huella": "bd79764dc3f766de5a28a30e26ec44de30b97af438a2c7fa1e42df317bc059ba"
     },
     {
       "nombre": "remoto.instantaneas",
@@ -196,7 +196,7 @@
         "remoto.instantaneas"
       ],
       "termino": "atrasadas",
-      "huella": "14f1e6462c93185350b328b050d21a1f80ccbce6c22cc314fc0ee95e4663b5ba"
+      "huella": "bd79764dc3f766de5a28a30e26ec44de30b97af438a2c7fa1e42df317bc059ba"
     },
     {
       "nombre": "remoto.leer_instantanea",
@@ -209,7 +209,7 @@
         "remoto.leer_instantanea"
       ],
       "termino": "ilegible",
-      "huella": "14f1e6462c93185350b328b050d21a1f80ccbce6c22cc314fc0ee95e4663b5ba"
+      "huella": "bd79764dc3f766de5a28a30e26ec44de30b97af438a2c7fa1e42df317bc059ba"
     },
     {
       "nombre": "revision_de_la_casa",
@@ -222,7 +222,7 @@
         "PlanRevisionCasa"
       ],
       "termino": "vigilias",
-      "huella": "7eb226ad1588541c39970a5417734c334e91f51bf870444ae2d78d0b1d148b31"
+      "huella": "ce466da11f9f94a041fc17992f2b7984568dcce7d04d480b5c813798912c4f8f"
     },
     {
       "nombre": "estado_de_un_servicio",
@@ -237,7 +237,7 @@
         "servicioNombrado"
       ],
       "termino": "veredicto",
-      "huella": "3741fe15cc17ee72583b374213acdc02fa96d27b37b712e8a4a07e70f66b6017"
+      "huella": "ca171bbb01b3f8cbf5898cf62f9a96a610b4c3cca6bfe913c43329e91d5bd341"
     },
     {
       "nombre": "degradacion_sin_cerebro",
@@ -250,7 +250,7 @@
         "Sin cerebro, informe básico"
       ],
       "termino": "básico",
-      "huella": "f2cfc969e29bd9c8da2d85a4be6785521e68be71261f7233809de57c2cc20cdb"
+      "huella": "3d9adcf4720c7239175074cb2b74e731588fd7b880fd8b3379840d87bb2227af"
     },
     {
       "nombre": "instantaneas",
@@ -264,7 +264,7 @@
         "Instantanea"
       ],
       "termino": "umbrales",
-      "huella": "19bf18e08ab931651bec91e507f8a17c75cecd89af5c094f11939de6c04a89e6"
+      "huella": "736620af749d38e03c4daa2c67052895ac0adfc66a4a447a56811985bc28696a"
     },
     {
       "nombre": "inventarios_de_fotos",
@@ -277,7 +277,7 @@
         "Inventario"
       ],
       "termino": "cuadran",
-      "huella": "cf4eb3fb885d8254e6c201e3a2b8f8e2cd4587dc2e2e993f930e36dacc267532"
+      "huella": "ff6b15baf782a3b2c1d99f2e0599c3e538ab682f0921c67564f0e37fb1773eba"
     },
     {
       "nombre": "puerta_a_ingresos",
@@ -290,7 +290,7 @@
         "Ingreso"
       ],
       "termino": "Immich",
-      "huella": "06dcd8bc2b1299e96940d8648ca8266652d3309290ea4ab6da281b0351c95f3e"
+      "huella": "e5c2ec2ce529ae2a4596fda0c4c2dae9c3bbcf1e9c57ccb6101a4297430a70c5"
     },
     {
       "nombre": "censos_de_red",
@@ -303,7 +303,7 @@
         "censo"
       ],
       "termino": "censo",
-      "huella": "e3391ec0af5e8e2ab8161eb5b1dc82b57718e635048b35f56b13ccd3c7964a14"
+      "huella": "2ac9bea66fbd3cd8dfd6b424be3b44d3a2e5f4fd20109db51b5ad2a2f55695ce"
     },
     {
       "nombre": "vigia_del_contador",
@@ -316,7 +316,7 @@
         "Contador"
       ],
       "termino": "guardia",
-      "huella": "0382db6b67f7987b33ef8c56afc3e0983a30571b431df2c7c73c9c2a5526cda4"
+      "huella": "ad71533c6d737f9d6655e771fb84c807fb50f7b23be9ddcd4293711155488a6f"
     },
     {
       "nombre": "monitor_de_servicios",
@@ -330,7 +330,7 @@
         "Monitor"
       ],
       "termino": "dos fallos",
-      "huella": "00acaba2f44a038c83c9ec0bb1eae13d372311954aaf1b571086c1fa6e6c2d04"
+      "huella": "bd103355eb9bf601d7279fe5aac089a1698b5831fbf162bcccaa57f6c46f2fe5"
     },
     {
       "nombre": "reloj_y_acuses",
@@ -345,7 +345,7 @@
         "Decir"
       ],
       "termino": "sello",
-      "huella": "73e3a590cfadd1e20c90e049fd3f73fad7d21c5153a3f65a9cf5a281a963bd14"
+      "huella": "67f6225623bfdd8f3387e3391776f2ea9f514d4f1725e0b8e8ebbdeecba0d048"
     },
     {
       "nombre": "cuaderno_del_aprendiz",
@@ -360,7 +360,7 @@
         "ImportarMD"
       ],
       "termino": "contextual",
-      "huella": "a7f1ac908ffa2e1e64eb0abfc7f03e2c16acffb6b7a33528385c2df9a6925d88"
+      "huella": "5ac3a280c8a0b2a105f46c7719739a487d09324eafa3145a9c3008fc0088310c"
     },
     {
       "nombre": "parte_vigente_de_fotos",
@@ -375,7 +375,7 @@
         "preguntaDeFotos"
       ],
       "termino": "parte vigente",
-      "huella": "78ca073446a9a84d5419b0c7a77a80972bda7bef869529cbbd0fed0acce5354a"
+      "huella": "1d9816c7e47196b4a5748daa15e8a4d3837f13f759dfb9cfa379f88a63e2f5a1"
     },
     {
       "nombre": "la_ley_del_libro",
@@ -403,7 +403,7 @@
         "clasificarCenso"
       ],
       "termino": "vigía de la red",
-      "huella": "77eb83c827b2845e2590ccf31b3d52f4f510321f6a217a807d3b2dbe3da044b5"
+      "huella": "a3b719fe211398131d43f7999ad2f1769779050bedca1d1460765dafb52e1041"
     },
     {
       "nombre": "notas_de_igor",
@@ -420,7 +420,7 @@
         "AnotarNota"
       ],
       "termino": "cuaderno",
-      "huella": "d72b953494ea138c255c456c0729fa55424bf75ffba6dddbb6895c3ee5ce06cc"
+      "huella": "75e73a07e82d660ee2f9b5f83b3aee37d1baa37a0378d24357e2d39f59e52b19"
     },
     {
       "nombre": "ejecucion_de_planes",
@@ -450,7 +450,7 @@
         "ProhibidoElComando"
       ],
       "termino": "fail-closed",
-      "huella": "d6e31714943111865c31db9657f9f01c6f72ebdfd276ffbe399b207a194a13d6"
+      "huella": "1841e472748609168a1fad2ca31330d9782a9d1017ab77b3756977f96319dcbd"
     },
     {
       "nombre": "vigilias_de_revision",
@@ -465,7 +465,7 @@
         "TrabajoDeLaVigiliaDesde"
       ],
       "termino": "deuda",
-      "huella": "94baa5f446b05a1bdcdf97189891f34da9016cbe490aff0e6420b4d15c06d1e1"
+      "huella": "f69aa8dc9d7b70936c4d76583b4bec48a5644b2a7c6f806fcd89445db88dfc1c"
     },
     {
       "nombre": "cercado_del_cerebro",
@@ -482,7 +482,7 @@
         "AnotarMensajeConEpoca"
       ],
       "termino": "cercado",
-      "huella": "43b1e5e75d60cf4e125a8977e86acc9b14d611a4166d42ecd4445a6e279f92d5"
+      "huella": "d66007b312d88c2d1819594fc57305748cd2207ffd5d7d99b9dfe4f4f1b37b39"
     },
     {
       "nombre": "ejecucion_del_ingreso",
@@ -498,7 +498,7 @@
         "Subir"
       ],
       "termino": "arranque",
-      "huella": "a1a77515b59be3f638ff7c7a94acac3ca380eb7af8d83093d40ed48593007b15"
+      "huella": "9d6dc1567c3c383d40ded6b6d04297d0a2b3a95c6727c6339d26e2a782f05838"
     },
     {
       "nombre": "canal_de_eventos",
@@ -512,7 +512,7 @@
         "leerMensaje"
       ],
       "termino": "máscara",
-      "huella": "207d7b9be56259bdd708ef9ba98b89a6e839d4276205ab81caa64f8de6af19b6"
+      "huella": "e32f9e42a9fe7b17bd040a21b7be8e3172d398ea60be88104c2c41cfed9dae15"
     },
     {
       "nombre": "llaves_de_la_api",
@@ -528,7 +528,7 @@
         "RevocarLlave",
         "quienAutenticado"
       ],
-      "huella": "f1660d2df6367cf3f912c193969c576f31101efe20ec054e7f4b6fcfbf8ad159",
+      "huella": "42f7ff4cd79d212a2827d1ba6f3b348ccd74747b1f57a3a188922f39b8b0c8bc",
       "termino": "revocación",
       "tipo": "sistema"
     },
@@ -546,7 +546,7 @@
       ],
       "termino": "integridad",
       "tipo": "sistema",
-      "huella": "69293924b0608ff5a4df4536ad137dcbc15201c92993d63f2db1f35d2da5f8cf"
+      "huella": "e69c72ee20ad0b14530d3f45fa9214828bc3222887c6613fc58352a31ffe9cda"
     },
     {
       "nombre": "parte_multimedia",
@@ -564,7 +564,7 @@
       ],
       "termino": "multimedia",
       "tipo": "sistema",
-      "huella": "65bfa07a1f7002ebd217b57defe51c1350c97b1deb09325b41fb6c63cc160871"
+      "huella": "0e3f5f52b46d34413314d5cdeb33eaf87a763a017c0d4a9f1dae461d26d643df"
     },
     {
       "nombre": "indice_sobrio",
@@ -577,7 +577,7 @@
       ],
       "termino": "indice",
       "tipo": "sistema",
-      "huella": "d0d882efcb49bf7519f706c2214ab4adfd4bd2a2e8a17d841814764f0916e6e4"
+      "huella": "495bb0efdc5ea428240c9a19849c99e66e6f2e43ca062dcafd6828e51f188f2d"
     },
     {
       "pagina": "parte_vigente_de_red.md",
@@ -595,7 +595,7 @@
       "archivos": [
         "knowledge/servicios_por_instantanea.md"
       ],
-      "huella": "8c21c8783a23f3484b6e901955a42a2575450370f06ad898b25bd8f39ec8ac31"
+      "huella": "df30e3e9cc7df77c40d774a85f7c9229abd2012619821450278c92d140aa84d5"
     },
     {
       "pagina": "datos_de_la_corriente.md",
@@ -604,7 +604,7 @@
       "archivos": [
         "knowledge/datos_de_la_corriente.md"
       ],
-      "huella": "b062af4afab065cef48c90dc5e3ef31aa15ee030a4aee761c096d1c483a25845"
+      "huella": "a424ad47a57dfe0be7cb6f525dd2ddcbc6bb3ba3db96f3d6008564abdb7c6923"
     },
     {
       "pagina": "parte_de_consumo.md",
@@ -613,7 +613,7 @@
       "archivos": [
         "knowledge/parte_de_consumo.md"
       ],
-      "huella": "3600918a04bf7b95c695d97e68ae8698af49ce2a68c39d9f93ec1afb64693cad"
+      "huella": "f6dc7feae27bc1a2f05348423aae2a9f9cbae4824bb6d893df319b1ec5f78354"
     },
     {
       "nombre": "cerebro_primitivo",
@@ -635,7 +635,7 @@
         "CargarPRIM"
       ],
       "termino": "reticular",
-      "huella": "4576abd22be74cdf0f521acca64bed11cd5569ee55830617b2b1416706a7ec80"
+      "huella": "5788bbfdb34cd3674f4dc2ea82b8b5080b1da37e719ad201d717eb5f2952f017"
     },
     {
       "nombre": "vigia_de_partes",
@@ -650,7 +650,7 @@
         "juzgarPartes"
       ],
       "termino": "vigía de partes",
-      "huella": "e292c085fdac4cf67acf312b3ae6b94d1e216fda97ad45dfde76f2ba58661fa4"
+      "huella": "55ce7dd8db2c8cd956fecaa0f8bd7d8c8c499c2909793927536a3b1fe4c74839"
     },
     {
       "nombre": "remoto.correo",
@@ -665,7 +665,7 @@
         "interpretarCorreo"
       ],
       "termino": "remoto.correo",
-      "huella": "8e9ba842aa2c5812aeb2691b40a969c1a288d1efef0720c3203a486f8bee6638"
+      "huella": "8efa5cf15e550ea0dc31bbc2c3a1678b7a0b0f17c09579fc0a738296d31f98d6"
     },
     {
       "nombre": "parte_de_correo",
@@ -680,7 +680,7 @@
         "preguntaDeCorreo"
       ],
       "termino": "parte vigente del correo",
-      "huella": "9001647b43d9f3cc55e697305178290bc0350ef85668550cace0241958eb0a40"
+      "huella": "3063fda7fe6aa4bce665f9ad5680f9b56b84c44827153233cb54182f843cc18d"
     },
     {
       "nombre": "vigia_de_correo",
@@ -697,7 +697,7 @@
         "ContarRemitentes"
       ],
       "termino": "vigía del correo",
-      "huella": "9cea421eaf72f450b51e0dc9cbcca70537da3fc958d349212df0ece8607fd073"
+      "huella": "a6c3cdbe630f9f4e9c1eec1d619e23c40a7f13488ba8dfe376e1ad537e65942e"
     },
     {
       "nombre": "salida_de_qbittorrent",
@@ -712,7 +712,7 @@
         "respuestaDeTunel"
       ],
       "termino": "sale por el túnel Proton",
-      "huella": "b614086eeec1a8b1f8d543118f5ce28bcc2610dc8696eae4b6ef526e60d1523f"
+      "huella": "d6c377bea50c6cadd13f26881b48d4736d647f45503b2e042de9efbe344c069b"
     },
     {
       "nombre": "parte_de_actualizaciones",
@@ -730,7 +730,7 @@
         "preguntaDeActualizaciones"
       ],
       "termino": "solo contar, nunca upgrade",
-      "huella": "557f30e9f3c1569e209aa2733191cd79b68d0d6b39c2ea313a097d956ecb2062"
+      "huella": "fafaa7f8d96b3d1e4dbf7554d5e7cbb1bfb5e6c65371aa96800ad2a7702885c4"
     },
     {
       "nombre": "captura_de_hechos",
@@ -745,7 +745,76 @@
         "capturarDictado"
       ],
       "termino": "suena a hecho de la casa",
-      "huella": "850a8dc3f6fc1e45eefb851f222a82decce803e78029b7adc062c83d5aad1aca"
+      "huella": "3ec1ea3a3cafcb90e5e0b897223ab2a3b5e44e68cab43ced115075f72ac543c7"
+    },
+    {
+      "nombre": "remoto.correo_listar",
+      "tipo": "herramienta",
+      "pagina": "herramienta_remoto_correo.md",
+      "archivos": [
+        "internal/tools/remote/correo.go",
+        "internal/tools/remote/remote.go"
+      ],
+      "simbolos": [
+        "remoto.correo_listar"
+      ],
+      "termino": "remoto.correo",
+      "huella": "8efa5cf15e550ea0dc31bbc2c3a1678b7a0b0f17c09579fc0a738296d31f98d6"
+    },
+    {
+      "nombre": "remoto.correo_leer",
+      "tipo": "herramienta",
+      "pagina": "herramienta_remoto_correo.md",
+      "archivos": [
+        "internal/tools/remote/correo.go",
+        "internal/tools/remote/remote.go"
+      ],
+      "simbolos": [
+        "remoto.correo_leer"
+      ],
+      "termino": "remoto.correo",
+      "huella": "8efa5cf15e550ea0dc31bbc2c3a1678b7a0b0f17c09579fc0a738296d31f98d6"
+    },
+    {
+      "nombre": "remoto.correo_marcar",
+      "tipo": "herramienta",
+      "pagina": "herramienta_remoto_correo.md",
+      "archivos": [
+        "internal/tools/remote/correo.go",
+        "internal/tools/remote/remote.go"
+      ],
+      "simbolos": [
+        "remoto.correo_marcar"
+      ],
+      "termino": "remoto.correo",
+      "huella": "8efa5cf15e550ea0dc31bbc2c3a1678b7a0b0f17c09579fc0a738296d31f98d6"
+    },
+    {
+      "nombre": "remoto.correo_archivar",
+      "tipo": "herramienta",
+      "pagina": "herramienta_remoto_correo.md",
+      "archivos": [
+        "internal/tools/remote/correo.go",
+        "internal/tools/remote/remote.go"
+      ],
+      "simbolos": [
+        "remoto.correo_archivar"
+      ],
+      "termino": "remoto.correo",
+      "huella": "8efa5cf15e550ea0dc31bbc2c3a1678b7a0b0f17c09579fc0a738296d31f98d6"
+    },
+    {
+      "nombre": "plano_siete_capas",
+      "tipo": "conocimiento",
+      "pagina": "plano_siete_capas.md",
+      "archivos": [
+        "cmd/igor/main.go"
+      ],
+      "simbolos": [
+        "func main"
+      ],
+      "termino": "siete capas",
+      "huella": "b766bcfdc94eb8e5642cbebc3b1a86c98055074472d34d9459502c663bbdfa42"
     }
   ]
 }

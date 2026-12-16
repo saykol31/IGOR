@@ -32,11 +32,27 @@ func (r Raices) Permitida(ruta string) bool {
 		if err != nil {
 			continue
 		}
-		if real == raizReal || strings.HasPrefix(real, raizReal+string(filepath.Separator)) {
+		if _, dentro := relacionConRaiz(raizReal, real); dentro {
 			return true
 		}
 	}
 	return false
+}
+
+// relacionConRaiz dice el camino de real dentro de la raíz
+// («.» si es la raíz misma) o que cae fuera. Se juzga por
+// segmentos con filepath.Rel, no por prefijo de texto: la raíz
+// «/» cubre a sus hijos (con prefijo se buscaba «//» y no
+// cubría a nadie) y «uno2» no cae en «uno».
+func relacionConRaiz(raizReal, real string) (string, bool) {
+	rel, err := filepath.Rel(raizReal, real)
+	if err != nil {
+		return "", false
+	}
+	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	return rel, true
 }
 
 // resolverReal devuelve la ruta absoluta con los enlaces
@@ -45,6 +61,13 @@ func (r Raices) Permitida(ruta string) bool {
 // reengancha el resto: el destino se juzga por dónde cae de
 // verdad, no por cómo se escribe.
 func resolverReal(ruta string) (string, error) {
+	if ruta == "" {
+		// La ruta vacía no es el directorio de trabajo:
+		// filepath.Abs("") lo devolvería y la jaula
+		// concedería el cwd sin que nadie lo nombrara,
+		// igual como ruta pedida que como raíz.
+		return "", fmt.Errorf("ruta vacía")
+	}
 	abs, err := filepath.Abs(ruta)
 	if err != nil {
 		return "", err
@@ -94,19 +117,11 @@ func (r Raices) Abrir(ruta string) (*Acceso, error) {
 		if err != nil {
 			continue
 		}
-		var rel string
-		switch {
-		case real == raizReal:
-			rel = "."
-		case strings.HasPrefix(real, raizReal+string(filepath.Separator)):
-			relativa, err := filepath.Rel(raizReal, real)
-			if err != nil {
-				continue
-			}
-			rel = filepath.ToSlash(relativa)
-		default:
+		relativa, dentro := relacionConRaiz(raizReal, real)
+		if !dentro {
 			continue
 		}
+		rel := filepath.ToSlash(relativa)
 		root, err := os.OpenRoot(raizReal)
 		if err != nil {
 			return nil, err
@@ -121,17 +136,35 @@ func (a *Acceso) Cerrar() error { return a.Root.Close() }
 
 // Mostrar convierte un camino del paseo (relativo a la
 // raíz abierta, empezando en Rel) en la ruta real que se
-// enseña en los resultados.
+// enseña en los resultados. El recorte es por segmento, no
+// por prefijo de texto: «foto2/b.jpg» no cuelga de «foto»
+// aunque comparta las primeras letras.
 func (a *Acceso) Mostrar(caminoFS string) string {
-	sub := caminoFS
-	if a.Rel != "." {
-		sub = strings.TrimPrefix(caminoFS, a.Rel)
-		sub = strings.TrimPrefix(sub, "/")
+	if caminoFS == "" {
+		caminoFS = "."
 	}
-	if sub == "" || sub == "." {
+	if a.Rel == "." {
+		if caminoFS == "." {
+			return a.Base
+		}
+		return filepath.Join(a.Base, filepath.FromSlash(caminoFS))
+	}
+	if caminoFS == a.Rel {
 		return a.Base
 	}
-	return filepath.Join(a.Base, filepath.FromSlash(sub))
+	if strings.HasPrefix(caminoFS, a.Rel+"/") {
+		return filepath.Join(a.Base, filepath.FromSlash(caminoFS[len(a.Rel)+1:]))
+	}
+	// Camino de la raíz pero fuera de Rel: la raíz real se
+	// reconstruye quitando a Base los segmentos de Rel.
+	raiz := a.Base
+	for range strings.Split(a.Rel, "/") {
+		raiz = filepath.Dir(raiz)
+	}
+	if caminoFS == "." {
+		return raiz
+	}
+	return filepath.Join(raiz, filepath.FromSlash(caminoFS))
 }
 
 // Stat lee la ficha del propio acceso por el asa.
@@ -186,10 +219,14 @@ func Registrar(r *tools.Registro, raices Raices) {
 			if err != nil {
 				return tools.Resultado{}, err
 			}
-			return tools.Resultado{
-				Texto: fmt.Sprintf("%d archivos coinciden con «%s» bajo %s", len(hallados), args.Texto("patron"), raiz),
-				Datos: hallados,
-			}, nil
+			texto := fmt.Sprintf("%d archivos coinciden con «%s» bajo %s", len(hallados.Rutas), args.Texto("patron"), raiz)
+			if hallados.Truncado {
+				texto += "; búsqueda truncada en el límite o el techo de escaneo: puede haber más"
+			}
+			if hallados.Ilegibles > 0 {
+				texto += fmt.Sprintf("; %d rincones ilegibles no se miraron", hallados.Ilegibles)
+			}
+			return tools.Resultado{Texto: texto, Datos: hallados}, nil
 		},
 	})
 	r.DebeRegistrar(tools.HerramientaFunc{
@@ -204,19 +241,32 @@ func Registrar(r *tools.Registro, raices Raices) {
 				return tools.Resultado{}, err
 			}
 			defer acc.Cerrar()
-			grupos, err := acc.Duplicados()
+			res, err := acc.Duplicados()
 			if err != nil {
 				return tools.Resultado{}, err
 			}
 			var desperdicio uint64
-			for _, g := range grupos {
-				desperdicio += g.Tamano * uint64(len(g.Rutas)-1)
+			for _, g := range res.Grupos {
+				desperdicio += g.Recuperable
 			}
-			return tools.Resultado{
-				Texto: fmt.Sprintf("%d grupos duplicados bajo %s; %.1f GiB recuperables si se decide borrar",
-					len(grupos), raiz, float64(desperdicio)/(1024*1024*1024)),
-				Datos: grupos,
-			}, nil
+			texto := fmt.Sprintf("%d grupos duplicados bajo %s; hasta %.1f GiB recuperables si se decide borrar (según lo asignado en disco; extents compartidos tipo reflink pueden liberar menos)",
+				len(res.Grupos), raiz, float64(desperdicio)/(1024*1024*1024))
+			if res.Truncado {
+				texto += "; escaneo truncado en el techo: puede haber más"
+			}
+			if res.Ilegibles > 0 {
+				texto += fmt.Sprintf("; %d archivos ilegibles no se miraron", res.Ilegibles)
+			}
+			if res.Omitidos > 0 {
+				texto += fmt.Sprintf("; %d no-regulares omitidos (enlaces, FIFO, dispositivos)", res.Omitidos)
+			}
+			if res.VaciosOmitidos > 0 {
+				texto += fmt.Sprintf("; %d archivos vacíos omitidos (0 bytes: nada recuperable)", res.VaciosOmitidos)
+			}
+			if res.Cambiados > 0 {
+				texto += fmt.Sprintf("; %d archivos cambiaron durante el escaneo y no se agruparon", res.Cambiados)
+			}
+			return tools.Resultado{Texto: texto, Datos: res}, nil
 		},
 	})
 }

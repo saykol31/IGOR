@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"igor/internal/brain"
 	"igor/internal/contrato"
@@ -30,7 +32,7 @@ type Coordinador struct {
 	cerebro      brain.Cerebro
 	planificador *planner.Planificador
 	ejecutor     *planner.Ejecutor
-	brazo        *remote.Brazo
+	brazo        BrazoCasa
 	arena        brain.Presupuesto
 	identidad    string
 
@@ -39,6 +41,8 @@ type Coordinador struct {
 	ultimaInst      *Instantanea       // última instantánea procesada (para diferencias)
 	corridaFotos    bool               // una corrida de ingreso en marcha (ruta de ejecución)
 	cancelarCorrida context.CancelFunc // el freno de esa corrida (C-03): lo guarda quien la lanza
+	corridaWG       sync.WaitGroup     // la corrida entera, lanzamiento incluido: Cerrar la espera
+	ingresoCerrado  bool               // apagando: ninguna corrida nueva nace
 
 	// El arrendamiento del cerebro (R-5): qué extremo de Qwen es
 	// el cerebro con autoridad y con qué época escribe.
@@ -71,7 +75,7 @@ type Coordinador struct {
 // NuevoCoordinador crea el coordinador y lee la identidad de la
 // memoria: Igor no recuerda quién es, lo relee en cada arranque.
 func NuevoCoordinador(cfg *Config, log *Bitacora, m *memory.Almacen, cerebro brain.Cerebro,
-	pl *planner.Planificador, ej *planner.Ejecutor, brazo *remote.Brazo, arrend *Arrendamiento) *Coordinador {
+	pl *planner.Planificador, ej *planner.Ejecutor, brazo BrazoCasa, arrend *Arrendamiento) *Coordinador {
 	arena := brain.Presupuesto{
 		VentanaTotal: cfg.Presupuesto.VentanaTotal,
 		Reserva:      cfg.Presupuesto.Techo("respuesta_reserva_intocable"),
@@ -79,7 +83,7 @@ func NuevoCoordinador(cfg *Config, log *Bitacora, m *memory.Almacen, cerebro bra
 	}
 	// La ventana resume lo que no cabe (B-01): con el cerebro
 	// como resumidor; sin cerebro, recorta con marca.
-	arena.Resumidor = brain.ResumidorConCerebro(cerebro)
+	arena.ResumidorCtx = brain.ResumidorConCerebroCtx(cerebro)
 	if arena.Reserva <= 0 {
 		arena.Reserva = 256
 	}
@@ -119,10 +123,10 @@ func extractoPersonalidad(perfil string) string {
 	var fuera []string
 	dentro := false
 	for _, l := range lineas {
-		if strings.HasPrefix(l, "## ") {
-			titulo := strings.ToLower(l)
-			dentro = strings.Contains(titulo, "equilibrio") || strings.Contains(titulo, "frase operativa") ||
-				strings.Contains(titulo, "principios") || strings.Contains(titulo, "estilo")
+		if titulo, esSeccion := tituloDeSeccion(l); esSeccion {
+			t := strings.ToLower(titulo)
+			dentro = strings.Contains(t, "equilibrio") || strings.Contains(t, "frase operativa") ||
+				strings.Contains(t, "principios") || strings.Contains(t, "estilo")
 		}
 		if dentro {
 			fuera = append(fuera, l)
@@ -132,6 +136,41 @@ func extractoPersonalidad(perfil string) string {
 		return perfil
 	}
 	return strings.Join(fuera, "\n")
+}
+
+// tituloDeSeccion reconoce los encabezados del perfil:
+// «## Título» de markdown y «N. TÍTULO EN MAYÚSCULAS» del
+// PERSONALITY.md real — sin lo segundo el extractor no
+// encontraba ninguna sección y devolvía el perfil entero,
+// y la identidad desbordaba su región siempre (medias
+// repasada 2026-12-15).
+func tituloDeSeccion(linea string) (string, bool) {
+	if strings.HasPrefix(linea, "## ") {
+		return linea[3:], true
+	}
+	i := 0
+	for i < len(linea) && linea[i] >= '0' && linea[i] <= '9' {
+		i++
+	}
+	if i == 0 || i+1 >= len(linea) || linea[i] != '.' {
+		return "", false
+	}
+	titulo := strings.TrimSpace(linea[i+1:])
+	letras, mayusculas := 0, 0
+	for _, r := range titulo {
+		if r >= 'A' && r <= 'Z' || r > 127 && strings.ToUpper(string(r)) == string(r) && strings.ToLower(string(r)) != string(r) {
+			letras++
+			mayusculas++
+		} else if r >= 'a' && r <= 'z' {
+			letras++
+		}
+	}
+	// Encabezado numerado: título corto y en mayúsculas en
+	// su mayor parte; una lista numerada de frases no lo es.
+	if letras < 4 || mayusculas*2 < letras || len([]rune(titulo)) > 80 {
+		return "", false
+	}
+	return titulo, true
 }
 
 // conversacionDe devuelve (o abre) la conversación de un
@@ -168,7 +207,17 @@ func (c *Coordinador) conversacionDe(ctx context.Context, pet Peticion) int64 {
 // Atender responde a una petición conversacional. Es el flujo 1
 // completo: la petición ya viene autenticada; aquí se interpreta,
 // se pasa por la puerta si actúa, se registra y se responde.
+// epocaRespuesta lleva en el contexto la época del cerebro
+// que produjo ESTA respuesta (medias repasada): la época no
+// es una global compartida que otro camino mueve entre el
+// pensamiento y la escritura. Sin cerebro (medular/script)
+// queda en cero y la respuesta es de la casa.
+type claveEpocaRespuesta struct{}
+type epocaRespuesta struct{ epoca uint64 }
+
 func (c *Coordinador) Atender(ctx context.Context, pet Peticion, texto string) (string, error) {
+	epocaDeEsta := &epocaRespuesta{}
+	ctx = context.WithValue(ctx, claveEpocaRespuesta{}, epocaDeEsta)
 	convID := c.conversacionDe(ctx, pet)
 	if convID != 0 {
 		_, _ = c.memoria.AnotarMensaje(ctx, convID, "usuario", texto)
@@ -177,12 +226,15 @@ func (c *Coordinador) Atender(ctx context.Context, pet Peticion, texto string) (
 	if err != nil {
 		return "", err
 	}
+	// Libro contable RAA (rebanada 1, 2026-12-14): toda
+	// interacción atendida deja asiento crudo sin puntuar;
+	// no cambia la respuesta ni la conducta.
+	c.anotarLibroRAA(ctx, pet, texto, respuesta)
 	if convID != 0 {
-		// Una sola lectura de la época para todo el cierre
-		// (G): el veredicto y la escritura usan el mismo
-		// número, no dos lecturas de un campo que otros
-		// caminos están moviendo.
-		epoca := c.epoca.Load()
+		// La época de ESTA respuesta, la que aseguró el
+		// cerebro que la produjo: otro camino que mueva
+		// la global no la reescribe ni la bloquea.
+		epoca := epocaDeEsta.epoca
 		switch {
 		case epoca == 0:
 			// Sin cerebro que haya hablado (modo script), no
@@ -212,6 +264,9 @@ func (c *Coordinador) Atender(ctx context.Context, pet Peticion, texto string) (
 // al cerebro; sin cerebro, modo script con informe seco marcado.
 func (c *Coordinador) responder(ctx context.Context, pet Peticion, convID int64, texto string) (string, error) {
 	minusculas := strings.ToLower(texto)
+	// Sombra de ruta (rebanada 1, 2026-12-14): anota la
+	// ruta que habría tomado; no cambia comportamiento.
+	c.anotarSombraRuta(pet, texto)
 	// La nota dictada va antes que las demás rutas: lo
 	// que sigue al «anota» es cuerpo de nota, no una
 	// orden — un «anota: revisa la casa» anota esa
@@ -222,7 +277,16 @@ func (c *Coordinador) responder(ctx context.Context, pet Peticion, convID int64,
 		if cuerpo == "" {
 			return "Sin texto no hay nota: dime qué anoto.", nil
 		}
-		nota, err := c.AnotarNota(ctx, "de Esequiel", cuerpo)
+		fuente := ""
+		switch pet.Quien {
+		case QuienEsequiel:
+			fuente = "de Esequiel"
+		case QuienMuse:
+			fuente = "de Muse"
+		default:
+			return "Sin identidad demostrada no anoto: la nota llevaría un dueño falso.", nil
+		}
+		nota, err := c.AnotarNota(ctx, fuente, cuerpo)
 		if err != nil {
 			return "", err
 		}
@@ -235,10 +299,34 @@ func (c *Coordinador) responder(ctx context.Context, pet Peticion, convID int64,
 	if respuesta, capturado := c.capturarDictado(ctx, pet, texto, minusculas); capturado {
 		return respuesta, nil
 	}
+	// Cero inventado (2026-12-15): si el parte vigente no se
+	// puede leer, el hueco se dice; no cae al cerebro ni se
+	// disfraza de «aún no hay parte».
+	if hueco := c.huecoParteIlegible(ctx, minusculas); hueco != "" {
+		return hueco, nil
+	}
+	// Rebanada 5 (2026-12-14): descerebrado honesto. Sin
+	// motor primario ni secundario, reflejo declarado con
+	// la frase textual; con motor, no intercepta nada.
+	if respuesta, descerebrado := c.reflejoDescerebrado(ctx, pet, texto, minusculas); descerebrado {
+		return respuesta, nil
+	}
+	// Rebanada 3 (2026-12-14): ficha como dato. Doctrina
+	// va motor-solo sin robo medular; parte-estado sube
+	// la ficha como dato y el motor la dice. Sin motor o
+	// confianza baja, camino de siempre.
+	if respuesta, interceptado := c.rutaFichaDato(ctx, pet, convID, texto, minusculas); interceptado {
+		return respuesta, nil
+	}
 	// Lo cerrado: la revisión de la casa es siempre el mismo plan.
-	if strings.Contains(minusculas, "revisa") || strings.Contains(minusculas, "revisión") ||
+	// Pero «revisa el correo…» es del correo: si el texto
+	// pide el parte diario o la cuenta, la revisión no lo
+	// secuestra y cae a su ruta de correo, más abajo
+	// (bajas familia 2, 2026-12-15).
+	if (strings.Contains(minusculas, "revisa") || strings.Contains(minusculas, "revisión") ||
 		strings.Contains(minusculas, "estado de la casa") || strings.Contains(minusculas, "cómo está la casa") ||
-		strings.Contains(minusculas, "como esta la casa") {
+		strings.Contains(minusculas, "como esta la casa")) &&
+		!pideParteDiarioCorreo(minusculas) && !preguntaDeCorreo(minusculas) {
 		inf := c.ejecutor.Ejecutar(ctx, pet, planner.PlanRevisionCasa())
 		return inf.Texto(), nil
 	}
@@ -302,8 +390,20 @@ func (c *Coordinador) responder(ctx context.Context, pet Peticion, convID int64,
 	// Los ojos: quién está delante se dice tal cual,
 	// sin motor (fallo del 2026-12-11: verborrea con
 	// el nombre delante).
-	if respuesta, esDeOjos := respuestaDeOjos(texto, minusculas); esDeOjos {
+	if respuesta, esDeOjos := respuestaDeOjos(pet, texto, minusculas); esDeOjos {
 		return respuesta, nil
+	}
+	// Manos completas del correo (fallo 2026-12-14):
+	// pedir remitentes, asuntos o el parte diario no es
+	// pedir la cuenta: la mano lista en vivo y la médula
+	// dice el parte con importancia, sin motor.
+	if pideParteDiarioCorreo(minusculas) {
+		if !identidadCorreoValida(pet.Quien) {
+			return "El correo solo lo leen Esequiel o Muse con delegación registrada.", nil
+		}
+		if parte, err := c.ParteDiarioCorreo(ctx, "ezekiel", pet.Quien); err == nil {
+			return parte, nil
+		}
 	}
 	if preguntaDeCorreo(minusculas) {
 		if parte, err := c.memoria.Estado(ctx, "correo"); err == nil {
@@ -400,12 +500,61 @@ func (c *Coordinador) responder(ctx context.Context, pet Peticion, convID int64,
 	return "Sin cerebro, informe básico.\n" + inf.Texto(), nil
 }
 
+// pideParteDiarioCorreo dice si el texto pide las manos
+// del correo: remitentes, asuntos, la lista, los últimos
+// o el parte diario. Es el mismo predicado que guarda la
+// revisión de la casa de secuestrar un «revisa el correo».
+func pideParteDiarioCorreo(minusculas string) bool {
+	return strings.Contains(minusculas, "correo") &&
+		(strings.Contains(minusculas, "parte diario") ||
+			strings.Contains(minusculas, "remitente") ||
+			strings.Contains(minusculas, "asunto") ||
+			strings.Contains(minusculas, "lista") ||
+			strings.Contains(minusculas, "últimos") ||
+			strings.Contains(minusculas, "ultimos"))
+}
+
+// palabrasDe parte el texto (ya en minúsculas) en palabras:
+// letras y dígitos pegados; todo lo demás separa. Es la
+// normalización que hay: no se pliegan acentos.
+func palabrasDe(minusculas string) []string {
+	return strings.FieldsFunc(minusculas, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsNumber(r)
+	})
+}
+
+// contienePalabra dice si alguna de las palabras aparece
+// entera, no como substring de otra: «llamada» no es
+// «llama», «tipo» no es «ip», «credencial» no es «red»
+// (bajas familia 2, 2026-12-15).
+func contienePalabra(minusculas string, palabras ...string) bool {
+	for _, palabra := range palabrasDe(minusculas) {
+		for _, buscada := range palabras {
+			if palabra == buscada {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// contieneNombreServicio: «llama» solo entera —«llamada»
+// no nombra el servicio; «llama.cpp» sí, el punto separa—.
+// Los demás nombres siguen por substring, como siempre
+// («servidores» nombra al servidor).
+func contieneNombreServicio(minusculas, nombre string) bool {
+	if nombre == "llama" {
+		return contienePalabra(minusculas, "llama")
+	}
+	return strings.Contains(minusculas, nombre)
+}
+
 // nombraServicioDeLaCasa dice si el texto nombra un servicio
 // de los que el brazo vigila en la Legion: su estado es una
 // consulta cerrada, con una herramienta que lo lee de verdad.
 func nombraServicioDeLaCasa(minusculas string) bool {
 	for _, nombre := range []string{"jellyfin", "poste", "samba", "docker", "omv", "legion", "servidor", "immich", "qbittorrent", "qbitorrent", "llama", "qwen", "cerebro", "nwaku", "waku", "actualizaciones"} {
-		if strings.Contains(minusculas, nombre) {
+		if contieneNombreServicio(minusculas, nombre) {
 			return true
 		}
 	}
@@ -444,7 +593,7 @@ func servicioNombrado(minusculas string) (string, bool) {
 	}
 	encontrado := ""
 	for nombre, clave := range alias {
-		if strings.Contains(minusculas, nombre) {
+		if contieneNombreServicio(minusculas, nombre) {
 			if encontrado != "" && encontrado != clave {
 				return "", false
 			}
@@ -528,18 +677,22 @@ func (c *Coordinador) pensarRespuestaObs(ctx context.Context, convID int64, text
 			}
 		}
 	}
-	sistema, mensajes := c.arena.Ensamblar(brain.Partes{
+	sistema, mensajes := c.arena.EnsamblarCtx(ctx, brain.Partes{
 		Identidad: c.identidad, Tarea: texto, Memoria: memoriaTxt, Observacion: observacion, Conversacion: conv,
 	})
 	resp, err := c.cerebro.Pensar(ctx, brain.Peticion{Sistema: sistema, Mensajes: mensajes, MaxTokens: c.arena.Reserva})
 	if err != nil {
 		return "", fmt.Errorf("el cerebro no respondió: %w", err)
 	}
-	if !c.asegurarCerebro(resp.Extremo) {
+	epoca, asegurado := c.asegurarCerebroConEpoca(resp.Extremo)
+	if !asegurado {
 		// Respondió un cerebro sin el arrendamiento (G):
 		// sus palabras no son la palabra de la casa y no
 		// se usan, ni siquiera como respuesta.
 		return "", fmt.Errorf("respondió %s sin el arrendamiento vigente: su respuesta no se usa", resp.Extremo)
+	}
+	if epocaDeEsta, ok := ctx.Value(claveEpocaRespuesta{}).(*epocaRespuesta); ok {
+		epocaDeEsta.epoca = epoca
 	}
 	return resp.Texto, nil
 }
@@ -646,24 +799,31 @@ const ttlArrendamiento = 10 * time.Minute
 // Antes el fracaso se tragaba y la respuesta seguía
 // circulando como si fuera de la casa.
 func (c *Coordinador) asegurarCerebro(maquina string) bool {
+	_, ok := c.asegurarCerebroConEpoca(maquina)
+	return ok
+}
+
+// asegurarCerebroConEpoca es asegurarCerebro devolviendo la
+// época asegurada para ESTA respuesta: el latido usa la época
+// del arrendamiento, no la global que otro camino pudo mover.
+func (c *Coordinador) asegurarCerebroConEpoca(maquina string) (uint64, bool) {
 	if c.arrend == nil || maquina == "" {
 		// Sin arrendamiento no hay cercado que pedir: un
 		// solo cerebro, o ninguno.
-		return true
+		return 0, true
 	}
-	titular, _ := c.arrend.Titular()
-	if titular == maquina {
-		if c.arrend.Latido(maquina, c.epoca.Load(), ttlArrendamiento) {
-			return true
-		}
+	titular, epocaActual := c.arrend.Titular()
+	if titular == maquina && c.arrend.Latido(maquina, epocaActual, ttlArrendamiento) {
+		c.epoca.Store(epocaActual)
+		return epocaActual, true
 	}
 	if epoca, ok := c.arrend.Reclamar(maquina, ttlArrendamiento); ok {
 		c.epoca.Store(epoca)
 		c.memoria.FijarEpocaMinima(epoca)
-		return true
+		return epoca, true
 	}
 	c.log.Aviso("coordinador: %s respondió sin poder reclamar el arrendamiento (titular: %s): su respuesta no se usa", maquina, titular)
-	return false
+	return 0, false
 }
 
 // ProcesarInstantanea corre el ciclo completo sobre una
@@ -697,7 +857,7 @@ func (c *Coordinador) ProcesarInstantanea(ctx context.Context, inst Instantanea)
 		_, cerebroVivo = c.cerebro.Salud(ctx)
 	}
 	if cerebroVivo {
-		sistema, mensajes := c.arena.Ensamblar(brain.Partes{
+		sistema, mensajes := c.arena.EnsamblarCtx(ctx, brain.Partes{
 			Identidad:   c.identidad,
 			Tarea:       "Interpreta esta instantánea de la casa. Primero la diferencia contra la corrida anterior, después lo que importa y por qué. No inventes números: usa solo los de la observación.",
 			Observacion: resumen,
@@ -733,12 +893,18 @@ func (c *Coordinador) ProcesarPendientes(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	sort.Strings(nombres)
 	procesadas := 0
 	for _, nombre := range nombres {
 		// Lo ya procesado no se reprocesa (C-01): ni cerebro,
 		// ni alertas, ni informe otra vez. La marca vive en
 		// la memoria y sobrevive al proceso.
-		if ya, err := c.memoria.YaProcesado(ctx, "instantanea", nombre); err == nil && ya {
+		ya, err := c.memoria.YaProcesado(ctx, "instantanea", nombre)
+		if err != nil {
+			c.log.Aviso("coordinador: no sé si la instantánea %s ya se procesó: %v", nombre, err)
+			continue
+		}
+		if ya {
 			continue
 		}
 		inst, err := c.brazo.LeerInstantanea(ctx, nombre)
@@ -749,7 +915,9 @@ func (c *Coordinador) ProcesarPendientes(ctx context.Context) (int, error) {
 		if _, err := c.ProcesarInstantanea(ctx, inst); err != nil {
 			return procesadas, err
 		}
-		_ = c.memoria.MarcarProcesado(ctx, "instantanea", nombre)
+		if err := c.memoria.MarcarProcesado(ctx, "instantanea", nombre); err != nil {
+			c.log.Error("coordinador: marcar procesada la instantánea %s: %v", nombre, err)
+		}
 		procesadas++
 	}
 	return procesadas, nil
@@ -778,6 +946,9 @@ func (c *Coordinador) ProcesarInventarios(ctx context.Context) (int, error) {
 			}
 		}
 	}
+	// En orden: el parte vigente es el inventario más
+	// nuevo, no el último que la lista trajo.
+	sort.Strings(nombres)
 	procesados := 0
 	var anterior *contrato.InventarioFotos
 	for _, nombre := range nombres {
@@ -814,12 +985,20 @@ func (c *Coordinador) ProcesarInventarios(ctx context.Context) (int, error) {
 		// procesamiento posterior repara un parte ausente.
 		// Y el error se dice: un parte que no se fija en
 		// silencio es una casa que se cree sin fotos.
+		fijado := true
 		if err := c.memoria.FijarEstado(ctx, "fotos", textoParteVigente(inv)); err != nil {
 			c.log.Error("coordinador: fijar el parte de fotos del inventario %s: %v", nombre, err)
+			fijado = false
 		}
-		if ya, _ := c.memoria.YaProcesado(ctx, "inventario", nombre); !ya {
+		ya, errYa := c.memoria.YaProcesado(ctx, "inventario", nombre)
+		if errYa != nil {
+			c.log.Aviso("coordinador: no sé si el inventario %s ya se procesó: %v", nombre, errYa)
+		}
+		if errYa == nil && !ya {
+			aprendido := true
 			if err := c.memoria.Aprender(ctx, "inventarios", resumen, "inventario"); err != nil {
 				c.log.Error("coordinador: aprender el inventario %s: %v", nombre, err)
+				aprendido = false
 			}
 			c.avisar(monitor.Alerta{
 				Nivel:  monitor.NivelInfo,
@@ -828,7 +1007,14 @@ func (c *Coordinador) ProcesarInventarios(ctx context.Context) (int, error) {
 					inv.Registradas, inv.Huerfanas, inv.Duplicadas, inv.Unicas, inv.Raras),
 			})
 			c.log.Evento("inventario", "procesado el del "+inv.Fecha)
-			_ = c.memoria.MarcarProcesado(ctx, "inventario", nombre)
+			// Marca solo si el parte fijó y el informe
+			// aprendió: marcar lo que no aterrizó lo
+			// perdía para siempre.
+			if fijado && aprendido {
+				if err := c.memoria.MarcarProcesado(ctx, "inventario", nombre); err != nil {
+					c.log.Error("coordinador: marcar procesado el inventario %s: %v", nombre, err)
+				}
+			}
 			procesados++
 		}
 		copia := inv
@@ -859,10 +1045,16 @@ func (c *Coordinador) ProcesarIngresos(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	sort.Strings(nombres)
 	procesados := 0
 	for _, nombre := range nombres {
 		// Lo ya procesado no se vuelve a presentar (C-01).
-		if ya, err := c.memoria.YaProcesado(ctx, "ingreso", nombre); err == nil && ya {
+		ya, err := c.memoria.YaProcesado(ctx, "ingreso", nombre)
+		if err != nil {
+			c.log.Aviso("coordinador: no sé si el ingreso %s ya se procesó: %v", nombre, err)
+			continue
+		}
+		if ya {
 			continue
 		}
 		ing, err := c.brazo.LeerIngreso(ctx, nombre)
@@ -870,7 +1062,10 @@ func (c *Coordinador) ProcesarIngresos(ctx context.Context) (int, error) {
 			c.log.Aviso("coordinador: ingreso %s ilegible: %v", nombre, err)
 			continue
 		}
-		_ = c.memoria.Aprender(ctx, "inventarios", remote.ResumenIngreso(ing), "ingreso")
+		if err := c.memoria.Aprender(ctx, "inventarios", remote.ResumenIngreso(ing), "ingreso"); err != nil {
+			c.log.Error("coordinador: aprender el ingreso %s: %v; no se marca procesado", nombre, err)
+			continue
+		}
 		c.avisar(monitor.Alerta{
 			Nivel:  monitor.NivelInfo,
 			Titulo: "Ingreso de fotos terminado",
@@ -878,7 +1073,9 @@ func (c *Coordinador) ProcesarIngresos(ctx context.Context) (int, error) {
 				ing.Subidas, ing.YaEstaban, ing.Fallidas),
 		})
 		c.log.Evento("ingreso", "procesado el del "+ing.Fecha)
-		_ = c.memoria.MarcarProcesado(ctx, "ingreso", nombre)
+		if err := c.memoria.MarcarProcesado(ctx, "ingreso", nombre); err != nil {
+			c.log.Error("coordinador: marcar procesado el ingreso %s: %v", nombre, err)
+		}
 		procesados++
 	}
 	return procesados, nil

@@ -52,3 +52,16 @@ clasificar con confianza se declara anomalía y lo mira el
 motor. En la rebanada 4 la puerta quedó conectada y
 declarada; ningún flujo de la casa consume aún los
 veredictos — eso llega con el examen de campo.
+
+Nota 2026-12-15: la cáscara común de los tres peldaños (umbral, vocabulario y clases, aprender, perdida y veredicto) vive en primitivo_cascara.go; la matemática de cada motor no se movió.
+
+Nota 2026-12-15 (medias NaN): umbral no finito o fuera de (0,1] cae a 0,5; confianza/pérdida NaN sube a anomalía; Epocas<=0 no marca entrenado; PRIM rechaza umbral/pesos no finitos al guardar y cargar.
+
+
+> 2026-12-15 (rebanada 7 de medias, persistencia atómica): escrituras por temporal+fsync+renombre (utilidades.EscribirAtomico/AgregarDurable) y cola de memoria en transacción con synchronous=FULL; un corte no deja archivos a medias ni compuestos a mitad.
+
+Nota 2026-12-15 (medias 8, conducta brain): Aprender suma al corpus y el vacío no borra; empate exacto gana la primera clase alfabética; pérdida con clase desconocida penaliza al máximo; truncación conserva el sobre y la cola; modeloCoincide coteja por tokens enteros y config vacía no acepta cualquier modelo.
+
+Nota 2026-12-15 (rebanada 4 medias repasada, brain/security): las tablas de ruta son privadas y se rinden por copia; la forma de los clasificadores nace en el constructor y no se muta desde fuera, y el umbral se normaliza al usarlo; un pánico del clasificador rinde «no respondió» sin tumbar el proceso; la configuración de Qwen se valida, el adaptador no escapa de la casa y la respuesta truncada es error; el mini recarga cuando su modelo nace o cambia; el resumidor cerca el texto como dato y la identidad no la resume el modelo; la ventana del contador no se inventa tras su fin y las filas descartadas se cuentan.
+
+Nota 2026-12-15 (bajas familia 4, brain): el tokenizador conserva signo y decimal y normaliza acentos; Serializar entrecomilla cada valor y un marcador plantado no colisiona; la historia system/tool no entra como segundo system, la arena aparta encabezados y recortar respeta su techo con la marca incluida; el cercado del resumidor neutraliza variantes; Qwen coteja identidad sin sostener el cerrojo en la red ni envenenar por cancelación ajena, el adaptador ambiguo o ilegible es error y la URL acepta IPv6 sin userinfo/query; Detener antes de Iniciar no mata la puerta; forma imposible o desbocada cae a la mínima; pérdida con corpus vacío es +Inf, no NaN; Pendientes sale en orden de concesión y lo no serializable no comparte hash.

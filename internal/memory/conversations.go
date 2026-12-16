@@ -27,7 +27,7 @@ type Mensaje struct {
 // NuevaConversacion abre un hilo y devuelve su identificador.
 func (a *Almacen) NuevaConversacion(ctx context.Context, canal string) (int64, error) {
 	var id int64
-	err := a.escribir(ctx, func(db *sql.DB) error {
+	err := a.escribir(ctx, func(db ejecutorSQL) error {
 		res, err := db.ExecContext(ctx,
 			`INSERT INTO conversations (started_at, channel) VALUES (?, ?)`, ahora(), canal)
 		if err != nil {
@@ -60,7 +60,7 @@ func (a *Almacen) UltimaConversacion(ctx context.Context, canal string) (int64, 
 func (a *Almacen) AnotarMensaje(ctx context.Context, conversacionID int64, papel, contenido string) (int64, error) {
 	// Mensaje e índice son UN encargo de la cola (R-5).
 	var id int64
-	err := a.escribir(ctx, func(db *sql.DB) error {
+	err := a.escribir(ctx, func(db ejecutorSQL) error {
 		var err error
 		id, err = anotarEn(ctx, db, conversacionID, papel, contenido)
 		return err
@@ -70,7 +70,7 @@ func (a *Almacen) AnotarMensaje(ctx context.Context, conversacionID int64, papel
 
 // anotarEn inserta el mensaje y su índice dentro de un
 // encargo de escritura ya abierto.
-func anotarEn(ctx context.Context, db *sql.DB, conversacionID int64, papel, contenido string) (int64, error) {
+func anotarEn(ctx context.Context, db ejecutorSQL, conversacionID int64, papel, contenido string) (int64, error) {
 	res, err := db.ExecContext(ctx,
 		`INSERT INTO messages (conversation_id, role, content, created_at) VALUES (?, ?, ?, ?)`,
 		conversacionID, papel, contenido, ahora())
@@ -98,7 +98,7 @@ func anotarEn(ctx context.Context, db *sql.DB, conversacionID int64, papel, cont
 // cercado se le cuela por en medio.
 func (a *Almacen) AnotarMensajeConEpoca(ctx context.Context, epoca uint64, conversacionID int64, papel, contenido string) (int64, error) {
 	var id int64
-	err := a.escribir(ctx, func(db *sql.DB) error {
+	err := a.escribir(ctx, func(db ejecutorSQL) error {
 		if err := a.ComprobarEpoca(epoca); err != nil {
 			return err
 		}
@@ -138,7 +138,7 @@ func (a *Almacen) UltimosMensajes(ctx context.Context, conversacionID int64, lim
 
 // ResumirConversacion guarda el resumen curado de un hilo.
 func (a *Almacen) ResumirConversacion(ctx context.Context, conversacionID int64, resumen string) error {
-	return a.escribir(ctx, func(db *sql.DB) error {
+	return a.escribir(ctx, func(db ejecutorSQL) error {
 		_, err := db.ExecContext(ctx,
 			`UPDATE conversations SET summary = ? WHERE id = ?`, resumen, conversacionID)
 		return err

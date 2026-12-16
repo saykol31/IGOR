@@ -10,8 +10,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"igor/internal/utilidades"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,6 +22,36 @@ import (
 	"igor/internal/contrato"
 	"igor/internal/tools/remote"
 )
+
+// techoCuerpoRecolector acota lo que el recolector lee de
+// los servidores locales (Jellyfin, Immich): conteos,
+// bibliotecas y veredictos son pequeños; sin techo, un
+// servidor desbocado metía la respuesta entera en memoria
+// (bajas familia 8).
+const techoCuerpoRecolector = 16 << 20
+
+// leerCuerpoConTecho lee el cuerpo hasta el techo; pasado,
+// error declarado en vez de memoria sin cota.
+func leerCuerpoConTecho(cuerpo io.Reader) ([]byte, error) {
+	crudo, err := io.ReadAll(io.LimitReader(cuerpo, techoCuerpoRecolector+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(crudo) > techoCuerpoRecolector {
+		return nil, fmt.Errorf("respuesta pasa el techo de %d bytes", techoCuerpoRecolector)
+	}
+	return crudo, nil
+}
+
+// decodificarConTecho es leerCuerpoConTecho y desarmar el
+// JSON: el Decode directo no tenía techo.
+func decodificarConTecho(cuerpo io.Reader, destino any) error {
+	crudo, err := leerCuerpoConTecho(cuerpo)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(crudo, destino)
+}
 
 // clienteJellyfin es el mínimo cliente de la API: la
 // llave viaja en la cabecera, nunca en la dirección.
@@ -30,7 +62,14 @@ type clienteJellyfin struct {
 }
 
 func (c *clienteJellyfin) get(ctx context.Context, ruta string, destino any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+ruta, nil)
+	if err := utilidades.ValidarValorCabecera(c.llave); err != nil {
+		return fmt.Errorf("llave de Jellyfin no apta para cabecera: %w", err)
+	}
+	direccion, err := utilidades.UnirURLBase(c.base, ruta)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, direccion, nil)
 	if err != nil {
 		return err
 	}
@@ -48,11 +87,7 @@ func (c *clienteJellyfin) get(ctx context.Context, ruta string, destino any) err
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("%s: %s", ruta, resp.Status)
 	}
-	crudo, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(crudo, destino)
+	return decodificarConTecho(resp.Body, destino)
 }
 
 type carpetaVirtual struct {
@@ -109,7 +144,12 @@ func tomarMultimedia(ctx context.Context, base, llave string) (contrato.Inventar
 		bib := contrato.BibliotecaJellyfin{Nombre: carpeta.Nombre, Tipo: carpeta.Tipo}
 		if id != "" {
 			var lista listaElementos
-			ruta := "/Items?ParentId=" + id + "&Recursive=true&Limit=0"
+			consulta := url.Values{
+				"ParentId":  {id},
+				"Recursive": {"true"},
+				"Limit":     {"0"},
+			}
+			ruta := "/Items?" + consulta.Encode()
 			if err := cli.get(ctx, ruta, &lista); err != nil {
 				return contrato.InventarioMultimedia{}, fmt.Errorf("contar la biblioteca «%s»: %w", carpeta.Nombre, err)
 			}
@@ -136,7 +176,7 @@ func correrMultimedia(salida, base, rutaLlave string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(salida, 0o755); err != nil {
+	if err := utilidades.AsegurarDirectorioPrivado(salida); err != nil {
 		return fmt.Errorf("crear la salida: %w", err)
 	}
 	crudo, err := json.MarshalIndent(inv, "", "  ")
@@ -144,7 +184,7 @@ func correrMultimedia(salida, base, rutaLlave string) error {
 		return fmt.Errorf("codificar: %w", err)
 	}
 	nombre := remote.NombreMultimedia(inv.Fecha)
-	if err := os.WriteFile(filepath.Join(salida, nombre), crudo, 0o644); err != nil {
+	if err := escribirParte(salida, filepath.Join(salida, nombre), crudo); err != nil {
 		return fmt.Errorf("escribir el inventario multimedia: %w", err)
 	}
 	fmt.Println(filepath.Join(salida, nombre))

@@ -184,3 +184,37 @@ plan se detiene ahí — un efecto sin registro no es recuperable.
   región de memoria, como la referencia que es; el informe
   de la vuelta anterior, en la de observación; en la de
   tarea quedan el objetivo y las instrucciones.
+
+
+> 2026-12-15: rebanada utilidades — itoa a mano sustituido por strconv y guardas getenv/contiene unidas en internal/utilidades; conducta igual.
+
+> 2026-12-15: aprobación con destinatario, consumo atómico también en escritura, registro no mutable desde fuera.
+
+2026-12-15: rebanada 5 de medias, concurrencia y ciclo de vida.
+
+
+> 2026-12-15 (rebanada 7 de medias, persistencia atómica): escrituras por temporal+fsync+renombre (utilidades.EscribirAtomico/AgregarDurable) y cola de memoria en transacción con synchronous=FULL; un corte no deja archivos a medias ni compuestos a mitad.
+
+> 2026-12-15: La aprobación ata herramienta, etiqueta y argumentos exactos; el supervisor cuenta aprobaciones antes del primer efecto; la lista prohibida mira variantes y argumentos.
+
+> 2026-12-15 (rebanada 2 de la repasada, altas 9–15 datos y memoria): el acumulado del contador ilegible o corrupto no se pisa; el diario de pasos no resucita terminales ni cierra sin verificación; la outbox confirma por cliente con techo; la cola de memoria transacciona en conexión dedicada, cancelar en cola cancela y un pánico no la mata; el evaluador RAA no confunde negación con confesión ni «sin fallo» con fallo.
+
+Nota 2026-12-15 (altas 19 y 25): la intención -1 del mayor se reconcilia contra la cola antes de encolar otra vuelta, y la reconciliación de un paso iniciado mira el previo: efecto preexistente o sin previo no se salda.
+
+> 2026-12-15 (rebanada 3 medias repasada, concurrencia): la época viaja con la respuesta que la produjo, no como global compartida; Cerrar cancela y espera la corrida de ingreso entera y cancelar antes de lanzar impide lanzar; FijarAvisador va bajo llave en jobs y los censos leen el avisador bajo la suya; un aviso no se consume sin avisador conectado; acuses idénticos no cuelgan Decir; el difusor no retiene su cerrojo durante SQLite; el contador JSON-RPC del puente es atómico.
+
+> 2026-12-15 (rebanada 4 medias repasada, brain/security): la expresa de escritura se consume también con doble vía; el registro purga caducadas y ningún ID repetido sobrescribe una aprobación viva; AgregarDurable sincroniza el directorio; el contrato rechaza «..» y «.» como nombres de archivo.
+
+> 2026-12-15 (rebanada 5 de medias de la repasada, API/tools): la búsqueda de memoria tiene techo de 100 hallazgos; los argumentos enteros de herramientas rechazan NaN, infinitos y fracciones.
+
+Medias repasada 2026-12-15: el supervisor cuenta la lectura ya hecha como observación y el efecto ya hecho en duplicados; la aprobación expresa se consume al correr el paso, no al prepararlo; plan vacío con final no completa ni se planifica; resolver no cierra un plan con pasos sin correr; el trabajador anuncia el error si Marcar* no aterriza.
+
+> 2026-12-15 (bajas, rebanada 1, candidatas a media): el escaneo de argumentos prohibidos recorre por forma con reflexión, no por tipo literal: tools.Argumentos del planificador, mapas y listas nombradas o anidadas y claves de mapa quedan mirados; etiqueta inocente no esconde el comando.
+
+> 2026-12-15 (bajas familia 2, substrings): las rutas y la clasificación casan por palabra entera o frase, no por subcadena — «llamada» no es llama, «tipo» no es ip, «credencial» no es red, «andaluz» no es luz, «cuidado» no es uid, «no autorizo» no autoriza, «borrador/apagado» no ordenan, «excelente pregunta» no aprueba ni enunciar la ley corrige, «## No importantes» no clasifica; phishing mira también parte local, etiquetas del dominio, homoglyphs y asunto con contexto; la lista prohibida se lee por segmentos shell, no por subcadena.
+
+> 2026-12-15 (bajas familia 5, API/silencios): si RegistrarOperacion falla, el plan no cierra completo ni finge cierre: se detiene nombrando el registro fallido; en caminos de fallo el motivo suma ese hueco sin pisar el original. La validación de herramientas rechaza tipo de esquema desconocido y texto requerido vacío, y solo el permiso de lectura conocido es libre.
+
+> 2026-12-15 (bajas familia 8, concurrencia menor): AvisarPregunta lee el avisador bajo su llave y FijarCiclo/seguirCiclo comparten la suya para el planificador del ciclo.
+
+> 2026-12-15 (rebanada 10 de bajas, familia 9): la huella de paso no colisiona con campos que llevan   (forma v2 con longitudes, la histórica se conserva para pasos normales) ni traga el error de marshal; saldar un paso no lo marca verificado; el diario lleva sello de cola aparte y su truncamiento se detecta al verificar.

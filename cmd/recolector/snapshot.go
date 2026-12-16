@@ -6,8 +6,10 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 
@@ -57,28 +59,17 @@ func tomarInstantanea(ctx context.Context, op opciones) core.Instantanea {
 	}
 
 	// Espacio de los volúmenes reales.
-	if vols, err := storage.Volumenes(); err == nil {
-		inst.Volumenes = vols
-	} else {
-		inst.Notas = append(inst.Notas, "volúmenes no legibles: "+err.Error())
+	vols, err := storage.Volumenes()
+	inst.Volumenes = vols
+	if err != nil {
+		// Parcial con hueco nombrado, no lista tirada.
+		inst.Notas = append(inst.Notas, "volúmenes sin medir: "+err.Error())
 	}
 
 	// Servicios: Jellyfin por su /health y Docker por su lista.
 	inst.Servicios = append(inst.Servicios, services.EstadoJellyfin(ctx, op.urlJellyfin))
 	if contenedores, err := services.Contenedores(ctx); err == nil {
-		detalle := ""
-		enPie := 0
-		for _, c := range contenedores {
-			if strings.HasPrefix(strings.ToLower(c.Estado), "up") || c.Estado == "running" {
-				enPie++
-			}
-		}
-		detalle = itoa(enPie) + " de " + itoa(len(contenedores)) + " contenedores en pie"
-		estado := "activo"
-		if len(contenedores) > 0 && enPie == 0 {
-			estado = "caido"
-		}
-		inst.Servicios = append(inst.Servicios, core.Servicio{Nombre: "docker", Estado: estado, Detalle: detalle})
+		inst.Servicios = append(inst.Servicios, estadoDocker(contenedores))
 	} else {
 		inst.Servicios = append(inst.Servicios, core.Servicio{Nombre: "docker", Estado: "desconocido", Detalle: "docker no responde"})
 	}
@@ -88,15 +79,40 @@ func tomarInstantanea(ctx context.Context, op opciones) core.Instantanea {
 	return inst
 }
 
+// topeLineasDiario acota cuántas líneas del diario lleva la
+// instantánea: las últimas, y con el recorte declarado.
+const topeLineasDiario = 50
+
+// cerrarLineasDiario cierra las líneas leídas del diario: sin
+// líneas lo declara, hasta el tope van tal cual y pasando el
+// tope quedan las últimas con una nota que declara el recorte
+// (bajas familia 9: antes las 50 llegaban como si fueran el
+// total de la ventana).
+func cerrarLineasDiario(lineas []string) []string {
+	if len(lineas) == 0 {
+		return []string{"sin errores en la ventana"}
+	}
+	if len(lineas) <= topeLineasDiario {
+		return lineas
+	}
+	nota := fmt.Sprintf("últimas %d líneas del diario en la ventana; había más (recorte a %d declarado, no es el total)",
+		topeLineasDiario, topeLineasDiario)
+	return append([]string{nota}, lineas[len(lineas)-topeLineasDiario:]...)
+}
+
 // erroresDelDiario lee los errores del journal en la ventana.
-// Si journalctl no está, el hueco se declara en una nota.
+// Si journalctl no está, el hueco se declara en una nota. Se
+// pide una línea más que el tope: esa centinela es la que
+// delata si hubo recorte que declarar, sin leer el diario
+// entero de la ventana para contar el total.
 func erroresDelDiario(ctx context.Context, desde time.Duration) []string {
 	if _, err := exec.LookPath("journalctl"); err != nil {
 		return []string{"journalctl no disponible en esta máquina"}
 	}
-	ventana := "-" + itoa(int(desde.Hours())) + "h"
+	ventana := "-" + strconv.Itoa(int(desde.Hours())) + "h"
 	salida, err := exec.CommandContext(ctx, "journalctl",
-		"-p", "err", "--since", ventana, "--no-pager", "-o", "short", "-n", "50").Output()
+		"-p", "err", "--since", ventana, "--no-pager", "-o", "short",
+		"-n", strconv.Itoa(topeLineasDiario+1)).Output()
 	if err != nil {
 		return []string{"sin lectura del diario: " + err.Error()}
 	}
@@ -106,20 +122,29 @@ func erroresDelDiario(ctx context.Context, desde time.Duration) []string {
 			lineas = append(lineas, l)
 		}
 	}
-	if len(lineas) == 0 {
-		return []string{"sin errores en la ventana"}
-	}
-	return lineas
+	return cerrarLineasDiario(lineas)
 }
 
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
+// estadoDocker juzga la lista de contenedores sin mentir:
+// activo solo si todos están en pie; a medias es degradado
+// (1 de 10 no es «activo», medias repasada 2026-12-15);
+// ninguno en pie es caido; sin contenedores, desconocido.
+func estadoDocker(contenedores []services.Contenedor) core.Servicio {
+	enPie := 0
+	for _, c := range contenedores {
+		if strings.HasPrefix(strings.ToLower(c.Estado), "up") || c.Estado == "running" {
+			enPie++
+		}
 	}
-	var d []byte
-	for n > 0 {
-		d = append([]byte{byte('0' + n%10)}, d...)
-		n /= 10
+	detalle := strconv.Itoa(enPie) + " de " + strconv.Itoa(len(contenedores)) + " contenedores en pie"
+	estado := "desconocido"
+	switch {
+	case len(contenedores) > 0 && enPie == len(contenedores):
+		estado = "activo"
+	case enPie > 0:
+		estado = "degradado"
+	case len(contenedores) > 0:
+		estado = "caido"
 	}
-	return string(d)
+	return core.Servicio{Nombre: "docker", Estado: estado, Detalle: detalle}
 }

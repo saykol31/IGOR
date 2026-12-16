@@ -11,19 +11,28 @@ package communication
 import (
 	"database/sql"
 	"fmt"
-	"os"
 	"path/filepath"
 	"sync"
 	"time"
 
+	"igor/internal/utilidades"
+
 	_ "modernc.org/sqlite"
 )
 
-// podaOutbox es el margen de eventos ya entregados que se
-// conservan tras la marca de agua confirmada: un suscriptor que
-// reconecta con una marca algo vieja aún encuentra lo suyo. Por
-// detrás del margen, lo entregado se borra al confirmar.
+// podaOutbox es el margen de eventos que se conservan tras
+// la marca confirmada más vieja de todos los clientes: un
+// suscriptor que reconecta con una marca algo vieja aún
+// encuentra lo suyo. Por detrás del margen, lo que todos
+// confirmaron se borra al confirmar.
 const podaOutbox = 1000
+
+// limiteReposicionOutbox acota cada reposición: sin límite,
+// un cliente con la marca en cero se llevaba la outbox
+// entera en una sola llamada (familia 8, 2026-12-15). El
+// resto sale en la siguiente reposición, tras confirmar
+// este lote y volver a pedir.
+const limiteReposicionOutbox = 1000
 
 // Outbox es la bandeja de salida persistente de los eventos:
 // una tabla SQLite en el directorio de datos de Igor.
@@ -34,10 +43,10 @@ type Outbox struct {
 
 // AbrirOutbox abre (o crea) la outbox en la ruta dada.
 func AbrirOutbox(ruta string) (*Outbox, error) {
-	if err := os.MkdirAll(filepath.Dir(ruta), 0o755); err != nil {
+	if err := utilidades.AsegurarDirectorioPrivado(filepath.Dir(ruta)); err != nil {
 		return nil, fmt.Errorf("crear el directorio de la outbox: %w", err)
 	}
-	db, err := sql.Open("sqlite", "file:"+ruta)
+	db, err := sql.Open("sqlite", utilidades.DSNSQLite(ruta, nil))
 	if err != nil {
 		return nil, fmt.Errorf("abrir la outbox: %w", err)
 	}
@@ -72,6 +81,22 @@ func AbrirOutbox(ruta string) (*Outbox, error) {
 		db.Close()
 		return nil, fmt.Errorf("crear el índice de la outbox: %w", err)
 	}
+	// La confirmación es POR CLIENTE (repasada 2026-12-15,
+	// alta 12): cada identidad demostrada guarda su marca de
+	// agua; confirmar uno no confirma por los demás ni borra
+	// sus pendientes.
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS outbox_confirmaciones (
+		cliente TEXT PRIMARY KEY,
+		hasta INTEGER NOT NULL DEFAULT 0,
+		cuando TEXT NOT NULL
+	)`); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("crear las confirmaciones de la outbox: %w", err)
+	}
+	if err := utilidades.ApretarSQLite(ruta); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("apretar los permisos de la outbox: %w", err)
+	}
 	return &Outbox{db: db}, nil
 }
 
@@ -91,15 +116,31 @@ func (o *Outbox) Guardar(e Evento) (int64, error) {
 	return res.LastInsertId()
 }
 
-// Pendientes devuelve los eventos no confirmados con ID mayor
-// que desde, en orden, y anota un intento más en cada uno: cada
-// reposición cuenta como un nuevo intento de entrega.
-func (o *Outbox) Pendientes(desde int64) ([]Evento, error) {
+// PendientesPara devuelve los eventos que ese cliente aún
+// no confirmó, con ID mayor que desde y que su marca
+// guardada — la mayor de las dos manda —, en orden, hasta
+// limiteReposicionOutbox por llamada. Reponer NO cuenta
+// intentos: mirar los pendientes no es entregarlos, y
+// contar antes de entregar inflaba el contador aunque la
+// entrega nunca saliera (familia 8, 2026-12-15); la columna
+// intentos queda como legado sin uso.
+func (o *Outbox) PendientesPara(cliente string, desde int64) ([]Evento, error) {
+	if cliente == "" {
+		return nil, fmt.Errorf("pendientes de la outbox sin cliente: la marca es por identidad")
+	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	var marca int64
+	err := o.db.QueryRow(`SELECT hasta FROM outbox_confirmaciones WHERE cliente = ?`, cliente).Scan(&marca)
+	if err != nil && err != sql.ErrNoRows {
+		return nil, fmt.Errorf("leer la marca de %s en la outbox: %w", cliente, err)
+	}
+	if marca > desde {
+		desde = marca
+	}
 	filas, err := o.db.Query(`SELECT id, trabajo_id, peticion_id, tipo,
 		titulo, detalle, nivel, cuando FROM outbox
-		WHERE entregado_en IS NULL AND id > ? ORDER BY id`, desde)
+		WHERE id > ? ORDER BY id LIMIT ?`, desde, limiteReposicionOutbox)
 	if err != nil {
 		return nil, fmt.Errorf("leer los pendientes de la outbox: %w", err)
 	}
@@ -112,37 +153,65 @@ func (o *Outbox) Pendientes(desde int64) ([]Evento, error) {
 			&e.Titulo, &e.Detalle, &e.Nivel, &cuando); err != nil {
 			return nil, fmt.Errorf("leer un evento de la outbox: %w", err)
 		}
-		e.Cuando, _ = time.Parse(time.RFC3339Nano, cuando)
+		// Fecha ilegible no se disfraza de tiempo cero: el
+		// evento roto se declara, no se entrega con una
+		// fecha inventada (familia 8, 2026-12-15).
+		fecha, err := time.Parse(time.RFC3339Nano, cuando)
+		if err != nil {
+			return nil, fmt.Errorf("evento %d de la outbox con fecha ilegible %q: %w",
+				e.ID, cuando, err)
+		}
+		e.Cuando = fecha
 		eventos = append(eventos, e)
 	}
 	if err := filas.Err(); err != nil {
 		return nil, fmt.Errorf("recorrer los pendientes de la outbox: %w", err)
 	}
-	for _, e := range eventos {
-		if _, err := o.db.Exec(`UPDATE outbox SET intentos = intentos + 1
-			WHERE id = ?`, e.ID); err != nil {
-			return nil, fmt.Errorf("anotar el intento en la outbox: %w", err)
-		}
-	}
 	return eventos, nil
 }
 
-// Confirmar marca como entregados los eventos con ID hasta la
-// marca dada y poda los ya entregados que quedan muy por detrás
-// de ella (margen podaOutbox): lo confirmado y viejo no se
-// guarda para siempre.
-func (o *Outbox) Confirmar(hasta int64) error {
+// ConfirmarPara anota la marca de agua de UN cliente y poda
+// lo que todos los clientes conocidos confirmaron hace más
+// de podaOutbox eventos. La marca tiene TECHO (alta 12): no
+// puede pasar del último evento que existe — un
+// confirmar_hasta enorme ya no borra los pendientes de
+// nadie — y nunca retrocede.
+func (o *Outbox) ConfirmarPara(cliente string, hasta int64) error {
+	if cliente == "" {
+		return fmt.Errorf("confirmar en la outbox sin cliente: la marca es por identidad")
+	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if _, err := o.db.Exec(`UPDATE outbox SET entregado_en = ?
-		WHERE entregado_en IS NULL AND id <= ?`,
-		time.Now().Format(time.RFC3339Nano), hasta); err != nil {
+	var maximo sql.NullInt64
+	if err := o.db.QueryRow(`SELECT MAX(id) FROM outbox`).Scan(&maximo); err != nil {
+		return fmt.Errorf("leer el techo de la outbox: %w", err)
+	}
+	if hasta < 0 || (maximo.Valid && hasta > maximo.Int64) || (!maximo.Valid && hasta > 0) {
+		return fmt.Errorf("marca %d fuera de la outbox: el último evento es %d", hasta, maximo.Int64)
+	}
+	// Una marca menor o igual no mueve nada, tampoco el
+	// cuando: antes actualizaba la fecha sin avanzar la
+	// marca y la confirmación parecía recién hecha
+	// (familia 8, 2026-12-15).
+	if _, err := o.db.Exec(`INSERT INTO outbox_confirmaciones (cliente, hasta, cuando)
+		VALUES (?, ?, ?)
+		ON CONFLICT(cliente) DO UPDATE SET
+		  cuando = CASE WHEN excluded.hasta > outbox_confirmaciones.hasta
+		                THEN excluded.cuando
+		                ELSE outbox_confirmaciones.cuando END,
+		  hasta = MAX(outbox_confirmaciones.hasta, excluded.hasta)`,
+		cliente, hasta, time.Now().Format(time.RFC3339Nano)); err != nil {
 		return fmt.Errorf("confirmar en la outbox: %w", err)
 	}
-	if _, err := o.db.Exec(`DELETE FROM outbox
-		WHERE entregado_en IS NOT NULL AND id <= ?`,
-		hasta-podaOutbox); err != nil {
-		return fmt.Errorf("podar la outbox: %w", err)
+	var minima sql.NullInt64
+	if err := o.db.QueryRow(`SELECT MIN(hasta) FROM outbox_confirmaciones`).Scan(&minima); err != nil {
+		return fmt.Errorf("leer la marca más vieja de la outbox: %w", err)
+	}
+	if minima.Valid {
+		if _, err := o.db.Exec(`DELETE FROM outbox WHERE id <= ?`,
+			minima.Int64-podaOutbox); err != nil {
+			return fmt.Errorf("podar la outbox: %w", err)
+		}
 	}
 	return nil
 }

@@ -32,7 +32,7 @@ func HuellaLlave(llave string) string {
 // es único: dos dispositivos no comparten nombre, como no
 // comparten llave.
 func (a *Almacen) CrearLlave(ctx context.Context, nombre, quien, huella string) error {
-	return a.escribir(ctx, func(db *sql.DB) error {
+	return a.escribir(ctx, func(db ejecutorSQL) error {
 		_, err := db.ExecContext(ctx,
 			`INSERT INTO llaves_api (nombre, quien, huella, alta) VALUES (?, ?, ?, ?)`,
 			nombre, quien, huella, time.Now().UTC().Format(time.RFC3339))
@@ -67,7 +67,7 @@ func (a *Almacen) LlavePorHuella(ctx context.Context, huella string) (LlaveAPI, 
 // a cualquier desconocida. Devuelve si existía.
 func (a *Almacen) RevocarLlave(ctx context.Context, nombre string) (bool, error) {
 	existe := false
-	err := a.escribir(ctx, func(db *sql.DB) error {
+	err := a.escribir(ctx, func(db ejecutorSQL) error {
 		res, err := db.ExecContext(ctx,
 			`UPDATE llaves_api SET revocada = ? WHERE nombre = ? AND revocada = ''`,
 			time.Now().UTC().Format(time.RFC3339), nombre)

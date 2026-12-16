@@ -33,7 +33,11 @@ func (a *Arrendamiento) Reclamar(titular string, ttl time.Duration) (epoca uint6
 	if a.titular != "" && a.titular != titular && ahora.Before(a.expira) {
 		return a.epoca, false
 	}
-	if a.titular != titular {
+	// Cambio de titular o reclamo tras caducar: época
+	// nueva. El mismo titular reviviendo con la época
+	// vieja dejaba válido al pensamiento zombi de antes
+	// de la caducidad (medias repasada 2026-12-15).
+	if a.titular != titular || !ahora.Before(a.expira) {
 		a.epoca++
 		a.titular = titular
 	}
@@ -46,7 +50,9 @@ func (a *Arrendamiento) Reclamar(titular string, ttl time.Duration) (epoca uint6
 func (a *Arrendamiento) Latido(titular string, epoca uint64, ttl time.Duration) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.titular != titular || a.epoca != epoca {
+	// Caducado no revive por latido: hay que reclamar, y
+	// el reclamo sube la época que cerca al zombi.
+	if a.titular != titular || a.epoca != epoca || !time.Now().Before(a.expira) {
 		return false
 	}
 	a.expira = time.Now().Add(ttl)

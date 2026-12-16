@@ -23,7 +23,7 @@ func TestModeloCoincide(t *testing.T) {
 		{"Qwen3-4B-Instruct-2507", "GGUF Q4_K_M", "/modelos/Qwen3-8B-Instruct-Q4_K_M.gguf", false},
 		{"Qwen3-4B-Instruct-2507", "GGUF Q4_K_M", "/modelos/Qwen3-4B-Instruct-2507-Q8_0.gguf", false},
 		{"Qwen3-4B-Instruct-2507", "", "/modelos/Qwen3-4B-Instruct-2507-Q8_0.gguf", true},
-		{"", "", "/modelos/lo-que-sea.gguf", true},
+		{"", "", "/modelos/lo-que-sea.gguf", false}, // config vacía no acepta todo (medias 8)
 	}
 	for _, c := range casos {
 		if got := modeloCoincide(c.nombre, c.formato, c.servido); got != c.esperado {

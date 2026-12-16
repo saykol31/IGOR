@@ -27,7 +27,7 @@ func TestComponerDocker(t *testing.T) {
 }
 
 func TestInterpretarServiciosDockerCruzado(t *testing.T) {
-	salida := "active\nactive\nposte|running\njellyfin|running\nENGINE|29.10.1|10|10|0\n"
+	salida := "UNIDAD|docker|active\nUNIDAD|smbd|active\nposte|running\njellyfin|running\nENGINE|29.10.1|10|10|0\n"
 	lista := interpretarServicios(salida)
 	if lista[0].Nombre != "docker" || lista[0].Estado != "activo" || lista[0].Detalle != "motor 29.10.1 · 10 contenedores: 10 corriendo" {
 		t.Fatalf("docker cruzado en el pulso: %+v", lista[0])

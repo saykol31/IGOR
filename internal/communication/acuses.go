@@ -23,7 +23,12 @@ var marcaProcedencia = regexp.MustCompile(`\s*\[[LR][^\]]*\]\s*$`)
 // el reloj de la computadora — un «buenos días» no sale a
 // medianoche. La banda puede cruzar la medianoche ([h:20-5]).
 // Es metadato del archivo, NO se dice. Se corta al leer.
-var marcaBanda = regexp.MustCompile(`\s*\[h:(\d{1,2})-(\d{1,2})\]\s*$`)
+// marcaBandaSuelta caza también la banda rota ([h:25-99],
+// [h:5-120]): la frase con banda inválida no queda elegible
+// a cualquier hora ni pronuncia el metadato (bajas familia
+// 2, 2026-12-15); se descarta al leer.
+var marcaBanda = regexp.MustCompile(`\s*\[h:(\d+)-(\d+)\]\s*$`)
+var marcaBandaSuelta = regexp.MustCompile(`\s*\[h:[^\]]*\]\s*$`)
 
 // fraseAcuse es una frase del banco con su banda horaria (si la
 // lleva): sin banda, siempre es elegible.
@@ -72,7 +77,9 @@ func CargarBancoAcuses(ruta string) *BancoAcuses {
 		ahora:     time.Now,
 	}
 	seccion := ""
-	for _, linea := range strings.Split(string(datos), "\n") {
+	// Un BOM inicial no mata la primera sección.
+	contenido := strings.TrimPrefix(string(datos), "\ufeff")
+	for _, linea := range strings.Split(contenido, "\n") {
 		linea = strings.TrimSpace(linea)
 		if linea == "" || strings.HasPrefix(linea, "#") {
 			continue
@@ -86,13 +93,21 @@ func CargarBancoAcuses(ruta string) *BancoAcuses {
 		}
 		frase := marcaProcedencia.ReplaceAllString(linea, "")
 		f := fraseAcuse{texto: frase}
-		if m := marcaBanda.FindStringSubmatch(frase); m != nil {
-			desde, errD := strconv.Atoi(m[1])
-			hasta, errH := strconv.Atoi(m[2])
-			if errD == nil && errH == nil && desde >= 0 && desde <= 23 && hasta >= 0 && hasta <= 24 {
-				f.desde, f.hasta, f.acotada = desde, hasta, true
-				f.texto = marcaBanda.ReplaceAllString(frase, "")
+		if marcaBandaSuelta.MatchString(frase) {
+			m := marcaBanda.FindStringSubmatch(frase)
+			valida := false
+			if m != nil {
+				desde, errD := strconv.Atoi(m[1])
+				hasta, errH := strconv.Atoi(m[2])
+				if errD == nil && errH == nil && desde >= 0 && desde <= 23 && hasta >= 0 && hasta <= 24 {
+					f.desde, f.hasta, f.acotada = desde, hasta, true
+					valida = true
+				}
 			}
+			if !valida {
+				continue
+			}
+			f.texto = marcaBanda.ReplaceAllString(frase, "")
 		}
 		if f.texto != "" {
 			b.secciones[seccion] = append(b.secciones[seccion], f)
@@ -123,6 +138,14 @@ func (b *BancoAcuses) Total() int {
 // hora: cadena vacía — el que llama sigue sin acuse, como si el
 // patrón no existiera.
 func (b *BancoAcuses) Decir(seccion string) string {
+	return b.DecirCon(seccion, "")
+}
+
+// DecirCon es Decir con la variable {servicio} del banco
+// ampliado (rebanada 4): si hay servicio detectado, entra en
+// la frase; si no lo hay, las frases con variable no son
+// elegibles y sale una sin nombre de la misma sección.
+func (b *BancoAcuses) DecirCon(seccion, servicio string) string {
 	if b == nil {
 		return ""
 	}
@@ -131,17 +154,35 @@ func (b *BancoAcuses) Decir(seccion string) string {
 	hora := b.ahora().Hour()
 	var frases []string
 	for _, f := range b.secciones[seccion] {
-		if f.enBanda(hora) {
-			frases = append(frases, f.texto)
+		if !f.enBanda(hora) {
+			continue
 		}
+		if strings.Contains(f.texto, "{servicio}") {
+			if servicio == "" {
+				continue
+			}
+			frases = append(frases, strings.ReplaceAll(f.texto, "{servicio}", servicio))
+			continue
+		}
+		frases = append(frases, f.texto)
 	}
 	if len(frases) == 0 {
 		return ""
 	}
-	frase := frases[rand.IntN(len(frases))]
-	for len(frases) > 1 && frase == b.ultimas[seccion] {
-		frase = frases[rand.IntN(len(frases))]
+	// Sin repetir la última si hay otra distinta: con
+	// frases idénticas el sorteo repetido no terminaba
+	// nunca (medias repasada).
+	var distintas []string
+	for _, f := range frases {
+		if f != b.ultimas[seccion] {
+			distintas = append(distintas, f)
+		}
 	}
+	elegibles := frases
+	if len(distintas) > 0 {
+		elegibles = distintas
+	}
+	frase := elegibles[rand.IntN(len(elegibles))]
 	b.ultimas[seccion] = frase
 	return frase
 }

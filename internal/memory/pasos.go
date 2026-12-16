@@ -4,6 +4,8 @@ package memory
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"fmt"
 )
 
 // Los estados de un paso en el diario: iniciado (su efecto
@@ -33,41 +35,88 @@ type PasoRegistrado struct {
 // toque el mundo (S-05): si el proceso muere a mitad, el
 // registro queda en «iniciado» y la recuperación reconcilia
 // el efecto por su verificación antes de repetirlo. Anotar
-// el inicio de un paso ya iniciado (la re-ejecución tras una
-// reconciliación que lo halló ausente) refresca su marca.
+// el inicio de un paso ya iniciado con la misma huella (la
+// re-ejecución tras una reconciliación que lo halló
+// ausente) refresca su marca. Un paso terminal —hecho o
+// saldado— NO resucita (repasada 2026-12-15, alta 10):
+// re-iniciarlo es error, no una vuelta a «iniciado».
 func (a *Almacen) IniciarPasoTarea(ctx context.Context, tareaID int64, indice int, huella string, previo string) error {
-	return a.escribir(ctx, func(db *sql.DB) error {
-		_, err := db.ExecContext(ctx,
+	return a.escribir(ctx, func(db ejecutorSQL) error {
+		res, err := db.ExecContext(ctx,
 			`INSERT INTO task_steps (task_id, idx, huella, previo, estado, verificado, iniciado)
 			 VALUES (?, ?, ?, ?, ?, 0, ?)
 			 ON CONFLICT(task_id, idx) DO UPDATE SET
-			   huella = excluded.huella, previo = excluded.previo, estado = excluded.estado,
-			   verificado = 0, iniciado = excluded.iniciado, terminado = NULL`,
-			tareaID, indice, huella, previo, PasoIniciado, ahora())
-		return err
+			   previo = excluded.previo, iniciado = excluded.iniciado, terminado = NULL
+			 WHERE task_steps.estado = ? AND task_steps.huella = excluded.huella`,
+			tareaID, indice, huella, previo, PasoIniciado, ahora(), PasoIniciado)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return err
+		} else if n == 0 {
+			estado, huellaVieja, err := estadoPaso(ctx, db, tareaID, indice)
+			if err != nil {
+				return err
+			}
+			return fmt.Errorf("el paso %d de la tarea %d no se puede iniciar: consta %q con huella %q", indice, tareaID, estado, huellaVieja)
+		}
+		return nil
 	})
 }
 
+// estadoPaso lee el estado y la huella de un paso dentro de
+// la escritura en curso.
+func estadoPaso(ctx context.Context, db ejecutorSQL, tareaID int64, indice int) (string, string, error) {
+	var estado, huella string
+	err := db.QueryRowContext(ctx,
+		`SELECT estado, huella FROM task_steps WHERE task_id = ? AND idx = ?`,
+		tareaID, indice).Scan(&estado, &huella)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", fmt.Errorf("el paso %d de la tarea %d no consta en el diario", indice, tareaID)
+	}
+	return estado, huella, err
+}
+
+// recontarPasos deriva pasos_hechos de los cierres en la
+// misma escritura: una sola verdad.
+func recontarPasos(ctx context.Context, db ejecutorSQL, tareaID int64, t string) error {
+	_, err := db.ExecContext(ctx,
+		`UPDATE tasks SET pasos_hechos = (SELECT COUNT(*) FROM task_steps WHERE task_id = ? AND estado IN (?, ?)), updated_at = ? WHERE id = ?`,
+		tareaID, PasoHecho, PasoSaldado, t, tareaID)
+	return err
+}
+
 // CerrarPasoTarea anota el CIERRE de un paso ya verificado
-// (S-05): el paso queda «hecho» y no se repite jamás. El
-// contador pasos_hechos de la tarea se deriva de los cierres
-// en la misma escritura: una sola verdad.
+// (S-05): el paso queda «hecho» y no se repite jamás. Sin
+// verificación no hay cierre (repasada 2026-12-15, alta
+// 11): verificado=false es error y el paso sigue iniciado,
+// a reconciliar o a fallo — nunca cuenta como hecho.
+// Cerrar lo inexistente también es error; cerrar dos veces
+// el mismo hecho verificado es inocuo.
 func (a *Almacen) CerrarPasoTarea(ctx context.Context, tareaID int64, indice int, verificado bool) error {
-	return a.escribir(ctx, func(db *sql.DB) error {
-		v := 0
-		if verificado {
-			v = 1
+	if !verificado {
+		return fmt.Errorf("el paso %d de la tarea %d no se cierra sin verificación", indice, tareaID)
+	}
+	return a.escribir(ctx, func(db ejecutorSQL) error {
+		estado, _, err := estadoPaso(ctx, db, tareaID, indice)
+		if err != nil {
+			return err
+		}
+		switch estado {
+		case PasoHecho:
+			return nil
+		case PasoIniciado:
+		default:
+			return fmt.Errorf("el paso %d de la tarea %d consta %q: no se cierra como hecho", indice, tareaID, estado)
 		}
 		t := ahora()
 		if _, err := db.ExecContext(ctx,
-			`UPDATE task_steps SET estado = ?, verificado = ?, terminado = ? WHERE task_id = ? AND idx = ?`,
-			PasoHecho, v, t, tareaID, indice); err != nil {
+			`UPDATE task_steps SET estado = ?, verificado = 1, terminado = ? WHERE task_id = ? AND idx = ? AND estado = ?`,
+			PasoHecho, t, tareaID, indice, PasoIniciado); err != nil {
 			return err
 		}
-		_, err := db.ExecContext(ctx,
-			`UPDATE tasks SET pasos_hechos = (SELECT COUNT(*) FROM task_steps WHERE task_id = ? AND estado IN (?, ?)), updated_at = ? WHERE id = ?`,
-			tareaID, PasoHecho, PasoSaldado, t, tareaID)
-		return err
+		return recontarPasos(ctx, db, tareaID, t)
 	})
 }
 
@@ -75,19 +124,31 @@ func (a *Almacen) CerrarPasoTarea(ctx context.Context, tareaID int64, indice int
 // Esequiel (Z): su efecto no se pudo verificar, él lo da
 // por bueno, y el paso queda «saldado» — hecho a efectos
 // de no repetirse, y marcado para siempre como cerrado
-// por una persona. El contador lo cuenta con los hechos.
+// por una persona. Saldar no es verificar (bajas familia
+// 9): verificado queda en 0, como manda la definición de
+// PasoSaldado. El contador lo cuenta con los hechos.
+// Solo se salda un paso iniciado (alta 11): lo inexistente
+// y lo ya hecho son error; saldar dos veces es inocuo.
 func (a *Almacen) SaldarPasoTarea(ctx context.Context, tareaID int64, indice int) error {
-	return a.escribir(ctx, func(db *sql.DB) error {
-		t := ahora()
-		if _, err := db.ExecContext(ctx,
-			`UPDATE task_steps SET estado = ?, verificado = 1, terminado = ? WHERE task_id = ? AND idx = ?`,
-			PasoSaldado, t, tareaID, indice); err != nil {
+	return a.escribir(ctx, func(db ejecutorSQL) error {
+		estado, _, err := estadoPaso(ctx, db, tareaID, indice)
+		if err != nil {
 			return err
 		}
-		_, err := db.ExecContext(ctx,
-			`UPDATE tasks SET pasos_hechos = (SELECT COUNT(*) FROM task_steps WHERE task_id = ? AND estado IN (?, ?)), updated_at = ? WHERE id = ?`,
-			tareaID, PasoHecho, PasoSaldado, t, tareaID)
-		return err
+		switch estado {
+		case PasoSaldado:
+			return nil
+		case PasoIniciado:
+		default:
+			return fmt.Errorf("el paso %d de la tarea %d consta %q: no se salda", indice, tareaID, estado)
+		}
+		t := ahora()
+		if _, err := db.ExecContext(ctx,
+			`UPDATE task_steps SET estado = ?, verificado = 0, terminado = ? WHERE task_id = ? AND idx = ? AND estado = ?`,
+			PasoSaldado, t, tareaID, indice, PasoIniciado); err != nil {
+			return err
+		}
+		return recontarPasos(ctx, db, tareaID, t)
 	})
 }
 
@@ -107,7 +168,10 @@ func (a *Almacen) PasosDeTarea(ctx context.Context, tareaID int64) (map[int]Paso
 		if err := filas.Scan(&p.Indice, &p.Huella, &p.Previo, &p.Estado, &v); err != nil {
 			return nil, err
 		}
-		p.Verificado = v != 0
+		// Saldado nunca es verificado (bajas familia 9):
+		// las filas anteriores al arreglo guardan 1 y al
+		// leerlas manda la definición, no el dato viejo.
+		p.Verificado = v != 0 && p.Estado != PasoSaldado
 		salida[p.Indice] = p
 	}
 	return salida, filas.Err()

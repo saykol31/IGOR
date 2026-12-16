@@ -25,8 +25,9 @@ type DispositivoRed struct {
 // responde al ping no sale: el censo cuenta los que
 // responden, y lo dice en sus notas.
 type CensoRed struct {
-	Fecha   string `json:"fecha"`   // RFC 3339, la hora real de la corrida
-	Maquina string `json:"maquina"` // quién la tomó
+	Version int    `json:"version,omitempty"` // ver VersionContrato
+	Fecha   string `json:"fecha"`             // RFC 3339, la hora real de la corrida
+	Maquina string `json:"maquina"`           // quién la tomó
 
 	Interfaz string `json:"interfaz"` // la interfaz de la LAN (enp8s0…)
 	Red      string `json:"red"`      // el bloque barrido, p. ej. 192.168.1.0/24

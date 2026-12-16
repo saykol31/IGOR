@@ -3,6 +3,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"strings"
@@ -42,7 +43,7 @@ func Registrar(r *tools.Registro, urlJellyfin string) {
 				return tools.Resultado{}, err
 			}
 			if len(contenedores) == 0 {
-				return tools.Resultado{Texto: "Docker sin contenedores o no disponible.", Datos: contenedores}, nil
+				return tools.Resultado{Texto: "Docker sin contenedores.", Datos: contenedores}, nil
 			}
 			var lineas []string
 			for _, c := range contenedores {
@@ -68,18 +69,76 @@ func Registrar(r *tools.Registro, urlJellyfin string) {
 
 // EstadoUnidad pregunta a systemd si una unidad está activa.
 func EstadoUnidad(ctx context.Context, unidad string) string {
-	if unidad == "" {
+	if !validarUnidad(unidad) {
 		return "desconocido"
 	}
 	ctx2, cancelar := context.WithTimeout(ctx, 10*time.Second)
 	defer cancelar()
-	salida, err := exec.CommandContext(ctx2, "systemctl", "is-active", unidad).Output()
-	estado := strings.TrimSpace(string(salida))
-	if err != nil && estado == "" {
+	salida, err := exec.CommandContext(ctx2, "systemctl", "is-active", "--", unidad).Output()
+	codigo := 0
+	if err != nil {
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			codigo = ee.ExitCode()
+		} else if len(salida) == 0 {
+			return "desconocido"
+		}
+	}
+	return interpretarEstadoUnidad(string(salida), codigo)
+}
+
+// interpretarEstadoUnidad traduce la salida de is-active. La
+// unidad inexistente también imprime «inactive», pero sale con
+// código 4 (la inactiva de verdad, con 3): sin mirar el código
+// una unidad que no existe se disfrazaba de inactiva (bajas
+// familia 6). Lo no reconocido se declara desconocido, no se
+// reenvía crudo.
+func interpretarEstadoUnidad(salida string, codigo int) string {
+	if codigo == 4 {
+		return "no existe"
+	}
+	switch strings.TrimSpace(salida) {
+	case "active":
+		return "activo"
+	case "inactive":
+		return "inactivo"
+	case "failed":
+		return "fallido"
+	case "activating":
+		return "activando"
+	case "deactivating":
+		return "desactivando"
+	case "reloading":
+		return "recargando"
+	case "maintenance":
+		return "mantenimiento"
+	default:
 		return "desconocido"
 	}
-	if estado == "active" {
-		return "activo"
+}
+
+// validarUnidad: nombre systemd simple, jamás opción. Los
+// nombres escapados (dev-disk-by\x2duuid-….device) son unidades
+// reales y se aceptan en su forma \xHH; otra barra, no.
+func validarUnidad(u string) bool {
+	if u == "" || len(u) > 256 || strings.HasPrefix(u, "-") || strings.Contains(u, "..") {
+		return false
 	}
-	return estado
+	esHex := func(c byte) bool {
+		return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F'
+	}
+	for i := 0; i < len(u); i++ {
+		c := u[i]
+		if c == '\\' {
+			if i+3 >= len(u) || u[i+1] != 'x' || !esHex(u[i+2]) || !esHex(u[i+3]) {
+				return false
+			}
+			i += 3
+			continue
+		}
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.ContainsRune("_.@:-", rune(c))) {
+			return false
+		}
+	}
+	return true
 }

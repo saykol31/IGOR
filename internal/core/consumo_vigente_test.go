@@ -19,7 +19,10 @@ import (
 
 const parteConsumoPrueba = "Consumo de la corriente, según el CSV que la cadena alimenta en la Legion y el brazo trae al preguntar.\n- Último día registrado: el 4/12/2026, con 27,002 kWh.\n- Ayer (4/12/2026): 27,002 kWh.\n- En lo que va del ciclo (desde el 16/11/2026): 130,02 kWh en 4 días."
 
-func TestParteConsumoRespondeMedular(t *testing.T) {
+// Rebanada 3 (2026-12-14): parte-estado sube como
+// ficha-dato; el motor lo dice y los números no se
+// reescriben (si inventa uno, cae la ficha cruda).
+func TestParteConsumoRespondeConFichaDato(t *testing.T) {
 	mem, err := memory.Abrir(filepath.Join(t.TempDir(), "igor-test.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -41,8 +44,11 @@ func TestParteConsumoRespondeMedular(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(resp, "27,002 kWh") || resp == "Son las tres." {
-		t.Fatalf("la respuesta debe ser el parte tal cual, sin cerebro: %q", resp)
+	if resp != "Son las tres." {
+		t.Fatalf("con motor, responde el motor desde la ficha: %q", resp)
+	}
+	if !strings.Contains(falso.sistema, "27,002 kWh") {
+		t.Fatalf("la ficha del consumo con su número exacto debe subir al motor: %q", falso.sistema)
 	}
 }
 

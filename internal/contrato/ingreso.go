@@ -17,8 +17,9 @@ type FalloIngreso struct {
 // ingreso: qué se intentó, qué entró, qué ya estaba y qué
 // falló, contra el inventario del que salió la lista.
 type IngresoFotos struct {
-	Fecha   string `json:"fecha"`   // RFC 3339, la hora real de la corrida
-	Maquina string `json:"maquina"` // quién la corrió
+	Version int    `json:"version,omitempty"` // ver VersionContrato
+	Fecha   string `json:"fecha"`             // RFC 3339, la hora real de la corrida
+	Maquina string `json:"maquina"`           // quién la corrió
 
 	// Inventario es el nombre del inventario cuya lista de
 	// únicas se ingresó: la mano trabaja desde el informe,

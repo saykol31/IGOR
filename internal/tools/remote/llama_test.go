@@ -40,7 +40,7 @@ func TestComponerLlama(t *testing.T) {
 }
 
 func TestInterpretarServiciosCerebroCompuesto(t *testing.T) {
-	salida := "active\nactive\nposte|running\njellyfin|running\nllama|running\nLLAMA|healthy\nCEREBRO|{\"status\":\"ok\"}\nMODELO|Qwen3-4B-Instruct-2507-Q4_K_M.gguf\n"
+	salida := "UNIDAD|docker|active\nUNIDAD|smbd|active\nposte|running\njellyfin|running\nllama|running\nLLAMA|healthy\nCEREBRO|{\"status\":\"ok\"}\nMODELO|Qwen3-4B-Instruct-2507-Q4_K_M.gguf\n"
 	lista := interpretarServicios(salida)
 	for _, s := range lista {
 		if s.Nombre == "llama" {

@@ -61,7 +61,7 @@ type VersionHecho struct {
 // versión siguiente y su índice se repone — el buscador
 // encuentra lo nuevo y deja de encontrar lo corregido.
 func (a *Almacen) CorregirHecho(ctx context.Context, id int64, nuevo, fuente string) error {
-	return a.escribir(ctx, func(db *sql.DB) error {
+	return a.escribir(ctx, func(db ejecutorSQL) error {
 		var tema, viejo, fuenteVieja, aprendidoViejo string
 		var version int
 		err := db.QueryRowContext(ctx,
@@ -120,7 +120,7 @@ func (a *Almacen) HistorialDeHecho(ctx context.Context, id int64) ([]VersionHech
 func (a *Almacen) Aprender(ctx context.Context, tema, hecho, fuente string) error {
 	// Hecho e índice son UN encargo de la cola (R-5): nacen
 	// juntos en la escritora o no nacen.
-	return a.escribir(ctx, func(db *sql.DB) error {
+	return a.escribir(ctx, func(db ejecutorSQL) error {
 		res, err := db.ExecContext(ctx,
 			`INSERT INTO facts (topic, fact, source, learned_at) VALUES (?, ?, ?, ?)
 			 ON CONFLICT(topic, fact) DO NOTHING`,

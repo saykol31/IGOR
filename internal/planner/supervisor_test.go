@@ -93,11 +93,12 @@ func TestEvaluacionExigeVerificacionAntesDelEfecto(t *testing.T) {
 // detiene en la evaluación.
 func TestEvaluacionNoConsumeLaAprobacion(t *testing.T) {
 	b := nuevoBancoSupervisor()
-	b.ap.Conceder("prueba.destruir", "", "prueba del supervisor")
 	plan := TareaPlan{Titulo: "destruir una vez", Pasos: []Paso{
 		{Herramienta: "prueba.leer"},
 		{Herramienta: "prueba.destruir", VerificarCon: "prueba.leer", VerificarEspera: "el archivo existe"},
 	}}
+	clave, _ := claveReal(plan.Pasos[1])
+	b.ap.Conceder("prueba.destruir", clave, "prueba del supervisor")
 	ej := b.ejecutor()
 	inf := ej.Ejecutar(context.Background(), petSinAprobacion, plan)
 	if !inf.Completo {

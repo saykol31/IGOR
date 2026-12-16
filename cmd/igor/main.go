@@ -31,11 +31,16 @@ func main() {
 }
 
 func correr(base string) error {
+	// La señal se registra ANTES de arrancar nada (medias
+	// repasada 2026-12-15): un SIGTERM durante el arranque
+	// cancela el contexto y el apagado sale ordenado, no
+	// mata el proceso a mitad de construcción.
+	ctx, parar := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer parar()
 	ig, err := core.Arrancar(base)
 	if err != nil {
 		return err
 	}
-	defer ig.Cerrar()
 
 	// El monitor y el coordinador avisan por el difusor: el
 	// flujo 2 queda conectado (R-6).
@@ -45,10 +50,11 @@ func correr(base string) error {
 	// recupera lo no confirmado. Si no abre, el difusor sigue
 	// en memoria y el arranque lo declara: nada se pierde en
 	// silencio.
-	if ob, err := communication.AbrirOutbox(filepath.Join(ig.Cfg.DirDatos(), "outbox.db")); err != nil {
+	var ob *communication.Outbox
+	if abierta, err := communication.AbrirOutbox(filepath.Join(ig.Cfg.DirDatos(), "outbox.db")); err != nil {
 		ig.Log.Error("la outbox de eventos no abrió (%v): los eventos no persistirán", err)
 	} else {
-		defer ob.Cerrar()
+		ob = abierta
 		difusor.FijarOutbox(ob)
 		ig.Log.Info("outbox de eventos abierta: los eventos persisten y se reponen")
 	}
@@ -75,12 +81,14 @@ func correr(base string) error {
 	ig.Cola.FijarAvisador(communication.NuevoAvisadorDeTrabajos(difusor, banco))
 	servidor := api.NuevoServidor(ig, enrutador, difusor)
 
-	ctx, parar := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer parar()
 	ig.Log.Info("Igor en pie; esperando señales")
-	if err := servidor.Escuchar(ctx); err != nil {
-		return err
-	}
+	errEscucha := servidor.Escuchar(ctx)
 	ig.Log.Info("señal de apagado recibida")
-	return nil
+	// Orden: primero Igor (deja de producir eventos),
+	// después la outbox que los guarda.
+	ig.Cerrar()
+	if ob != nil {
+		_ = ob.Cerrar()
+	}
+	return errEscucha
 }

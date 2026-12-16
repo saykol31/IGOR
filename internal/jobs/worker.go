@@ -4,6 +4,7 @@ package jobs
 import (
 	"context"
 	"fmt"
+	"sync"
 	"time"
 
 	"igor/internal/memory"
@@ -26,7 +27,9 @@ type Trabajador struct {
 	bitacora Registro
 	// El ciclo abierto (B-04): el planificador al que el
 	// informe vuelve. Sin él, los trabajos corren de un
-	// tiro, como siempre.
+	// tiro, como siempre. muCiclo guarda su fijación y
+	// lectura (familia 8).
+	muCiclo      sync.RWMutex
 	planificador *planner.Planificador
 }
 
@@ -39,7 +42,18 @@ func NuevoTrabajador(c *Cola, e *planner.Ejecutor, b Registro) *Trabajador {
 // (B-04): los trabajos nacidos de un plan abierto vuelven
 // a él con su informe, hasta que declare el objetivo
 // cumplido o se alcance el tope de vueltas.
-func (t *Trabajador) FijarCiclo(p *planner.Planificador) { t.planificador = p }
+func (t *Trabajador) FijarCiclo(p *planner.Planificador) {
+	t.muCiclo.Lock()
+	defer t.muCiclo.Unlock()
+	t.planificador = p
+}
+
+// ciclo devuelve el planificador fijado, bajo llave.
+func (t *Trabajador) ciclo() *planner.Planificador {
+	t.muCiclo.RLock()
+	defer t.muCiclo.RUnlock()
+	return t.planificador
+}
 
 // Servir atiende la cola hasta que el contexto se cancela. Cuando
 // no hay aviso, despierta cada cierto tiempo por si algo quedó.
@@ -90,6 +104,27 @@ func (d diarioDeTarea) AnotarCierre(ctx context.Context, indice int, verificado 
 	return d.cola.AnotarCierrePaso(ctx, d.id, indice, verificado)
 }
 
+// marcar aplica una transición de estado y devuelve su
+// error si no aterrizó: antes el trabajador ignoraba el
+// veredicto de Marcar* y anunciaba el cierre como hecho
+// aunque la tarea siguiera reclamada (medias repasada
+// 2026-12-15).
+func (t *Trabajador) marcar(nombre string, hecho bool, err error) error {
+	if err != nil {
+		if t.bitacora != nil {
+			t.bitacora.Error("trabajador: marcar %s falló: %v", nombre, err)
+		}
+		return fmt.Errorf("marcar %s: %w", nombre, err)
+	}
+	if !hecho {
+		if t.bitacora != nil {
+			t.bitacora.Error("trabajador: marcar %s no se aplicó (la tarea ya no estaba reclamada)", nombre)
+		}
+		return fmt.Errorf("marcar %s no se aplicó", nombre)
+	}
+	return nil
+}
+
 // atenderUno reclama y ejecuta un trabajo, si lo hay.
 func (t *Trabajador) atenderUno(ctx context.Context) (bool, error) {
 	trabajo, ok, err := t.cola.Reclamar(ctx)
@@ -112,7 +147,10 @@ func (t *Trabajador) atenderUno(ctx context.Context) (bool, error) {
 		// El ciclo no pudo pronunciarse sobre el objetivo
 		// (B04-2): el plan se verificó, el objetivo no — la
 		// tarea no cierra como verificada.
-		_, _ = t.cola.MarcarNoVerificable(ctx, id, resultado)
+		hecho, err := t.cola.MarcarNoVerificable(ctx, id, resultado)
+		if err := t.marcar("no verificable", hecho, err); err != nil {
+			return true, err
+		}
 		if t.bitacora != nil {
 			t.bitacora.Aviso("trabajo no verificable «%s»: %s", trabajo.Plan.Titulo, resultado)
 		}
@@ -120,7 +158,10 @@ func (t *Trabajador) atenderUno(ctx context.Context) (bool, error) {
 		// sin demostrar y la decisión es de Esequiel.
 		t.cola.AvisarPregunta(ctx, id, resultado+" — La tarea espera tu fallo: confirmarla la da por buena; no confirmarla la deja aparcada. Nada se repite mientras tanto.")
 	case destino == destinoFallida:
-		_, _ = t.cola.MarcarFallida(ctx, id, resultado)
+		hecho, err := t.cola.MarcarFallida(ctx, id, resultado)
+		if err := t.marcar("fallida", hecho, err); err != nil {
+			return true, err
+		}
 		if t.bitacora != nil {
 			t.bitacora.Aviso("trabajo detenido «%s»: %s", trabajo.Plan.Titulo, resultado)
 		}
@@ -128,21 +169,30 @@ func (t *Trabajador) atenderUno(ctx context.Context) (bool, error) {
 		// El cierre es UNA escritura (C-08): reclamada →
 		// verificada, sin estado intermedio que un corte
 		// pudiera dejar huérfano.
-		_, _ = t.cola.MarcarCompleta(ctx, id, resultado)
+		hecho, err := t.cola.MarcarCompleta(ctx, id, resultado)
+		if err := t.marcar("completa", hecho, err); err != nil {
+			return true, err
+		}
 		if t.bitacora != nil {
 			t.bitacora.Evento("trabajo", "verificado «"+trabajo.Plan.Titulo+"»")
 		}
 	case inf.Detencion == planner.DetencionPuerta:
 		// La puerta lo frenó por falta de permiso: la tarea
 		// no fracasó — espera el fallo de Esequiel.
-		_, _ = t.cola.MarcarEnEspera(ctx, id, resultado)
+		hecho, err := t.cola.MarcarEnEspera(ctx, id, resultado)
+		if err := t.marcar("en espera", hecho, err); err != nil {
+			return true, err
+		}
 		if t.bitacora != nil {
 			t.bitacora.Aviso("trabajo en espera de autorización «%s»: %s", trabajo.Plan.Titulo, inf.Motivo)
 		}
 	case inf.Detencion == planner.DetencionVerificacion:
 		// Corrió pero su resultado no se puede demostrar:
 		// cierra sin veredicto, no como fracaso.
-		_, _ = t.cola.MarcarNoVerificable(ctx, id, resultado)
+		hecho, err := t.cola.MarcarNoVerificable(ctx, id, resultado)
+		if err := t.marcar("no verificable", hecho, err); err != nil {
+			return true, err
+		}
 		if t.bitacora != nil {
 			t.bitacora.Aviso("trabajo no verificable «%s»: %s", trabajo.Plan.Titulo, inf.Motivo)
 		}
@@ -150,7 +200,10 @@ func (t *Trabajador) atenderUno(ctx context.Context) (bool, error) {
 		// sin demostrar y la decisión es de Esequiel.
 		t.cola.AvisarPregunta(ctx, id, inf.Motivo+" — La tarea espera tu fallo: confirmarla salda el paso y continúa sin repetirlo; no confirmarla la deja aparcada.")
 	default:
-		_, _ = t.cola.MarcarFallida(ctx, id, resultado)
+		hecho, err := t.cola.MarcarFallida(ctx, id, resultado)
+		if err := t.marcar("fallida", hecho, err); err != nil {
+			return true, err
+		}
 		if t.bitacora != nil {
 			t.bitacora.Aviso("trabajo detenido «%s»: %s", trabajo.Plan.Titulo, inf.Motivo)
 		}
@@ -191,7 +244,8 @@ func (t *Trabajador) seguirCiclo(ctx context.Context, id int64, trabajo Trabajo,
 		return inf.Texto(), ""
 	}
 	resultado := "plan completo y verificado paso a paso"
-	if !trabajo.Ciclo || t.planificador == nil {
+	planificador := t.ciclo()
+	if !trabajo.Ciclo || planificador == nil {
 		return resultado, ""
 	}
 	if trabajo.Vuelta >= topeVueltas {
@@ -213,7 +267,30 @@ func (t *Trabajador) seguirCiclo(ctx context.Context, id int64, trabajo Trabajo,
 			mayor.Pasos[planner.HuellaPaso(rp.Paso)] = trabajo.Vuelta
 		}
 	}
-	nuevo, err := t.planificador.Replanificar(ctx, trabajo.Plan.Objetivo, inf.Texto())
+	siguiente := trabajo.Vuelta + 1
+	if idVuelta, ya := mayor.Vueltas[siguiente]; ya {
+		if idVuelta <= 0 {
+			// Solo consta la intención (-1): la vuelta pudo
+			// nacer y el corte llegar antes de anotar su id.
+			// Se reconcilia contra la cola misma (alta 19);
+			// sin reconciliar, se encolaba una copia.
+			encontrada, existe, err := t.cola.vueltaYaEncolada(ctx, raiz, siguiente)
+			if err != nil {
+				return resultado + " — no se pudo reconciliar la vuelta ya encolada: " + err.Error(), destinoFallida
+			}
+			if existe {
+				idVuelta = encontrada
+			}
+		}
+		if idVuelta > 0 {
+			mayor.Vueltas[siguiente] = idVuelta
+			if err := t.cola.AnotarMayorDelCiclo(ctx, raiz, mayor); err != nil {
+				return resultado + " — no se pudo anotar el mayor del ciclo: " + err.Error(), destinoFallida
+			}
+			return resultado + fmt.Sprintf(" — la vuelta %d ya estaba encolada (tarea %d): no se duplica", siguiente, idVuelta), ""
+		}
+	}
+	nuevo, err := planificador.Replanificar(ctx, trabajo.Plan.Objetivo, inf.Texto())
 	if err != nil {
 		if t.bitacora != nil {
 			t.bitacora.Aviso("ciclo: la vuelta %d no se pudo replanificar: %v", trabajo.Vuelta, err)
@@ -239,16 +316,6 @@ func (t *Trabajador) seguirCiclo(ctx context.Context, id int64, trabajo Trabajo,
 		if t.ejecutor.RepetidoEnCiclo(paso, mayor.Pasos) {
 			return resultado + " — el planificador repite un paso ya ejecutado en este ciclo («" + paso.Herramienta + "»): el ciclo se detiene sin repetirlo", destinoNoVerificable
 		}
-	}
-	siguiente := trabajo.Vuelta + 1
-	if idVuelta, ya := mayor.Vueltas[siguiente]; ya && idVuelta > 0 {
-		// La vuelta ya nació en un intento anterior — un
-		// corte entre encolarla y cerrar esta tarea —: no
-		// se duplica.
-		if err := t.cola.AnotarMayorDelCiclo(ctx, raiz, mayor); err != nil {
-			return resultado + " — no se pudo anotar el mayor del ciclo: " + err.Error(), destinoFallida
-		}
-		return resultado + fmt.Sprintf(" — la vuelta %d ya estaba encolada (tarea %d): no se duplica", siguiente, idVuelta), ""
 	}
 	// La intención se anota antes de encolar: si el proceso
 	// cae entre la anotación y el encolado, la recuperación
@@ -280,7 +347,11 @@ func (t *Trabajador) seguirCiclo(ctx context.Context, id int64, trabajo Trabajo,
 		return resultado + fmt.Sprintf(" — no se pudo encolar la vuelta %d: el ciclo se detiene", siguiente), destinoFallida
 	}
 	mayor.Vueltas[siguiente] = idNuevo
-	_ = t.cola.AnotarMayorDelCiclo(ctx, raiz, mayor)
+	if err := t.cola.AnotarMayorDelCiclo(ctx, raiz, mayor); err != nil && t.bitacora != nil {
+		// La vuelta nació y el mayor no lo supo: la próxima
+		// continuación reconcilia el -1 contra la cola.
+		t.bitacora.Aviso("ciclo: anotar la vuelta %d en el mayor: %v", siguiente, err)
+	}
 	if t.bitacora != nil {
 		t.bitacora.Evento("trabajo", fmt.Sprintf("ciclo «%s»: vuelta %d encolada", trabajo.Plan.Objetivo, trabajo.Vuelta+1))
 	}

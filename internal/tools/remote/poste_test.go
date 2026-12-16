@@ -40,7 +40,7 @@ func TestComponerPoste(t *testing.T) {
 }
 
 func TestInterpretarServiciosPosteCruzado(t *testing.T) {
-	salida := "active\nactive\nposte|running\njellyfin|running\nHEALTH|healthy\nMAIL|220 mail.penabarro.com ESMTP Haraka ready\n"
+	salida := "UNIDAD|docker|active\nUNIDAD|smbd|active\nposte|running\njellyfin|running\nHEALTH|healthy\nMAIL|220 mail.penabarro.com ESMTP Haraka ready\n"
 	lista := interpretarServicios(salida)
 	if lista[2].Nombre != "poste" || lista[2].Estado != "activo" || lista[2].Detalle != "sano por dentro · SMTP: 220 mail.penabarro.com ESMTP Haraka ready" {
 		t.Fatalf("poste cruzado en el pulso: %+v", lista[2])

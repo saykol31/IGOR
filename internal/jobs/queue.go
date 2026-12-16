@@ -23,6 +23,9 @@ type Cola struct {
 	memoria  *memory.Almacen
 	aviso    chan struct{}
 	avisador AvisadorTrabajos
+	// muAvisador guarda la fijación/lectura del avisador:
+	// se conecta tras el arranque, con la cola ya avisando.
+	muAvisador sync.RWMutex
 
 	mu     sync.Mutex
 	planes map[int64]Trabajo // vía rápida: nacidos en este proceso, por id de tarea
@@ -36,19 +39,52 @@ func NuevaCola(m *memory.Almacen) *Cola {
 // FijarAvisador conecta el anuncio de los cambios de estado de
 // las tareas (los acuses de estado). Sin avisador, los estados
 // cambian como siempre, en silencio.
-func (c *Cola) FijarAvisador(a AvisadorTrabajos) { c.avisador = a }
+func (c *Cola) FijarAvisador(a AvisadorTrabajos) {
+	c.muAvisador.Lock()
+	defer c.muAvisador.Unlock()
+	c.avisador = a
+}
 
 // avisar anuncia un cambio de estado si hay avisador.
 func (c *Cola) avisar(id int64, titulo, estado string) {
-	if c.avisador != nil {
-		c.avisador.AvisarTrabajo(id, titulo, estado)
+	c.muAvisador.RLock()
+	avisador := c.avisador
+	c.muAvisador.RUnlock()
+	if avisador != nil {
+		avisador.AvisarTrabajo(id, titulo, estado)
 	}
+}
+
+// sobreConVigilia es el sobre persistido con la marca de la
+// vigilia que parió el trabajo (bajas familia 9): la corrida
+// de una vigilia se reconoce por esta marca, no por el texto
+// del objetivo, que cualquiera puede escribir igual.
+type sobreConVigilia struct {
+	sobreTrabajo
+	Vigilia string `json:"vigilia,omitempty"`
 }
 
 // EncolarTrabajo registra el plan como tarea pendiente, guarda el
 // plan para su reclamo y despierta a los trabajadores.
 func (c *Cola) EncolarTrabajo(ctx context.Context, t Trabajo) (int64, error) {
-	sobre, err := json.Marshal(sobreTrabajo{Plan: t.Plan, Peticion: t.Peticion, Ciclo: t.Ciclo, Vuelta: t.Vuelta, CicloRaiz: t.CicloRaiz})
+	return c.encolarTrabajo(ctx, t, "")
+}
+
+// EncolarTrabajoVigilia encola la corrida de una vigilia con
+// su marca en el sobre: es la única vía que la marca, y un
+// trabajo corriente con el mismo objetivo no la lleva.
+func (c *Cola) EncolarTrabajoVigilia(ctx context.Context, t Trabajo, nombre string) (int64, error) {
+	if nombre == "" {
+		return 0, fmt.Errorf("encolar la corrida de una vigilia sin nombre")
+	}
+	return c.encolarTrabajo(ctx, t, nombre)
+}
+
+func (c *Cola) encolarTrabajo(ctx context.Context, t Trabajo, vigilia string) (int64, error) {
+	sobre, err := json.Marshal(sobreConVigilia{
+		sobreTrabajo: sobreTrabajo{Plan: t.Plan, Peticion: t.Peticion, Ciclo: t.Ciclo, Vuelta: t.Vuelta, CicloRaiz: t.CicloRaiz},
+		Vigilia:      vigilia,
+	})
 	if err != nil {
 		return 0, fmt.Errorf("persistir el plan: %w", err)
 	}
@@ -105,9 +141,19 @@ func (c *Cola) Reclamar(ctx context.Context) (Trabajo, bool, error) {
 			// huérfana va a fallo de Esequiel, como siempre.
 			var sobre sobreTrabajo
 			if cand.Plan == "" || json.Unmarshal([]byte(cand.Plan), &sobre) != nil {
-				_, _ = c.memoria.CambiarEstadoTarea(ctx, cand.ID,
+				hecho, err := c.memoria.CambiarEstadoTarea(ctx, cand.ID,
 					memory.TareaReclamada, memory.TareaEnEspera,
 					"tarea huérfana sin plan persistido: a fallo de Esequiel")
+				if err != nil {
+					// Sin aterrizar en en_espera no se anuncia
+					// esperando autorización y el error sale
+					// (bajas familia 5): la huérfana sigue
+					// reclamada y eso se dice, no se traga.
+					return Trabajo{}, false, fmt.Errorf("mover la tarea huérfana %d a en_espera: %w", cand.ID, err)
+				}
+				if !hecho {
+					return Trabajo{}, false, fmt.Errorf("mover la tarea huérfana %d a en_espera no se aplicó: ya no estaba reclamada", cand.ID)
+				}
 				c.avisar(cand.ID, cand.Titulo, EstadoEsperandoAutorizacion)
 				continue
 			}
@@ -214,32 +260,58 @@ func (c *Cola) Reanudar(ctx context.Context, id int64) error {
 }
 
 // TrabajoDeLaVigiliaDesde dice si la cola ya guarda una
-// tarea nacida de la vigilia nombrada en el objetivo,
+// tarea nacida de la vigilia de ese nombre — reconocida por
+// la marca del sobre, no por el objetivo (bajas familia 9) —,
 // creada desde el instante dado. Es la pieza con la que
 // una deuda de vigilia cuya confirmación se perdió en un
 // corte se reconoce como entregada, sin encolar una
 // copia (F).
-func (c *Cola) TrabajoDeLaVigiliaDesde(ctx context.Context, objetivo string, desde time.Time) (bool, error) {
-	for _, estado := range []string{
-		memory.TareaPendiente, memory.TareaReclamada, memory.TareaEnEspera,
-		memory.TareaVerificada, memory.TareaNoVerificable, memory.TareaFallida,
-	} {
-		tareas, err := c.memoria.TareasPorEstado(ctx, estado, 50)
-		if err != nil {
-			return false, err
-		}
-		for _, t := range tareas {
-			creada, err := time.Parse(time.RFC3339, t.Creada)
-			if err != nil || creada.Before(desde) {
-				continue
-			}
-			var sobre sobreTrabajo
-			if json.Unmarshal([]byte(t.Plan), &sobre) == nil && sobre.Peticion.Objetivo == objetivo {
-				return true, nil
-			}
+func (c *Cola) TrabajoDeLaVigiliaDesde(ctx context.Context, nombre string, desde time.Time) (bool, error) {
+	// Sin techo sobre las más viejas (alta 20): se mira todo
+	// lo creado desde la hora debida, en cualquier estado —
+	// la tarea nació, la deuda se entregó.
+	tareas, err := c.memoria.TareasCreadasDesde(ctx, desde)
+	if err != nil {
+		return false, err
+	}
+	if nombre == "" {
+		return false, nil
+	}
+	for _, t := range tareas {
+		var sobre sobreConVigilia
+		if json.Unmarshal([]byte(t.Plan), &sobre) == nil && sobre.Vigilia == nombre {
+			return true, nil
 		}
 	}
 	return false, nil
+}
+
+// vueltaYaEncolada busca en la cola la tarea de una vuelta del
+// ciclo (alta 19): el mayor puede guardar solo la intención
+// (-1) si el corte llegó entre encolar la vuelta y anotar su
+// id; la tarea misma, con su raíz y su número en el sobre, es
+// la prueba de que ya nació.
+func (c *Cola) vueltaYaEncolada(ctx context.Context, raiz int64, vuelta int) (int64, bool, error) {
+	raizTarea, err := c.memoria.ObtenerTarea(ctx, raiz)
+	if err != nil {
+		return 0, false, err
+	}
+	desde, err := time.Parse(time.RFC3339, raizTarea.Creada)
+	if err != nil {
+		desde = time.Time{}
+	}
+	tareas, err := c.memoria.TareasCreadasDesde(ctx, desde)
+	if err != nil {
+		return 0, false, err
+	}
+	for _, t := range tareas {
+		var sobre sobreTrabajo
+		if json.Unmarshal([]byte(t.Plan), &sobre) == nil &&
+			sobre.Ciclo && sobre.CicloRaiz == raiz && sobre.Vuelta == vuelta {
+			return t.ID, true, nil
+		}
+	}
+	return 0, false, nil
 }
 
 // Recuperar devuelve a la cola las tareas que un proceso
@@ -293,7 +365,12 @@ var ErrTareaNoDudosa = errors.New("la tarea no está en duda: no es no-verificab
 // esperaba, qué se vio — y que la tarea espera su fallo
 // sin repetir nada.
 func (c *Cola) AvisarPregunta(ctx context.Context, id int64, detalle string) {
-	if p, ok := c.avisador.(AvisadorPreguntas); ok {
+	// La lectura va con la misma llave que FijarAvisador
+	// (familia 8): sin ella corría contra la fijación.
+	c.muAvisador.RLock()
+	avisador := c.avisador
+	c.muAvisador.RUnlock()
+	if p, ok := avisador.(AvisadorPreguntas); ok {
 		p.AvisarPregunta(id, c.tituloDe(ctx, id), detalle)
 	}
 }
@@ -334,9 +411,31 @@ func (c *Cola) Resolver(ctx context.Context, id int64, confirmado bool) error {
 			dudoso = indice
 		}
 	}
+	if dudoso < 0 && pasosSinCorrer(t.Plan, pasos) > 0 {
+		// Sin paso en duda pero con pasos del plan sin
+		// correr: confirmar la duda no los ejecuta ni los
+		// verifica — la tarea vuelve a pendiente y
+		// continúa (medias repasada 2026-12-15).
+		hecho, err := c.memoria.CambiarEstadoTarea(ctx, id,
+			memory.TareaNoVerificable, memory.TareaPendiente,
+			"Esequiel confirmó la duda: la tarea continúa con los pasos que faltan")
+		if err != nil {
+			return err
+		}
+		if !hecho {
+			return ErrTareaNoDudosa
+		}
+		c.avisar(id, t.Titulo, EstadoEnCola)
+		select {
+		case c.aviso <- struct{}{}:
+		default:
+		}
+		return nil
+	}
 	if dudoso < 0 {
-		// Sin paso en duda: la duda era el objetivo; su
-		// palabra es el veredicto y la tarea se cierra.
+		// Sin paso en duda y sin pasos por correr: la duda
+		// era el objetivo; su palabra es el veredicto y la
+		// tarea se cierra.
 		hecho, err := c.memoria.CambiarEstadoTarea(ctx, id,
 			memory.TareaNoVerificable, memory.TareaVerificada,
 			"dada por verificada por Esequiel: su palabra cierra la duda")
@@ -367,4 +466,33 @@ func (c *Cola) Resolver(ctx context.Context, id int64, confirmado bool) error {
 	default:
 	}
 	return nil
+}
+
+// pasosSinCorrer cuenta los pasos del plan persistido que
+// no constan hechos ni saldados en el diario. Plan ilegible
+// o ausente: se devuelve -1 y el llamador no cierra por
+// esta vía... salvo que no haya plan que contar: sin pasos
+// declarados no hay nada sin correr (la duda del objetivo
+// entero, Z).
+func pasosSinCorrer(planJSON string, registrados map[int]memory.PasoRegistrado) int {
+	if planJSON == "" {
+		return 0
+	}
+	var envoltorio struct {
+		Plan planner.TareaPlan `json:"plan"`
+	}
+	if err := json.Unmarshal([]byte(planJSON), &envoltorio); err != nil {
+		// Formato sin envoltorio: el plan a secas.
+		if err := json.Unmarshal([]byte(planJSON), &envoltorio.Plan); err != nil {
+			return 1
+		}
+	}
+	sin := 0
+	for i := range envoltorio.Plan.Pasos {
+		reg, ok := registrados[i]
+		if !ok || (reg.Estado != memory.PasoHecho && reg.Estado != memory.PasoSaldado) {
+			sin++
+		}
+	}
+	return sin
 }

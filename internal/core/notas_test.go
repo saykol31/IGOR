@@ -114,3 +114,36 @@ func TestNotaEntraEnLaVentanaComoNota(t *testing.T) {
 		t.Fatalf("la nota debía entrar en la memoria recuperada con su clase:\n%s", falso.sistema)
 	}
 }
+
+func TestNotaDeClaudeNoSeAtribuyeAEsequiel(t *testing.T) {
+	c := coordinadorConNotas(t, nil)
+	resp, err := c.responder(context.Background(),
+		Peticion{Canal: "api", Quien: contrato.QuienMuse}, 0,
+		"Anota: dato dictado por Muse.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(resp, "(de Muse): dato dictado por Muse") ||
+		strings.Contains(resp, "(de Esequiel)") {
+		t.Fatalf("atribución falsa: %q", resp)
+	}
+}
+
+func TestNotaSinIdentidadNoSeGuarda(t *testing.T) {
+	c := coordinadorConNotas(t, nil)
+	resp, err := c.responder(context.Background(),
+		Peticion{Canal: "api", Quien: "desconocido"}, 0,
+		"Anota: dato sin dueño.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(resp, "Anotado.") {
+		t.Fatalf("sin identidad no hay nota: %q", resp)
+	}
+	res, _ := c.memoria.Buscar(context.Background(), "dueño", 5)
+	for _, r := range res {
+		if r.Clase == "nota" {
+			t.Fatalf("nota guardada sin identidad: %+v", res)
+		}
+	}
+}

@@ -10,35 +10,49 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"igor/internal/utilidades"
 )
 
 // FijarDiario fija la carpeta del diario Markdown (DAILY/):
 // cada hecho nuevo se anota en el archivo de su día.
-func (a *Almacen) FijarDiario(dir string) { a.dirDiario = dir }
+func (a *Almacen) FijarDiario(dir string) {
+	a.muDiario.Lock()
+	defer a.muDiario.Unlock()
+	a.dirDiario = dir
+}
+
+// carpetaDiario devuelve la carpeta fijada, bajo llave.
+func (a *Almacen) carpetaDiario() string {
+	a.muDiario.RLock()
+	defer a.muDiario.RUnlock()
+	return a.dirDiario
+}
 
 // anotarEnDiario añade un hecho nuevo al archivo del día. Lo
 // llama la escritora desde Aprender, solo para hechos que
 // acaban de nacer. Un fallo del espejo no tumba el hecho: la
 // base ya lo guarda, y el diario es su reflejo, no su dueño.
 func (a *Almacen) anotarEnDiario(tema, hecho, fuente string) {
-	if a.dirDiario == "" {
+	dirDiario := a.carpetaDiario()
+	if dirDiario == "" {
 		return
 	}
 	instante := time.Now().UTC()
-	if err := os.MkdirAll(a.dirDiario, 0o755); err != nil {
+	if err := utilidades.AsegurarDirectorioPrivado(dirDiario); err != nil {
 		return
 	}
-	linea := "- " + instante.Format("15:04") + " · " + tema + " — " + hecho
+	// Una sola viñeta por hecho: un salto en el tema o el
+	// hecho no inyecta viñetas nuevas en el diario (que al
+	// reimportar serían hechos forjados).
+	linea := "- " + instante.Format("15:04") + " · " +
+		utilidades.SanearUnaLinea(tema) + " — " +
+		utilidades.SanearUnaLinea(hecho)
 	if fuente != "" {
-		linea += " (fuente: " + fuente + ")"
+		linea += " (fuente: " + utilidades.SanearUnaLinea(fuente) + ")"
 	}
-	ruta := filepath.Join(a.dirDiario, instante.Format("2006-01-02")+".md")
-	f, err := os.OpenFile(ruta, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	if err != nil {
-		return
-	}
-	defer f.Close()
-	_, _ = f.WriteString(linea + "\n")
+	ruta := filepath.Join(dirDiario, instante.Format("2006-01-02")+".md")
+	_ = utilidades.AgregarDurable(ruta, []byte(linea), 0o640)
 }
 
 // ImportarMD aprende las líneas-viñeta (las que empiezan por

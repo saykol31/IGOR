@@ -23,7 +23,7 @@ func TestEscritoraUnicaConcurrente(t *testing.T) {
 	}
 	wg.Wait()
 	var n int
-	if err := a.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM operations`).Scan(&n); err != nil {
+	if err := a.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM operations`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	if n != 20 {

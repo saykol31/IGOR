@@ -39,7 +39,7 @@ func TestComponerNwaku(t *testing.T) {
 }
 
 func TestInterpretarServiciosNodoCompuesto(t *testing.T) {
-	salida := "active\nactive\nposte|running\njellyfin|running\nnwaku-casa|running\nWAKU|{\"nodeHealth\":\"Ready\",\"protocolsHealth\":[]}\nINFO|tcp/60000\n"
+	salida := "UNIDAD|docker|active\nUNIDAD|smbd|active\nposte|running\njellyfin|running\nnwaku-casa|running\nWAKU|{\"nodeHealth\":\"Ready\",\"protocolsHealth\":[]}\nINFO|tcp/60000\n"
 	lista := interpretarServicios(salida)
 	for _, s := range lista {
 		if s.Nombre == "nwaku" {

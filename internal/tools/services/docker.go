@@ -4,16 +4,22 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os/exec"
 	"strings"
 	"time"
 )
 
-// Contenedor resume un contenedor de Docker.
+// Contenedor resume un contenedor de Docker. Estado es el de
+// máquina de Docker (running, exited, ...), el que otros
+// pueden comparar; Detalle guarda el texto humano de Status
+// («Up 2 hours (healthy)»), que es para leer, no para parsear
+// (bajas familia 6).
 type Contenedor struct {
-	Nombre string `json:"nombre"`
-	Imagen string `json:"imagen"`
-	Estado string `json:"estado"`
+	Nombre  string `json:"nombre"`
+	Imagen  string `json:"imagen"`
+	Estado  string `json:"estado"`
+	Detalle string `json:"detalle,omitempty"`
 }
 
 // lineaDocker es el JSON que docker ps emite por contenedor.
@@ -36,20 +42,40 @@ func Contenedores(ctx context.Context) ([]Contenedor, error) {
 	if err != nil {
 		return nil, err
 	}
-	var contenedores []Contenedor
+	return parsearContenedores(salida)
+}
+
+// estadosDocker son los State que Docker emite; cualquier otro
+// se declara desconocido en vez de reenviarse crudo.
+var estadosDocker = map[string]bool{
+	"created": true, "running": true, "paused": true,
+	"restarting": true, "removing": true, "exited": true, "dead": true,
+}
+
+// parsearContenedores interpreta la salida de docker ps. Una
+// línea ilegible es error, no un contenedor que desaparece de
+// la cuenta en silencio (bajas familia 6): con la línea saltada
+// el resto podía salir «todos en pie» faltando el caído.
+func parsearContenedores(salida []byte) ([]Contenedor, error) {
+	contenedores := []Contenedor{}
 	for _, linea := range strings.Split(strings.TrimSpace(string(salida)), "\n") {
 		if linea == "" {
 			continue
 		}
 		var l lineaDocker
 		if err := json.Unmarshal([]byte(linea), &l); err != nil {
-			continue
+			return nil, fmt.Errorf("línea de docker ps ilegible: %w", err)
 		}
-		estado := l.State
-		if l.Status != "" {
-			estado = l.Status
+		if l.Names == "" || l.State == "" {
+			return nil, fmt.Errorf("línea de docker ps sin nombre o estado: %q", linea)
 		}
-		contenedores = append(contenedores, Contenedor{Nombre: l.Names, Imagen: l.Image, Estado: estado})
+		estado := strings.ToLower(l.State)
+		if !estadosDocker[estado] {
+			estado = "desconocido"
+		}
+		contenedores = append(contenedores, Contenedor{
+			Nombre: l.Names, Imagen: l.Image, Estado: estado, Detalle: l.Status,
+		})
 	}
 	return contenedores, nil
 }

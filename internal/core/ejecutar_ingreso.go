@@ -31,12 +31,20 @@ func (c *Coordinador) EjecutarIngreso(ctx context.Context) error {
 	if c.brazo == nil {
 		return fmt.Errorf("sin brazo configurado")
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	c.mu.Lock()
+	if c.ingresoCerrado {
+		c.mu.Unlock()
+		return fmt.Errorf("Igor se está apagando: no lanzo una corrida nueva")
+	}
 	if c.corridaFotos {
 		c.mu.Unlock()
 		return ErrCorridaEnCurso
 	}
 	c.corridaFotos = true
+	c.corridaWG.Add(1)
 	// La corrida nace con su freno (C-03): un contexto propio
 	// que CancelarIngreso puede cancelar. Ya no cuelga de un
 	// Background sin dueño hasta que un plazo la cierre.
@@ -60,11 +68,33 @@ func (c *Coordinador) EjecutarIngreso(ctx context.Context) error {
 
 	// La mano pudo lanzarse por otra vía (a mano, por
 	// terminal): si ya corre, esta orden no la pisa.
-	if corriendo, err := c.brazo.RecolectorCorriendo(ctx, true); err == nil && corriendo {
+	corriendo, err := c.brazo.RecolectorCorriendo(ctx, true)
+	if err != nil {
+		c.finCorrida()
+		return fmt.Errorf("no pude comprobar si la mano ya corría, no lanzo a ciegas: %w", err)
+	}
+	if corriendo {
 		c.finCorrida()
 		return ErrCorridaEnCurso
 	}
-	if err := c.brazo.LanzarIngreso(ctx); err != nil {
+	// Cancelar antes de lanzar impide lanzar (medias
+	// repasada): la orden cancelada o la corrida frenada
+	// durante las comprobaciones no lanzan la mano. El
+	// lanzamiento mismo cuelga de los dos frenos.
+	if err := ctx.Err(); err != nil {
+		c.finCorrida()
+		return err
+	}
+	if err := ctxCorrida.Err(); err != nil {
+		c.finCorrida()
+		return err
+	}
+	ctxLanzar, cancelarLanzar := context.WithCancel(ctx)
+	parar := context.AfterFunc(ctxCorrida, cancelarLanzar)
+	err = c.brazo.LanzarIngreso(ctxLanzar)
+	parar()
+	cancelarLanzar()
+	if err != nil {
 		c.finCorrida()
 		return err
 	}
@@ -80,9 +110,29 @@ func (c *Coordinador) EjecutarIngreso(ctx context.Context) error {
 
 func (c *Coordinador) finCorrida() {
 	c.mu.Lock()
+	if !c.corridaFotos {
+		c.mu.Unlock()
+		return
+	}
 	c.corridaFotos = false
 	c.cancelarCorrida = nil
 	c.mu.Unlock()
+	c.corridaWG.Done()
+}
+
+// DetenerIngreso es el apagado de la corrida (medias
+// repasada): ninguna corrida nueva nace, la viva se cancela
+// y se la espera entera — lanzamiento incluido — antes de
+// cerrar la memoria bajo sus pies.
+func (c *Coordinador) DetenerIngreso() {
+	c.mu.Lock()
+	c.ingresoCerrado = true
+	cancelar := c.cancelarCorrida
+	c.mu.Unlock()
+	if cancelar != nil {
+		cancelar()
+	}
+	c.corridaWG.Wait()
 }
 
 // CancelarIngreso detiene la corrida de fotos en curso
@@ -127,6 +177,10 @@ func (c *Coordinador) cicloIngreso(ctx context.Context, previo string, previoOK 
 		c.avisarFalloCiclo("El ingreso no cerró en 3 horas; la mano puede seguir en la Legion y su cuenta llegará en el ingreso que deje escrito.")
 		return
 	}
+	if ctx.Err() != nil {
+		c.avisarCancelada()
+		return
+	}
 	if err := c.brazo.LanzarInventarioFotos(ctx); err != nil {
 		c.avisarFalloCiclo("El ingreso terminó pero el inventario posterior no se pudo lanzar: " + err.Error())
 		return
@@ -142,8 +196,12 @@ func (c *Coordinador) cicloIngreso(ctx context.Context, previo string, previoOK 
 		c.avisarFalloCiclo("El inventario posterior al ingreso no cerró en 45 minutos.")
 		return
 	}
-	_, _ = c.ProcesarIngresos(ctx)
-	_, _ = c.ProcesarInventarios(ctx)
+	if _, err := c.ProcesarIngresos(ctx); err != nil {
+		c.avisarFalloCiclo("El ingreso terminó pero procesarlo falló: " + err.Error())
+	}
+	if _, err := c.ProcesarInventarios(ctx); err != nil {
+		c.avisarFalloCiclo("El inventario posterior terminó pero procesarlo falló: " + err.Error())
+	}
 	c.presentarCiclo(ctx, previo, previoOK)
 }
 
@@ -263,12 +321,18 @@ func resolverCuenta(problemaEnlace string, invListados, hayAnterior, hayPosterio
 // y la evidencia que falta se dice, no se disfraza (C-02).
 func (c *Coordinador) presentarCiclo(ctx context.Context, previo string, previoOK bool) {
 	nombresIng, err := c.brazo.ListarIngresos(ctx)
-	if err != nil || len(nombresIng) == 0 {
+	if err != nil {
+		c.avisarFalloCiclo("No pude listar los ingresos para presentar la cuenta: " + err.Error())
+		return
+	}
+	if len(nombresIng) == 0 {
+		c.avisarFalloCiclo("La corrida cerró sin dejar ingreso en el disco: no hay cuenta que presentar.")
 		return
 	}
 	ultimo := nombresIng[len(nombresIng)-1]
 	ing, err := c.brazo.LeerIngreso(ctx, ultimo)
 	if err != nil {
+		c.avisarFalloCiclo("No pude leer el ingreso " + ultimo + " para presentar la cuenta: " + err.Error())
 		return
 	}
 	detalle := fmt.Sprintf("%d subidas, %d ya estaban, %d fallidas",

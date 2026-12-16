@@ -20,8 +20,9 @@ type ConteoClase struct {
 // sin registro (las copias pegadas a mano) y la clasificación
 // de lo registrado con los ojos del propio Immich.
 type InventarioFotos struct {
-	Fecha   string `json:"fecha"`   // RFC 3339, la hora real de la corrida
-	Maquina string `json:"maquina"` // quién la tomó
+	Version int    `json:"version,omitempty"` // ver VersionContrato
+	Fecha   string `json:"fecha"`             // RFC 3339, la hora real de la corrida
+	Maquina string `json:"maquina"`           // quién la tomó
 
 	Registradas  int    `json:"registradas"` // activos vivos en la base de Immich
 	EnDisco      int    `json:"en_disco"`    // archivos en la carpeta library/
@@ -47,6 +48,12 @@ type InventarioFotos struct {
 	// Candidatas a trash, y solo con la orden de Esequiel.
 	Raras      int    `json:"raras"`
 	RarasBytes uint64 `json:"raras_bytes"`
+	// SinHash: huérfanas foto/video cuyo hash no se pudo
+	// leer. No son únicas demostradas ni candidatas a nada:
+	// sin hash no se afirma que Immich no las tenga
+	// (medias repasada 2026-12-15).
+	SinHash      int    `json:"sin_hash,omitempty"`
+	SinHashBytes uint64 `json:"sin_hash_bytes,omitempty"`
 
 	// Clases cuenta las REGISTRADAS por clase según los
 	// ojos de Immich (rostros, OCR) y la regla de capturas.

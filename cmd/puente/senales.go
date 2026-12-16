@@ -14,6 +14,7 @@ import (
 	"bufio"
 	"crypto/rand"
 	"crypto/sha1"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/binary"
 	"fmt"
@@ -21,11 +22,52 @@ import (
 	"net"
 	"net/url"
 	"strings"
+	"time"
 )
 
 // topeMarco acota un mensaje de señales: el node.login con sus settings
 // es lo más grande que cruza, y queda muy por debajo de este techo.
 const topeMarco = 32 << 20
+
+// Plazos de los WebSockets del puente (medias repasada
+// 2026-12-15): marcar y apretón vencen; la escritura
+// también. La lectura de señales NO lleva plazo: el
+// servidor no responde pings y el silencio puede ser
+// legítimo.
+var (
+	plazoMarcar   = 10 * time.Second
+	plazoApreton  = 15 * time.Second
+	plazoEscribir = 15 * time.Second
+	// plazoLecturaIgor: Igor pinga cada minuto; tres
+	// minutos sin ningún marco es conexión muerta.
+	plazoLecturaIgor = 3 * time.Minute
+)
+
+// marcarWS abre el socket según el esquema: ws/http en
+// claro, wss/https con TLS de verdad — antes un https
+// marcaba en plano y la llave de Igor viajaba en claro —
+// y cualquier otro esquema se rechaza.
+func marcarWS(u *url.URL) (net.Conn, error) {
+	host := u.Host
+	switch u.Scheme {
+	case "ws", "http":
+		if u.Port() == "" {
+			host = net.JoinHostPort(u.Hostname(), "80")
+		}
+		return net.DialTimeout("tcp", host, plazoMarcar)
+	case "wss", "https":
+		if u.Port() == "" {
+			host = net.JoinHostPort(u.Hostname(), "443")
+		}
+		d := &tls.Dialer{
+			NetDialer: &net.Dialer{Timeout: plazoMarcar},
+			Config:    &tls.Config{ServerName: u.Hostname(), MinVersion: tls.VersionTLS12},
+		}
+		return d.Dial("tcp", host)
+	default:
+		return nil, fmt.Errorf("esquema %q no es de WebSocket", u.Scheme)
+	}
+}
 
 type conexionSenales struct {
 	conn     net.Conn
@@ -37,20 +79,23 @@ func conectarSenales(direccion string) (*conexionSenales, error) {
 	if err != nil {
 		return nil, fmt.Errorf("dirección de señales ilegible: %w", err)
 	}
-	conn, err := net.Dial("tcp", u.Host)
+	conn, err := marcarWS(u)
 	if err != nil {
 		return nil, fmt.Errorf("conectando las señales: %w", err)
 	}
 	lector := bufio.NewReader(conn)
+	_ = conn.SetDeadline(time.Now().Add(plazoApreton))
 	if err := apretónDeManos(conn, lector, u); err != nil {
 		conn.Close()
 		return nil, err
 	}
+	_ = conn.SetDeadline(time.Time{})
 	c := &conexionSenales{conn: conn, mensajes: make(chan []byte, 16)}
 	go func() {
 		defer close(c.mensajes)
 		for {
 			carga, err := leerMensaje(lector, func(marco []byte) error {
+				_ = conn.SetWriteDeadline(time.Now().Add(plazoEscribir))
 				_, err := conn.Write(marco)
 				return err
 			})
@@ -75,29 +120,77 @@ func apretónDeManos(conn net.Conn, lector *bufio.Reader, u *url.URL) error {
 	clave := base64.StdEncoding.EncodeToString(semilla[:])
 	ruta := u.RequestURI()
 	fmt.Fprintf(conn, "GET %s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n", ruta, u.Host, clave)
+	return verificarRespuestaApreton(lector, clave, "")
+}
 
-	estado, err := lector.ReadString('\n')
-	if err != nil {
-		return fmt.Errorf("sin respuesta al abrir el WebSocket: %w", err)
-	}
-	if !strings.Contains(estado, "101") {
-		return fmt.Errorf("el WebSocket no se abrió: %s", strings.TrimSpace(estado))
-	}
-	suma := sha1.Sum([]byte(clave + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
-	esperado := base64.StdEncoding.EncodeToString(suma[:])
+// techoCabecerasApreton acota la respuesta HTTP del apretón
+// (línea de estado más cabeceras): un servidor desbocado o
+// suplantado no mete memoria sin cota antes del primer marco
+// (bajas familia 9).
+const techoCabecerasApreton = 64 << 10
+
+// leerLineaConTecho lee una línea sin pasar el techo: ReadSlice
+// entrega trozos y el corte llega antes de acumular de más.
+func leerLineaConTecho(lector *bufio.Reader, techo int) (string, error) {
+	var linea []byte
 	for {
-		linea, err := lector.ReadString('\n')
+		trozo, err := lector.ReadSlice('\n')
+		linea = append(linea, trozo...)
+		if len(linea) > techo {
+			return "", fmt.Errorf("línea de cabecera pasa el techo de %d bytes", techo)
+		}
+		if err == bufio.ErrBufferFull {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		return string(linea), nil
+	}
+}
+
+// verificarRespuestaApreton exige la apertura exacta: línea de
+// estado HTTP/1.1 101 al inicio (un «101» suelto en el texto de
+// un 200 no abre nada), Sec-WebSocket-Accept presente y exacto
+// contra la clave enviada (ausente no pasa) y cabeceras bajo
+// techo. quien nombra el canal en los errores ("" o " de Igor").
+func verificarRespuestaApreton(lector *bufio.Reader, claveWS, quien string) error {
+	estado, err := leerLineaConTecho(lector, techoCabecerasApreton)
+	if err != nil {
+		return fmt.Errorf("sin respuesta al abrir el WebSocket%s: %w", quien, err)
+	}
+	recortado := strings.TrimRight(estado, "\r\n")
+	if recortado != "HTTP/1.1 101" && !strings.HasPrefix(recortado, "HTTP/1.1 101 ") {
+		return fmt.Errorf("el WebSocket%s no se abrió: %s", quien, strings.TrimSpace(estado))
+	}
+	suma := sha1.Sum([]byte(claveWS + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
+	esperado := base64.StdEncoding.EncodeToString(suma[:])
+	total := len(estado)
+	visto := false
+	for {
+		linea, err := leerLineaConTecho(lector, techoCabecerasApreton)
 		if err != nil {
 			return err
 		}
-		if linea == "\r\n" {
-			return nil
+		total += len(linea)
+		if total > techoCabecerasApreton {
+			return fmt.Errorf("cabeceras del apretón%s pasan el techo de %d bytes", quien, techoCabecerasApreton)
 		}
-		if strings.HasPrefix(strings.ToLower(linea), "sec-websocket-accept:") &&
-			!strings.Contains(linea, esperado) {
-			return fmt.Errorf("Sec-WebSocket-Accept no coincide")
+		if linea == "\r\n" || linea == "\n" {
+			break
+		}
+		nombre, valor, ok := strings.Cut(linea, ":")
+		if ok && strings.EqualFold(strings.TrimSpace(nombre), "Sec-WebSocket-Accept") {
+			if strings.TrimSpace(valor) != esperado {
+				return fmt.Errorf("Sec-WebSocket-Accept%s no coincide", quien)
+			}
+			visto = true
 		}
 	}
+	if !visto {
+		return fmt.Errorf("sin Sec-WebSocket-Accept%s en el apretón", quien)
+	}
+	return nil
 }
 
 // leerMarco lee un marco WebSocket: (fin, opcode, carga).
@@ -108,13 +201,23 @@ func leerMarco(r *bufio.Reader) (bool, byte, []byte, error) {
 		return false, 0, nil, err
 	}
 	fin := cab&0x80 != 0
+	if cab&0x70 != 0 {
+		// Sin extensiones negociadas, los bits reservados
+		// deben venir a cero, igual que en la api.
+		return false, 0, nil, fmt.Errorf("bits reservados sin extensión negociada")
+	}
 	op := cab & 0x0F
 
 	b, err := r.ReadByte()
 	if err != nil {
 		return false, 0, nil, err
 	}
-	enmascarado := b&0x80 != 0
+	if b&0x80 != 0 {
+		// RFC 6455 §5.1: el servidor nunca enmascara. Este
+		// lector es cliente; un marco enmascarado es violación
+		// de protocolo (en la api, que lee clientes, es al revés).
+		return false, 0, nil, fmt.Errorf("marco de servidor enmascarado")
+	}
 	largo := uint64(b & 0x7F)
 	switch largo {
 	case 126:
@@ -133,20 +236,9 @@ func leerMarco(r *bufio.Reader) (bool, byte, []byte, error) {
 	if largo > topeMarco {
 		return false, 0, nil, fmt.Errorf("marco de señales demasiado grande: %d bytes", largo)
 	}
-	var mascara [4]byte
-	if enmascarado {
-		if _, err := io.ReadFull(r, mascara[:]); err != nil {
-			return false, 0, nil, err
-		}
-	}
 	carga := make([]byte, largo)
 	if _, err := io.ReadFull(r, carga); err != nil {
 		return false, 0, nil, err
-	}
-	if enmascarado {
-		for i := range carga {
-			carga[i] ^= mascara[i%4]
-		}
 	}
 	return fin, op, carga, nil
 }
@@ -155,9 +247,21 @@ func leerMarco(r *bufio.Reader) (bool, byte, []byte, error) {
 // fragmentado) y lo devuelve. Los ping se contestan con pong a través de
 // escribir; un marco de cierre termina con error de fin.
 func leerMensaje(r *bufio.Reader, escribir func([]byte) error) ([]byte, error) {
+	return leerMensajeRenovando(r, escribir, nil)
+}
+
+// leerMensajeRenovando es leerMensaje llamando a renovar
+// tras cada marco leído (ping incluido): la costura de
+// Igor renueva así su plazo de lectura, porque el servidor
+// pinga cada minuto y una conexión sana en reposo no debe
+// morir por silencio de datos (medias repasada).
+func leerMensajeRenovando(r *bufio.Reader, escribir func([]byte) error, renovar func()) ([]byte, error) {
 	var junto []byte
 	for {
 		fin, op, carga, err := leerMarco(r)
+		if err == nil && renovar != nil {
+			renovar()
+		}
 		if err != nil {
 			return nil, err
 		}

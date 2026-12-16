@@ -32,3 +32,12 @@ SMART FAILED actuar; sectores pendientes vigilar, y actuar si
 suben entre corridas; reasignados al alza vigilar; disco a más de
 50 °C vigilar; servicio caído vigilar. Primero la diferencia,
 después el número.
+
+
+> 2026-12-15: rebanada utilidades — itoa a mano sustituido por strconv y guardas getenv/contiene unidas en internal/utilidades; conducta igual.
+
+Medias repasada 2026-12-15: el contrato acepta el estado «degradado» en servicios de la instantánea.
+
+> 2026-12-15 (rebanada 8 de bajas, familia 6 sondas/métricas): la sonda declara el hueco en vez de inventar el cero — duplicados y degradado no cuentan como fallo ni recuperación, Jellyfin activo exige cuerpo Healthy, unidad inexistente no es inactiva, SMART sin veredicto no es FAILED, available_spare se guarda y alerta bajo, lo no medido no se imprime como 0, correo/servicios contradictorios salen desconocidos declarados y el parcial bueno no se tira por el hueco.
+
+> 2026-12-15 (rebanada 10 de bajas, familia 9 puente/jobs/scheduler/CLI): la instantánea declara el recorte del diario — si había más de 50 líneas en la ventana, la primera línea lo dice; no es el total.

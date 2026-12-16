@@ -6,9 +6,11 @@ package core
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // Presupuesto de la ventana: la arena de 4.096 tokens con dueño y
@@ -80,20 +82,43 @@ func Cargar(baseDir string) (*Config, error) {
 	}
 	// Las llaves: primero el entorno, después el archivo local;
 	// cada identidad se resuelve por separado.
-	cfg.APIKeyEsequiel = os.Getenv("IGOR_API_KEY_ESEQUIEL")
-	cfg.APIKeyClaude = os.Getenv("IGOR_API_KEY_CLAUDE")
+	cfg.APIKeyEsequiel = strings.TrimSpace(os.Getenv("IGOR_API_KEY_ESEQUIEL"))
+	cfg.APIKeyClaude = strings.TrimSpace(os.Getenv("IGOR_API_KEY_CLAUDE"))
 	if cfg.APIKeyEsequiel == "" || cfg.APIKeyClaude == "" {
-		if crudoLocal, err := os.ReadFile(filepath.Join(baseDir, "config.local.json")); err == nil {
-			var local configLocal
-			if err := json.Unmarshal(crudoLocal, &local); err == nil {
-				if cfg.APIKeyEsequiel == "" {
-					cfg.APIKeyEsequiel = local.APIKeyEsequiel
-				}
-				if cfg.APIKeyClaude == "" {
-					cfg.APIKeyClaude = local.APIKeyClaude
-				}
+		rutaLocal := filepath.Join(baseDir, "config.local.json")
+		// El archivo de llaves no vive legible por todos: si
+		// nació flojo (644) se aprieta a 600 antes de leerlo,
+		// no se acepta en silencio (bajas familia 1).
+		if info, err := os.Stat(rutaLocal); err == nil &&
+			info.Mode().Perm()&0o077 != 0 {
+			if err := os.Chmod(rutaLocal, 0o600); err != nil {
+				return nil, fmt.Errorf("apretar config.local.json a 600: %w", err)
 			}
 		}
+		crudoLocal, err := os.ReadFile(rutaLocal)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			// Sin archivo local, las llaves quedan como estén:
+			// la API se negará a servir sin ellas, en voz alta.
+		case err != nil:
+			return nil, fmt.Errorf("leer config.local.json: %w", err)
+		default:
+			var local configLocal
+			if err := json.Unmarshal(crudoLocal, &local); err != nil {
+				return nil, fmt.Errorf("interpretar config.local.json: %w", err)
+			}
+			if cfg.APIKeyEsequiel == "" {
+				cfg.APIKeyEsequiel = strings.TrimSpace(local.APIKeyEsequiel)
+			}
+			if cfg.APIKeyClaude == "" {
+				cfg.APIKeyClaude = strings.TrimSpace(local.APIKeyClaude)
+			}
+		}
+	}
+	// Llaves iguales colapsan Muse en Esequiel: identidad
+	// ambigua no arranca (repasada 2026-12-15).
+	if cfg.APIKeyEsequiel != "" && cfg.APIKeyEsequiel == cfg.APIKeyClaude {
+		return nil, fmt.Errorf("las llaves de Esequiel y Muse son iguales: cada identidad necesita la suya")
 	}
 	return &cfg, nil
 }

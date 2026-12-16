@@ -9,6 +9,7 @@ package core
 
 import (
 	"context"
+	"net"
 	"strings"
 )
 
@@ -20,7 +21,12 @@ func preguntaDeTunel(minusculas string) bool {
 	if !strings.Contains(minusculas, "qbittorrent") {
 		return false
 	}
-	for _, palabra := range []string{"ip", "sale", "salida", "túnel", "tunel"} {
+	// «ip» solo entera: «tipo» y «equipo» la llevan dentro
+	// y no preguntan por la salida (bajas familia 2).
+	if contienePalabra(minusculas, "ip") {
+		return true
+	}
+	for _, palabra := range []string{"sale", "salida", "túnel", "tunel"} {
 		if strings.Contains(minusculas, palabra) {
 			return true
 		}
@@ -38,9 +44,34 @@ func (c *Coordinador) respuestaDeTunel(ctx context.Context) string {
 	}
 	for _, servicio := range c.brazo.ServiciosConVeredicto(ctx) {
 		if servicio.Nombre == "qbittorrent" {
-			return "qBittorrent sale por el túnel Proton, dentro de Gluetun en la Legion: " +
+			if servicio.Estado != "activo" {
+				return "qBittorrent está " + servicio.Estado + ": " + servicio.Detalle +
+					". No afirmo salida por el túnel."
+			}
+			// Activo sin IP en el detalle no es salida
+			// medida: el hueco se dice, no se afirma
+			// Proton por el estado solo.
+			if ipEnDetalle(servicio.Detalle) == "" {
+				return "qBittorrent se dice activo, pero la sonda no trajo IP de salida medida (" +
+					servicio.Detalle + "); no afirmo salida por el túnel."
+			}
+			return "qBittorrent sale por el túnel de Gluetun en la Legion (configurado con Proton), IP medida en la sonda: " +
 				servicio.Detalle + "."
 		}
 	}
 	return "La sonda de servicios no devolvió el veredicto de qBittorrent; no recito una IP de memoria."
+}
+
+// ipEnDetalle busca una IP parseable entre las palabras del
+// detalle de la sonda; sin IP no hay salida medida que decir.
+func ipEnDetalle(detalle string) string {
+	for _, palabra := range strings.FieldsFunc(detalle, func(r rune) bool {
+		return r == ' ' || r == '·' || r == ':' || r == ';' || r == ',' ||
+			r == '(' || r == ')' || r == '\t' || r == '\n'
+	}) {
+		if ip := net.ParseIP(strings.Trim(palabra, ".")); ip != nil {
+			return ip.String()
+		}
+	}
+	return ""
 }

@@ -10,6 +10,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 
 	"igor/internal/monitor"
@@ -40,6 +41,9 @@ func (c *Coordinador) ProcesarCenso(ctx context.Context) (int, error) {
 	if len(nombres) == 0 {
 		return 0, nil
 	}
+	// El más nuevo manda, no el último de la lista tal
+	// como el brazo la devolvió (medias repasada).
+	sort.Strings(nombres)
 	nuevo := nombres[len(nombres)-1]
 	censo, err := c.brazo.LeerCenso(ctx, nuevo)
 	if err != nil {
@@ -47,6 +51,7 @@ func (c *Coordinador) ProcesarCenso(ctx context.Context) (int, error) {
 	}
 	if err := c.memoria.FijarEstado(ctx, "censo", remote.ResumenCenso(censo)); err != nil {
 		c.log.Error("coordinador: fijar el parte del censo %s: %v", nuevo, err)
+		return 0, err
 	}
 	return 1, nil
 }
@@ -73,7 +78,10 @@ func (c *Coordinador) estadoDeCenso(ctx context.Context) (string, error) {
 func preguntaDeCenso(minusculas string) bool {
 	presencia := []string{"inactiv", "activ", "conectad", "apagad",
 		"en línea", "en linea", "presentes", "respondieron", "barrido"}
-	if strings.Contains(minusculas, "red") || strings.Contains(minusculas, "censo") {
+	// «red» solo entera (o su plural): «credencial» y
+	// «pared» la llevan dentro y no nombran la red
+	// (bajas familia 2, 2026-12-15).
+	if contienePalabra(minusculas, "red", "redes", "censo", "censos") {
 		for _, p := range presencia {
 			if strings.Contains(minusculas, p) {
 				return true
@@ -106,24 +114,43 @@ func (c *Coordinador) ProcesarCensos(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	sort.Strings(nombres)
 	procesados := 0
 	for _, nombre := range nombres {
+		// Dedup C-01 (rebanada 3 medias): lo ya procesado
+		// no se reavisa; la marca va tras avisar. Si no se
+		// puede saber si ya se procesó, no se reavisa a
+		// ciegas: se declara y se salta.
+		ya, err := c.memoria.YaProcesado(ctx, "censo", nombre)
+		if err != nil {
+			c.log.Aviso("coordinador: no sé si el censo %s ya se procesó: %v", nombre, err)
+			continue
+		}
+		if ya {
+			continue
+		}
 		censo, err := c.brazo.LeerCenso(ctx, nombre)
 		if err != nil {
 			c.log.Aviso("coordinador: censo %s ilegible: %v", nombre, err)
 			continue
 		}
 		resumen := remote.ResumenCenso(censo)
-		_ = c.memoria.Aprender(ctx, "red", resumen, "censo")
-		if c.avisador != nil {
-			c.avisador.Avisar(monitor.Alerta{
-				Nivel:  monitor.NivelInfo,
-				Titulo: "Censo de red listo",
-				Detalle: fmt.Sprintf("%d dispositivos respondieron en %s",
-					censo.Total, censo.Red),
-			})
+		if err := c.memoria.Aprender(ctx, "red", resumen, "censo"); err != nil {
+			// Sin aprender no hay marca: marcar procesado
+			// lo que no aterrizó lo perdía para siempre.
+			c.log.Error("coordinador: aprender el censo %s: %v; no se marca procesado", nombre, err)
+			continue
 		}
+		c.avisar(monitor.Alerta{
+			Nivel:  monitor.NivelInfo,
+			Titulo: "Censo de red listo",
+			Detalle: fmt.Sprintf("%d dispositivos respondieron en %s",
+				censo.Total, censo.Red),
+		})
 		c.log.Evento("censo", "procesado el del "+censo.Fecha)
+		if err := c.memoria.MarcarProcesado(ctx, "censo", nombre); err != nil {
+			c.log.Error("coordinador: marcar procesado el censo %s: %v", nombre, err)
+		}
 		procesados++
 	}
 	return procesados, nil

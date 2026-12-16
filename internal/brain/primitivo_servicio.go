@@ -39,7 +39,15 @@ const PlazoPrimitivo = 2 * time.Second
 // mensaje (§6: petición y respuesta sobre el mismo canal).
 type peticionPrimitivo struct {
 	evento    Evento
-	respuesta chan Veredicto
+	respuesta chan respuestaPrimitivo
+}
+
+// respuestaPrimitivo: el veredicto y si el primitivo
+// respondió. Un pánico del clasificador rinde ok=false —
+// «no respondió» — sin tumbar el proceso ni al obrero.
+type respuestaPrimitivo struct {
+	veredicto Veredicto
+	ok        bool
 }
 
 // ServicioPrimitivo es la puerta del primitivo: un solo
@@ -50,10 +58,12 @@ type ServicioPrimitivo struct {
 	clasificador *ClasificadorTransformer // nil = ausente
 	clasificar   func(Evento) Veredicto   // el obrero lo invoca; los exámenes lo sustituyen
 	peticiones   chan peticionPrimitivo
-	hecho        chan struct{} // se cierra al detener: despierta a todo el que espera
-	activo       atomic.Bool
-	iniciarUna   sync.Once
-	detenerUna   sync.Once
+	// mu guarda el ciclo de vida: Detener antes de Iniciar
+	// no deja la puerta muerta, y tras Detener se puede
+	// volver a Iniciar con un canal nuevo (bajas familia 4).
+	mu     sync.Mutex
+	hecho  chan struct{} // se cierra al detener: despierta a todo el que espera
+	activo atomic.Bool
 }
 
 // NuevoServicioPrimitivo nace de la ruta de los pesos: ruta
@@ -89,10 +99,18 @@ func (s *ServicioPrimitivo) Iniciar() {
 	if !s.Presente() {
 		return
 	}
-	s.iniciarUna.Do(func() {
-		s.activo.Store(true)
-		go s.servir()
-	})
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.activo.Load() {
+		return
+	}
+	select {
+	case <-s.hecho:
+		s.hecho = make(chan struct{})
+	default:
+	}
+	s.activo.Store(true)
+	go s.servir(s.hecho)
 }
 
 // Detener cierra la puerta: marca el servicio inactivo y
@@ -100,30 +118,46 @@ func (s *ServicioPrimitivo) Iniciar() {
 // recibirá «no respondió». No espera a que el obrero
 // termine una clasificación en curso: detener no cuelga.
 func (s *ServicioPrimitivo) Detener() {
-	s.detenerUna.Do(func() {
-		s.activo.Store(false)
-		close(s.hecho)
-	})
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.activo.Load() {
+		return // detener lo no iniciado no envenena el arranque
+	}
+	s.activo.Store(false)
+	close(s.hecho)
 }
 
 // servir es el obrero: un solo goroutine que clasifica en
 // orden. Si el llamante ya se fue (su plazo venció), el
 // canal de respuesta con colchón absorbe el veredicto sin
 // bloquear al obrero.
-func (s *ServicioPrimitivo) servir() {
+func (s *ServicioPrimitivo) servir(hecho chan struct{}) {
 	for {
 		select {
-		case <-s.hecho:
+		case <-hecho:
 			return
 		case p := <-s.peticiones:
-			v := s.clasificar(p.evento)
+			v, ok := s.clasificarSinPanico(p.evento)
 			select {
-			case p.respuesta <- v:
-			case <-s.hecho:
+			case p.respuesta <- respuestaPrimitivo{veredicto: v, ok: ok}:
+			case <-hecho:
 				return
 			}
 		}
 	}
+}
+
+// clasificarSinPanico invoca al clasificador con red: un
+// pánico suyo es «no respondió», no la muerte del proceso
+// (medias repasada 2026-12-15). El obrero sigue vivo para
+// la siguiente petición.
+func (s *ServicioPrimitivo) clasificarSinPanico(ev Evento) (v Veredicto, ok bool) {
+	defer func() {
+		if recover() != nil {
+			v, ok = Veredicto{}, false
+		}
+	}()
+	return s.clasificar(ev), true
 }
 
 // Clasificar pide un veredicto por la puerta, con plazo.
@@ -142,20 +176,23 @@ func (s *ServicioPrimitivo) Clasificar(ev Evento, plazo time.Duration) (Veredict
 	}
 	temporizador := time.NewTimer(plazo)
 	defer temporizador.Stop()
-	p := peticionPrimitivo{evento: ev, respuesta: make(chan Veredicto, 1)}
+	s.mu.Lock()
+	hecho := s.hecho
+	s.mu.Unlock()
+	p := peticionPrimitivo{evento: ev, respuesta: make(chan respuestaPrimitivo, 1)}
 	select {
 	case s.peticiones <- p:
 	case <-temporizador.C:
 		return Veredicto{}, false
-	case <-s.hecho:
+	case <-hecho:
 		return Veredicto{}, false
 	}
 	select {
-	case v := <-p.respuesta:
-		return v, true
+	case r := <-p.respuesta:
+		return r.veredicto, r.ok
 	case <-temporizador.C:
 		return Veredicto{}, false
-	case <-s.hecho:
+	case <-hecho:
 		return Veredicto{}, false
 	}
 }

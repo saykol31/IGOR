@@ -87,10 +87,29 @@ func TestMensajeFragmentado(t *testing.T) {
 	}
 }
 
-func TestMarcoEnmascarado(t *testing.T) {
-	// Un marco enmascarado a mano: clave 0x11223344.
-	carga := []byte("secreto")
-	mascara := [4]byte{0x11, 0x22, 0x33, 0x44}
+func TestHashClave(t *testing.T) {
+	// SHA-256 de "password" con el prefijo de la convención de status-go.
+	if got := hashClave("password"); got != "0x5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8" {
+		t.Fatalf("hashClave = %s", got)
+	}
+}
+
+func TestMarcoBitsReservadosRechazado(t *testing.T) {
+	for _, rsv := range []byte{0x40, 0x20, 0x10} {
+		marco := marcoServidor(true, 1, []byte("hola"))
+		marco[0] |= rsv
+		r := bufio.NewReader(bytes.NewReader(marco))
+		if _, err := leerMensaje(r, nil); err == nil {
+			t.Fatalf("bit reservado %#x aceptado", rsv)
+		}
+	}
+}
+
+func TestMarcoServidorEnmascaradoRechazado(t *testing.T) {
+	// RFC 6455: el servidor nunca enmascara; un marco enmascarado
+	// llegando al cliente es violación de protocolo.
+	carga := []byte("hola")
+	mascara := [4]byte{1, 2, 3, 4}
 	var b bytes.Buffer
 	b.WriteByte(0x81)
 	b.WriteByte(0x80 | byte(len(carga)))
@@ -99,18 +118,7 @@ func TestMarcoEnmascarado(t *testing.T) {
 		b.WriteByte(c ^ mascara[i%4])
 	}
 	r := bufio.NewReader(&b)
-	msg, err := leerMensaje(r, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(msg) != "secreto" {
-		t.Fatalf("mensaje = %q, quiero %q", msg, "secreto")
-	}
-}
-
-func TestHashClave(t *testing.T) {
-	// SHA-256 de "password" con el prefijo de la convención de status-go.
-	if got := hashClave("password"); got != "0x5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8" {
-		t.Fatalf("hashClave = %s", got)
+	if _, err := leerMensaje(r, nil); err == nil {
+		t.Fatal("marco de servidor enmascarado aceptado")
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"igor/internal/brain"
 	"igor/internal/contrato"
 	"igor/internal/memory"
 	"igor/internal/tools/remote"
@@ -27,7 +28,7 @@ func coordinadorConParteCenso(t *testing.T, cerebro *cerebroCapturador) *Coordin
 	}
 	t.Cleanup(func() { mem.Cerrar() })
 	if err := mem.FijarEstado(context.Background(), "censo",
-		"Censo de red del 2026-12-05T20:45:01-06:00 tomado en omv (192.168.1.72, interfaz enp8s0).\n- Red barrida: 192.168.1.0/24.\n- Dispositivos que respondieron: 17.\n- 192.168.1.65 — MAC 38:87:d5:5b:6f:cb — Surface (REACHABLE)"); err != nil {
+		"Censo de red del 2026-12-05T20:45:01-06:00 tomado en omv (192.168.1.72, interfaz enp8s0).\n- Red barrida: 192.168.1.0/24.\n- Dispositivos que respondieron: 2.\n- 192.168.1.65 — MAC 38:87:d5:5b:6f:cb — Surface (REACHABLE)"); err != nil {
 		t.Fatal(err)
 	}
 	c := &Coordinador{
@@ -35,6 +36,18 @@ func coordinadorConParteCenso(t *testing.T, cerebro *cerebroCapturador) *Coordin
 		identidad:      "Soy Igor.",
 		conversaciones: map[string]int64{},
 		log:            BitacoraEnMemoria(nil),
+		arena: brain.Presupuesto{
+			VentanaTotal: 4096,
+			Reserva:      256,
+			Regiones: map[string]int{
+				brain.RegionIdentidad:    384,
+				brain.RegionTarea:        192,
+				brain.RegionMemoria:      1920,
+				brain.RegionObservacion:  768,
+				brain.RegionConversacion: 384,
+				brain.RegionContingencia: 192,
+			},
+		},
 	}
 	if cerebro != nil {
 		c.cerebro = cerebro
@@ -42,7 +55,12 @@ func coordinadorConParteCenso(t *testing.T, cerebro *cerebroCapturador) *Coordin
 	return c
 }
 
-func TestParteCensoRespondeMedular(t *testing.T) {
+// Rebanada 3 (2026-12-14): con motor presente el parte
+// sube como ficha-dato y el motor lo dice; la médula ya
+// no lo enseña crudo. El capturador contesta «Son las
+// tres.»: lo que se amarra es que la ficha medida (con
+// su número exacto) llegó al motor.
+func TestParteCensoRespondeConFichaDato(t *testing.T) {
 	falso := &cerebroCapturador{}
 	c := coordinadorConParteCenso(t, falso)
 	resp, err := c.responder(context.Background(),
@@ -50,8 +68,11 @@ func TestParteCensoRespondeMedular(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(resp, "Dispositivos que respondieron: 17") || resp == "Son las tres." {
-		t.Fatalf("la respuesta debe ser el parte tal cual, sin cerebro: %q", resp)
+	if resp != "Son las tres." {
+		t.Fatalf("con motor, responde el motor desde la ficha: %q", resp)
+	}
+	if !strings.Contains(falso.sistema, "Dispositivos que respondieron: 2") {
+		t.Fatalf("la ficha del censo con su número exacto debe subir al motor: %q", falso.sistema)
 	}
 }
 
@@ -117,14 +138,14 @@ func TestProcesarCensoRefrescaConElMasNuevo(t *testing.T) {
 	}
 	escribir("censo-20261205-124435.json", contrato.CensoRed{
 		Fecha: "2026-12-05T12:44:35-06:00", Maquina: "omv", Interfaz: "enp8s0",
-		Red: "192.168.1.0/24", Propia: "192.168.1.72", Total: 3,
+		Red: "192.168.1.0/24", Propia: "192.168.1.72", Total: 1,
 		Dispositivos: []contrato.DispositivoRed{
 			{IP: "192.168.1.65", MAC: "38:87:d5:5b:6f:cb", Nombre: "Surface", Estado: "REACHABLE"},
 		},
 	})
 	escribir("censo-20261205-204501.json", contrato.CensoRed{
 		Fecha: "2026-12-05T20:45:01-06:00", Maquina: "omv", Interfaz: "enp8s0",
-		Red: "192.168.1.0/24", Propia: "192.168.1.72", Total: 17,
+		Red: "192.168.1.0/24", Propia: "192.168.1.72", Total: 2,
 		Dispositivos: []contrato.DispositivoRed{
 			{IP: "192.168.1.65", MAC: "38:87:d5:5b:6f:cb", Nombre: "Surface", Estado: "REACHABLE"},
 			{IP: "192.168.1.69", MAC: "40:53:8c:36:0e:fb", Nombre: "LG", Estado: "REACHABLE"},
@@ -150,7 +171,7 @@ func TestProcesarCensoRefrescaConElMasNuevo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(parte, "Dispositivos que respondieron: 17") ||
+	if !strings.Contains(parte, "Dispositivos que respondieron: 2") ||
 		!strings.Contains(parte, "2026-12-05T20:45:01-06:00") ||
 		strings.Contains(parte, "rancio") {
 		t.Fatalf("la lectura debe refrescar el parte con el censo más nuevo: %q", parte)

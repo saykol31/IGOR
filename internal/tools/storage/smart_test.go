@@ -35,7 +35,7 @@ func TestDecodificarSMARTReal(t *testing.T) {
 	if d.ErrorDisponible != "" {
 		t.Fatalf("la salida ATA real debe decodificar: %s", d.ErrorDisponible)
 	}
-	if d.HorasEncendido != 17745 || d.TemperaturaC != 38 || d.Salud != "PASSED" || d.Modelo != "WDC WD40EMRX-82UZ0N0" {
+	if d.HorasEncendido == nil || *d.HorasEncendido != 17745 || d.TemperaturaC == nil || *d.TemperaturaC != 38 || d.Salud != "PASSED" || d.Modelo != "WDC WD40EMRX-82UZ0N0" {
 		t.Fatalf("datos ATA mal volcados: %+v", d)
 	}
 
@@ -44,7 +44,7 @@ func TestDecodificarSMARTReal(t *testing.T) {
 	if d.ErrorDisponible != "" {
 		t.Fatalf("la salida NVMe real debe decodificar: %s", d.ErrorDisponible)
 	}
-	if d.HorasEncendido != 44 || d.TemperaturaC != 35 || d.Salud != "PASSED" {
+	if d.HorasEncendido == nil || *d.HorasEncendido != 44 || d.TemperaturaC == nil || *d.TemperaturaC != 35 || d.Salud != "PASSED" {
 		t.Fatalf("datos NVMe mal volcados: %+v", d)
 	}
 }
@@ -53,7 +53,7 @@ func TestDecodificarSMARTReal(t *testing.T) {
 func TestDecodificarSMARTNumeroPelado(t *testing.T) {
 	var d contrato.DatosSMART
 	decodificarSMART([]byte(`{"smart_status": {"passed": true}, "power_on_time": 1234}`), &d)
-	if d.HorasEncendido != 1234 {
+	if d.HorasEncendido == nil || *d.HorasEncendido != 1234 {
 		t.Fatalf("el número pelado debe dar sus horas: %+v", d)
 	}
 }

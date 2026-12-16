@@ -128,7 +128,7 @@ func TestMLPLaPerdidaBaja(t *testing.T) {
 	ejemplos := corpusSemilla()
 	c.preparar(ejemplos)
 	antes := c.perdida(ejemplos)
-	c.entrenar(ejemplos, c.Epocas)
+	c.entrenar(ejemplos, c.epocas)
 	despues := c.perdida(ejemplos)
 	t.Logf("pérdida inicial %.4f, pérdida final %.4f", antes, despues)
 	if !(despues < antes) {

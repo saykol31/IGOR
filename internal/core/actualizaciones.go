@@ -21,12 +21,12 @@ func textoParteActualizaciones(paquetes []string, fecha time.Time) string {
 	if len(paquetes) == 0 {
 		return fmt.Sprintf("Actualizaciones del servidor — parte vigente del %s: "+
 			"ningún paquete pendiente en la Legion.",
-			fecha.Format("2006-01-02 15:04"))
+			fecha.Format("2006-01-02 15:04 -07:00"))
 	}
 	return fmt.Sprintf("Actualizaciones del servidor — parte vigente del %s: "+
 		"%d paquetes pendientes en la Legion: %s. "+
 		"Aplicarlas es orden de Esequiel; Igor solo cuenta.",
-		fecha.Format("2006-01-02 15:04"), len(paquetes),
+		fecha.Format("2006-01-02 15:04 -07:00"), len(paquetes),
 		strings.Join(paquetes, ", "))
 }
 

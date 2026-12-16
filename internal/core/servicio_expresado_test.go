@@ -39,9 +39,9 @@ func coordinadorConTablero(t *testing.T, cerebro *cerebroCapturador, llamadas *i
 	})
 	bitacora := BitacoraEnMemoria(nil)
 	c := &Coordinador{
-		log:      bitacora,
-		memoria:  mem,
-		ejecutor: planner.NuevoEjecutor(registro, security.NuevaPuerta(security.PoliticaDeLaCasa(), security.NuevasAprobaciones()), mem, bitacora),
+		log:            bitacora,
+		memoria:        mem,
+		ejecutor:       planner.NuevoEjecutor(registro, security.NuevaPuerta(security.PoliticaDeLaCasa(), security.NuevasAprobaciones()), mem, bitacora),
 		conversaciones: map[string]int64{},
 		identidad:      "Soy Igor.",
 		arena: brain.Presupuesto{

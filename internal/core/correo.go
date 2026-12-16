@@ -25,7 +25,7 @@ import (
 func textoParteCorreo(lista []remote.BuzonCorreo, fecha time.Time) string {
 	var sb strings.Builder
 	sb.WriteString(fmt.Sprintf("Correo de la casa — parte vigente del %s:",
-		fecha.Format("2006-01-02 15:04")))
+		fecha.Format("2006-01-02 15:04 -07:00")))
 	total, hoy, sinLeer := 0, 0, 0
 	for _, buzon := range lista {
 		sb.WriteString(fmt.Sprintf(" %s %d correos (hoy %d, sin leer %d);",

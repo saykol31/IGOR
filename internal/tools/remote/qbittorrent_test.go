@@ -15,7 +15,7 @@ var piezasDescargas = []string{
 
 func TestComponerQbittorrent(t *testing.T) {
 	s := componerQbittorrent(piezasDescargas)
-	if s.Estado != "activo" || s.Detalle != "túnel Proton en pie · sale por 95.173.217.40 · panel en el 8085" {
+	if s.Estado != "activo" || s.Detalle != "túnel en pie · sale por 95.173.217.40 · panel en el 8085" {
 		t.Fatalf("todo en pie: %+v", s)
 	}
 	sinQbit := []string{"qbittorrent|exited", "gluetun|running", "VPN|healthy", "TUNEL|95.173.217.40", "PANEL|200"}
@@ -46,7 +46,7 @@ func TestComponerQbittorrent(t *testing.T) {
 }
 
 func TestInterpretarServiciosDescargasCompuestas(t *testing.T) {
-	salida := "active\nactive\nposte|running\njellyfin|running\nqbittorrent|running\ngluetun|running\nVPN|healthy\nTUNEL|95.173.217.40\nPANEL|200\n"
+	salida := "UNIDAD|docker|active\nUNIDAD|smbd|active\nposte|running\njellyfin|running\nqbittorrent|running\ngluetun|running\nVPN|healthy\nTUNEL|95.173.217.40\nPANEL|200\n"
 	lista := interpretarServicios(salida)
 	for _, s := range lista {
 		if s.Nombre == "qbittorrent" {

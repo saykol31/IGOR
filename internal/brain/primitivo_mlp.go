@@ -22,7 +22,6 @@ package brain
 import (
 	"math"
 	"math/rand"
-	"sort"
 )
 
 // Los tamaños del peldaño: el menor que pase el examen. La
@@ -45,20 +44,24 @@ const (
 // de conteo de la rebanada 1; cada peldaño se sella contra
 // el anterior con el mismo examen.
 type ClasificadorMLP struct {
-	Umbral  float32 // bajo esta confianza, la duda sube a anomalía
-	DimEmb  int     // dimensión del embedding por bigrama
-	Ocultas int     // unidades de la capa oculta
-	Epocas  int     // vueltas de lote completo al entrenar
-	Tasa    float64 // tasa de aprendizaje de AdamW
+	// La forma nace en el constructor y no se muta desde
+	// fuera (medias repasada 2026-12-15): un umbral NaN a
+	// mano o unas dimensiones cambiadas tras entrenar
+	// rompían el clasificador sin decirlo.
+	umbral  float32 // bajo esta confianza, la duda sube a anomalía
+	dimEmb  int     // dimensión del embedding por bigrama
+	ocultas int     // unidades de la capa oculta
+	epocas  int     // vueltas de lote completo al entrenar
+	tasa    float64 // tasa de aprendizaje de AdamW
 
 	vocab       map[string]int
 	bigramas    map[[2]int]int // bigrama de tokens -> id de embedding
 	clases      []string       // clases vistas, en orden alfabético
 	indiceClase map[string]int
-	emb         []float64 // [bigramas][DimEmb], row-major
-	w1          []float64 // [DimEmb][Ocultas], row-major
-	b1          []float64 // [Ocultas]
-	w2          []float64 // [Ocultas][clases], row-major
+	emb         []float64 // [bigramas][dimEmb], row-major
+	w1          []float64 // [dimEmb][ocultas], row-major
+	b1          []float64 // [ocultas]
+	w2          []float64 // [ocultas][clases], row-major
 	b2          []float64 // [clases]
 	listo       bool      // vocabulario y pesos creados
 	entrenado   bool      // AdamW ya corrió
@@ -67,15 +70,12 @@ type ClasificadorMLP struct {
 // NuevoClasificadorMLP crea el clasificador con los tamaños
 // del peldaño. Sin entrenar, todo lo que vea será anomalía.
 func NuevoClasificadorMLP(umbral float32) *ClasificadorMLP {
-	if umbral <= 0 {
-		umbral = 0.5
-	}
 	return &ClasificadorMLP{
-		Umbral:  umbral,
-		DimEmb:  dimEmbMLP,
-		Ocultas: ocultasMLP,
-		Epocas:  epocasMLP,
-		Tasa:    tasaMLP,
+		umbral:  umbralPorDefecto(umbral),
+		dimEmb:  dimEmbMLP,
+		ocultas: ocultasMLP,
+		epocas:  epocasMLP,
+		tasa:    tasaMLP,
 	}
 }
 
@@ -83,6 +83,9 @@ func NuevoClasificadorMLP(umbral float32) *ClasificadorMLP {
 // CONOCIDOS del evento, en orden y con repeticiones: es la
 // misma tubería de la rebanada 1 (serializar, tokenizar,
 // ids) y al final se queda solo con lo que el corpus enseñó.
+// Umbral rinde el umbral de duda con el que nació.
+func (c *ClasificadorMLP) Umbral() float32 { return c.umbral }
+
 func (c *ClasificadorMLP) bigramasDe(ev Evento) []int {
 	ids := IDs(c.vocab, Tokenizar(Serializar(ev)))
 	var res []int
@@ -99,19 +102,9 @@ func (c *ClasificadorMLP) bigramasDe(ev Evento) []int {
 // azar fijo de la semilla. Determinista: el mismo corpus da
 // los mismos ids y los mismos pesos iniciales.
 func (c *ClasificadorMLP) preparar(ejemplos []Ejemplo) {
-	corpus := make([]string, 0, len(ejemplos))
-	for _, ej := range ejemplos {
-		corpus = append(corpus, Serializar(ej.Evento))
-	}
-	c.vocab = NuevoVocabulario(corpus)
+	c.vocab, c.clases, c.indiceClase = vocabularioYClases(ejemplos)
 	c.bigramas = map[[2]int]int{}
-	vistas := map[string]bool{}
-	c.clases = nil
 	for _, ej := range ejemplos {
-		if !vistas[ej.Clase] {
-			vistas[ej.Clase] = true
-			c.clases = append(c.clases, ej.Clase)
-		}
 		ids := IDs(c.vocab, Tokenizar(Serializar(ej.Evento)))
 		for i := 0; i+1 < len(ids); i++ {
 			bg := [2]int{ids[i], ids[i+1]}
@@ -120,24 +113,19 @@ func (c *ClasificadorMLP) preparar(ejemplos []Ejemplo) {
 			}
 		}
 	}
-	sort.Strings(c.clases)
-	c.indiceClase = map[string]int{}
-	for i, cl := range c.clases {
-		c.indiceClase[cl] = i
-	}
 	rng := rand.New(rand.NewSource(semillaMLP))
-	c.emb = make([]float64, len(c.bigramas)*c.DimEmb)
+	c.emb = make([]float64, len(c.bigramas)*c.dimEmb)
 	for i := range c.emb {
 		c.emb[i] = rng.NormFloat64() * 0.1
 	}
-	esc1 := math.Sqrt(2.0 / float64(c.DimEmb+c.Ocultas))
-	c.w1 = make([]float64, c.DimEmb*c.Ocultas)
+	esc1 := math.Sqrt(2.0 / float64(c.dimEmb+c.ocultas))
+	c.w1 = make([]float64, c.dimEmb*c.ocultas)
 	for i := range c.w1 {
 		c.w1[i] = rng.NormFloat64() * esc1
 	}
-	c.b1 = make([]float64, c.Ocultas)
-	esc2 := math.Sqrt(2.0 / float64(c.Ocultas+len(c.clases)))
-	c.w2 = make([]float64, c.Ocultas*len(c.clases))
+	c.b1 = make([]float64, c.ocultas)
+	esc2 := math.Sqrt(2.0 / float64(c.ocultas+len(c.clases)))
+	c.w2 = make([]float64, c.ocultas*len(c.clases))
 	for i := range c.w2 {
 		c.w2[i] = rng.NormFloat64() * esc2
 	}
@@ -151,10 +139,10 @@ func (c *ClasificadorMLP) preparar(ejemplos []Ejemplo) {
 // por clase. La oculta vuelve porque el entrenamiento la
 // necesita para retropropagar.
 func (c *ClasificadorMLP) adelante(ids []int) ([]float64, []float64) {
-	x := make([]float64, c.DimEmb)
+	x := make([]float64, c.dimEmb)
 	for _, id := range ids {
-		base := id * c.DimEmb
-		for d := 0; d < c.DimEmb; d++ {
+		base := id * c.dimEmb
+		for d := 0; d < c.dimEmb; d++ {
 			x[d] += c.emb[base+d]
 		}
 	}
@@ -162,11 +150,11 @@ func (c *ClasificadorMLP) adelante(ids []int) ([]float64, []float64) {
 	for d := range x {
 		x[d] /= n
 	}
-	h := make([]float64, c.Ocultas)
-	for j := 0; j < c.Ocultas; j++ {
+	h := make([]float64, c.ocultas)
+	for j := 0; j < c.ocultas; j++ {
 		s := c.b1[j]
-		for d := 0; d < c.DimEmb; d++ {
-			s += x[d] * c.w1[d*c.Ocultas+j]
+		for d := 0; d < c.dimEmb; d++ {
+			s += x[d] * c.w1[d*c.ocultas+j]
 		}
 		h[j] = math.Tanh(s)
 	}
@@ -174,7 +162,7 @@ func (c *ClasificadorMLP) adelante(ids []int) ([]float64, []float64) {
 	logits := make([]float64, nC)
 	for k := 0; k < nC; k++ {
 		s := c.b2[k]
-		for j := 0; j < c.Ocultas; j++ {
+		for j := 0; j < c.ocultas; j++ {
 			s += h[j] * c.w2[j*nC+k]
 		}
 		logits[k] = s
@@ -189,21 +177,14 @@ func (c *ClasificadorMLP) perdida(ejemplos []Ejemplo) float64 {
 	if !c.listo {
 		return math.Inf(1)
 	}
-	total := 0.0
-	usados := 0
-	for _, ej := range ejemplos {
+	total, usados := perdidaSuma(ejemplos, c.indiceClase, func(ej Ejemplo) ([]float64, bool) {
 		ids := c.bigramasDe(ej.Evento)
 		if len(ids) == 0 {
-			continue
+			return nil, false
 		}
 		_, probs := c.adelante(ids)
-		p := probs[c.indiceClase[ej.Clase]]
-		if p < 1e-12 {
-			p = 1e-12
-		}
-		total += -math.Log(p)
-		usados++
-	}
+		return probs, true
+	})
 	if usados == 0 {
 		return math.Inf(1)
 	}
@@ -263,10 +244,10 @@ func (c *ClasificadorMLP) entrenar(ejemplos []Ejemplo, epocas int) {
 		}
 		for _, d := range datos {
 			// Adelante, guardando lo que la vuelta necesita.
-			x := make([]float64, c.DimEmb)
+			x := make([]float64, c.dimEmb)
 			for _, id := range d.ids {
-				base := id * c.DimEmb
-				for dd := 0; dd < c.DimEmb; dd++ {
+				base := id * c.dimEmb
+				for dd := 0; dd < c.dimEmb; dd++ {
 					x[dd] += c.emb[base+dd]
 				}
 			}
@@ -274,18 +255,18 @@ func (c *ClasificadorMLP) entrenar(ejemplos []Ejemplo, epocas int) {
 			for dd := range x {
 				x[dd] *= inv
 			}
-			h := make([]float64, c.Ocultas)
-			for j := 0; j < c.Ocultas; j++ {
+			h := make([]float64, c.ocultas)
+			for j := 0; j < c.ocultas; j++ {
 				s := c.b1[j]
-				for dd := 0; dd < c.DimEmb; dd++ {
-					s += x[dd] * c.w1[dd*c.Ocultas+j]
+				for dd := 0; dd < c.dimEmb; dd++ {
+					s += x[dd] * c.w1[dd*c.ocultas+j]
 				}
 				h[j] = math.Tanh(s)
 			}
 			logits := make([]float64, nC)
 			for k := 0; k < nC; k++ {
 				s := c.b2[k]
-				for j := 0; j < c.Ocultas; j++ {
+				for j := 0; j < c.ocultas; j++ {
 					s += h[j] * c.w2[j*nC+k]
 				}
 				logits[k] = s
@@ -296,7 +277,7 @@ func (c *ClasificadorMLP) entrenar(ejemplos []Ejemplo, epocas int) {
 			dl := make([]float64, nC)
 			copy(dl, probs)
 			dl[d.clase] -= 1
-			for j := 0; j < c.Ocultas; j++ {
+			for j := 0; j < c.ocultas; j++ {
 				for k := 0; k < nC; k++ {
 					gW2[j*nC+k] += h[j] * dl[k]
 				}
@@ -304,8 +285,8 @@ func (c *ClasificadorMLP) entrenar(ejemplos []Ejemplo, epocas int) {
 			for k := 0; k < nC; k++ {
 				gB2[k] += dl[k]
 			}
-			dhpre := make([]float64, c.Ocultas)
-			for j := 0; j < c.Ocultas; j++ {
+			dhpre := make([]float64, c.ocultas)
+			for j := 0; j < c.ocultas; j++ {
 				dh := 0.0
 				for k := 0; k < nC; k++ {
 					dh += dl[k] * c.w2[j*nC+k]
@@ -313,22 +294,22 @@ func (c *ClasificadorMLP) entrenar(ejemplos []Ejemplo, epocas int) {
 				dhpre[j] = dh * (1 - h[j]*h[j])
 				gB1[j] += dhpre[j]
 			}
-			for dd := 0; dd < c.DimEmb; dd++ {
-				for j := 0; j < c.Ocultas; j++ {
-					gW1[dd*c.Ocultas+j] += x[dd] * dhpre[j]
+			for dd := 0; dd < c.dimEmb; dd++ {
+				for j := 0; j < c.ocultas; j++ {
+					gW1[dd*c.ocultas+j] += x[dd] * dhpre[j]
 				}
 			}
 			// El promedio reparte su gradiente entre los
 			// bigramas que lo formaron, una parte por
 			// aparición.
-			for dd := 0; dd < c.DimEmb; dd++ {
+			for dd := 0; dd < c.dimEmb; dd++ {
 				dx := 0.0
-				for j := 0; j < c.Ocultas; j++ {
-					dx += dhpre[j] * c.w1[dd*c.Ocultas+j]
+				for j := 0; j < c.ocultas; j++ {
+					dx += dhpre[j] * c.w1[dd*c.ocultas+j]
 				}
 				dx *= inv
 				for _, id := range d.ids {
-					gEmb[id*c.DimEmb+dd] += dx
+					gEmb[id*c.dimEmb+dd] += dx
 				}
 			}
 		}
@@ -348,24 +329,24 @@ func (c *ClasificadorMLP) entrenar(ejemplos []Ejemplo, epocas int) {
 		for i := range gB2 {
 			gB2[i] *= invN
 		}
-		adamwMLP(c.emb, gEmb, mEmb, vEmb, epoca, c.Tasa)
-		adamwMLP(c.w1, gW1, mW1, vW1, epoca, c.Tasa)
-		adamwMLP(c.b1, gB1, mB1, vB1, epoca, c.Tasa)
-		adamwMLP(c.w2, gW2, mW2, vW2, epoca, c.Tasa)
-		adamwMLP(c.b2, gB2, mB2, vB2, epoca, c.Tasa)
+		adamwMLP(c.emb, gEmb, mEmb, vEmb, epoca, c.tasa)
+		adamwMLP(c.w1, gW1, mW1, vW1, epoca, c.tasa)
+		adamwMLP(c.b1, gB1, mB1, vB1, epoca, c.tasa)
+		adamwMLP(c.w2, gW2, mW2, vW2, epoca, c.tasa)
+		adamwMLP(c.b2, gB2, mB2, vB2, epoca, c.tasa)
 	}
-	c.entrenado = true
+	if epocas > 0 {
+		c.entrenado = true
+	}
 }
 
 // Aprender enseña al clasificador con los ejemplos dados:
 // prepara el vocabulario y los pesos, y entrena. Aprender
 // de nuevo es criar de nuevo, desde la misma semilla.
 func (c *ClasificadorMLP) Aprender(ejemplos []Ejemplo) {
-	if len(ejemplos) == 0 {
-		return
-	}
-	c.preparar(ejemplos)
-	c.entrenar(ejemplos, c.Epocas)
+	aprenderCascara(ejemplos,
+		func() { c.preparar(ejemplos) },
+		func() { c.entrenar(ejemplos, c.epocas) })
 }
 
 // Clasificar mira el acontecimiento y devuelve el veredicto,
@@ -373,37 +354,14 @@ func (c *ClasificadorMLP) Aprender(ejemplos []Ejemplo) {
 // contenido desconocido sube, y la confianza bajo el umbral
 // sube. Lo que la red no sabe, lo mira el motor.
 func (c *ClasificadorMLP) Clasificar(ev Evento) Veredicto {
-	veredictoAnomalia := func(conf float32) Veredicto {
-		f := LaTabla[ClaseAnomalia]
-		return Veredicto{Clase: ClaseAnomalia, Avisa: f.Avisa, Motor: f.Motor, Confianza: conf}
-	}
-	if !c.entrenado {
-		return veredictoAnomalia(0)
-	}
-	if fraccion := fraccionDesconocida(c.vocab, ev.Texto); fraccion > 0.5 {
-		return veredictoAnomalia(float32(1 - fraccion))
-	}
-	ids := c.bigramasDe(ev)
-	if len(ids) == 0 {
-		return veredictoAnomalia(0)
-	}
-	_, probs := c.adelante(ids)
-	ganadora := 0
-	for k := 1; k < len(probs); k++ {
-		if probs[k] > probs[ganadora] {
-			ganadora = k
+	return clasificarCascara(c.entrenado, c.vocab, ev, c.umbral, c.clases, func() ([]float64, bool) {
+		ids := c.bigramasDe(ev)
+		if len(ids) == 0 {
+			return nil, false
 		}
-	}
-	confianza := float32(probs[ganadora])
-	if confianza < c.Umbral {
-		return veredictoAnomalia(confianza)
-	}
-	clase := c.clases[ganadora]
-	fila, ok := LaTabla[clase]
-	if !ok {
-		return veredictoAnomalia(confianza)
-	}
-	return Veredicto{Clase: clase, Avisa: fila.Avisa, Motor: fila.Motor, Confianza: confianza}
+		_, probs := c.adelante(ids)
+		return probs, true
+	})
 }
 
 // softmaxMLP convierte logits en probabilidades, restando

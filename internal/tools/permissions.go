@@ -29,5 +29,8 @@ func (p Permiso) String() string {
 	return "desconocido"
 }
 
-// NecesitaAprobacion dice si el nivel exige aprobación de Esequiel.
-func (p Permiso) NecesitaAprobacion() bool { return p >= PermisoEscritura }
+// NecesitaAprobacion dice si el nivel exige aprobación de
+// Esequiel. Solo la lectura conocida es libre: un nivel
+// desconocido o negativo deniega por defecto, no se trata
+// como lectura (bajas familia 5).
+func (p Permiso) NecesitaAprobacion() bool { return p != PermisoLectura }

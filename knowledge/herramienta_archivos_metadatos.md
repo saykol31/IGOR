@@ -30,3 +30,7 @@ salir de ella — la jaula se decide sobre lo abierto, no
 sobre una ruta comprobada antes de abrir, y la ventana
 TOCTOU en la que un enlace podía cambiar entre el
 chequeo y la apertura ya no existe.
+
+Nota 2026-12-15 (rebanada 4 de la repasada, altas 27–28): el paseo de archivos ya no traga errores ni truncados en silencio; buscar y duplicados declaran truncado, ilegibles y omitidos no-regulares.
+
+Nota 2026-12-15 (rebanada 9 de bajas, familia 7 archivos/fotos): la jaula compara por segmentos —la raíz `/` cubre a sus hijos y una hermana por prefijo no pasa—, la ruta vacía ya no concede el cwd, `Mostrar` recorta por segmento y `Metadatos()` fuera de la jaula se retiró: la ficha sale solo por la jaula.

@@ -24,23 +24,41 @@ func LeerMemoria() (Memoria, error) {
 	if err != nil {
 		return Memoria{}, err
 	}
+	return parsearMeminfo(string(crudo))
+}
+
+// parsearMeminfo exige MemTotal y MemAvailable legibles: sin
+// MemAvailable el disponible quedaba en 0 y la RAM salía al
+// 100% inventado (bajas familia 6). Dato ausente se declara
+// error, no se disfraza de medida.
+func parsearMeminfo(crudo string) (Memoria, error) {
 	var m Memoria
-	for _, linea := range strings.Split(string(crudo), "\n") {
+	var totalOK, disponibleOK bool
+	for _, linea := range strings.Split(crudo, "\n") {
 		campos := strings.Fields(linea)
-		if len(campos) < 2 {
+		if len(campos) < 2 || (campos[0] != "MemTotal:" && campos[0] != "MemAvailable:") {
 			continue
 		}
-		v, _ := strconv.ParseUint(campos[1], 10, 64)
-		switch campos[0] {
-		case "MemTotal:":
-			m.TotalKB = v
-		case "MemAvailable:":
-			m.DisponibleKB = v
+		v, err := strconv.ParseUint(campos[1], 10, 64)
+		if err != nil {
+			return Memoria{}, fmt.Errorf("%s ilegible en /proc/meminfo: %w", campos[0], err)
+		}
+		if campos[0] == "MemTotal:" {
+			m.TotalKB, totalOK = v, true
+		} else {
+			m.DisponibleKB, disponibleOK = v, true
 		}
 	}
-	if m.TotalKB > 0 {
-		m.UsadaPct = 100 * (1 - float64(m.DisponibleKB)/float64(m.TotalKB))
+	if !totalOK || m.TotalKB == 0 {
+		return Memoria{}, fmt.Errorf("sin MemTotal legible en /proc/meminfo")
 	}
+	if !disponibleOK {
+		return Memoria{}, fmt.Errorf("sin MemAvailable en /proc/meminfo: uso de RAM desconocido")
+	}
+	if m.DisponibleKB > m.TotalKB {
+		return Memoria{}, fmt.Errorf("MemAvailable mayor que MemTotal en /proc/meminfo")
+	}
+	m.UsadaPct = 100 * (1 - float64(m.DisponibleKB)/float64(m.TotalKB))
 	return m, nil
 }
 

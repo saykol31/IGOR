@@ -16,7 +16,7 @@ import (
 // pasa al chat y la respuesta cierra el ciclo por su ID.
 func TestCosturaAcuseYRespuesta(t *testing.T) {
 	var dichos []string
-	c := &costuraIgor{responder: func(s string) { dichos = append(dichos, s) },
+	c := &costuraIgor{responder: func(s string) error { dichos = append(dichos, s); return nil },
 		pendientes: map[string]bool{"p-1": true}, vistos: map[int64]bool{}}
 	c.procesar([]byte(`{"tipo":"acuse","id":1,"peticion_id":"p-1","titulo":"Sí, amo.","detalle":"recibo"}`))
 	c.procesar([]byte(`{"id":"p-1","texto":"La casa está bien."}`))
@@ -36,7 +36,7 @@ func TestCosturaAcuseYRespuesta(t *testing.T) {
 // otra en vuelo — la correlación es por ID, no por contador.
 func TestCosturaAcuseDeOtraPeticion(t *testing.T) {
 	dichos := 0
-	c := &costuraIgor{responder: func(string) { dichos++ },
+	c := &costuraIgor{responder: func(string) error { dichos++; return nil },
 		pendientes: map[string]bool{"p-1": true}, vistos: map[int64]bool{}}
 	c.procesar([]byte(`{"tipo":"acuse","id":3,"peticion_id":"p-9","titulo":"Sí, amo.","detalle":"recibo"}`))
 	if dichos != 0 {
@@ -48,7 +48,7 @@ func TestCosturaAcuseDeOtraPeticion(t *testing.T) {
 // cuela en el chat.
 func TestCosturaAcuseSinVuelo(t *testing.T) {
 	dichos := 0
-	c := &costuraIgor{responder: func(string) { dichos++ },
+	c := &costuraIgor{responder: func(string) error { dichos++; return nil },
 		pendientes: map[string]bool{}, vistos: map[int64]bool{}}
 	c.procesar([]byte(`{"tipo":"acuse","peticion_id":"p-1","titulo":"Sí, amo.","detalle":"recibo"}`))
 	if dichos != 0 {
@@ -59,7 +59,7 @@ func TestCosturaAcuseSinVuelo(t *testing.T) {
 // TestCosturaEvento: un evento de Igor llamando (una alerta) sí pasa.
 func TestCosturaEvento(t *testing.T) {
 	var dichos []string
-	c := &costuraIgor{responder: func(s string) { dichos = append(dichos, s) },
+	c := &costuraIgor{responder: func(s string) error { dichos = append(dichos, s); return nil },
 		pendientes: map[string]bool{}, vistos: map[int64]bool{}}
 	c.procesar([]byte(`{"tipo":"alerta","titulo":"Disco al 87%","detalle":"G-DRIVE"}`))
 	if len(dichos) != 1 || dichos[0] != "Disco al 87% — G-DRIVE" {
@@ -71,7 +71,7 @@ func TestCosturaEvento(t *testing.T) {
 // terreno contiguo; un evento adelantado espera en vistos hasta
 // que el hueco llega, y un repetido no mueve nada.
 func TestCosturaMarcaContigua(t *testing.T) {
-	c := &costuraIgor{responder: func(string) {},
+	c := &costuraIgor{responder: func(string) error { return nil },
 		pendientes: map[string]bool{}, vistos: map[int64]bool{}}
 	c.procesar([]byte(`{"tipo":"alerta","id":2,"titulo":"dos"}`))
 	if c.marca != 0 {
@@ -113,7 +113,7 @@ func TestCosturaReconecta(t *testing.T) {
 		}
 	}()
 
-	c := nuevaCostura("http://"+ln.Addr().String(), "clave", "", func(string) {})
+	c := nuevaCostura("http://"+ln.Addr().String(), "clave", "", func(string) error { return nil })
 	if err := c.conectar(); err != nil {
 		t.Fatalf("la primera costura: %v", err)
 	}

@@ -22,16 +22,18 @@ package main
 import (
 	"bufio"
 	"crypto/rand"
-	"crypto/sha1"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"igor/internal/utilidades"
 )
 
 // mensajeIgor es lo que baja por el WebSocket de Igor: un evento de
@@ -72,10 +74,22 @@ func (m mensajeIgor) idRespuesta() string {
 // se corta, la supervisora cose de nuevo con espera
 // creciente, y la marca de agua de la outbox hace que la
 // reconexión recupere lo pendiente en vez de perderlo.
+// plazoPendiente es lo que una petición en vuelo puede
+// esperar su respuesta antes de caducar: el cerebro admite
+// llamadas de diez minutos y un ciclo puede encadenar
+// varias; una hora no corta ningún ciclo real y el registro
+// deja de crecer sin cota (bajas familia 8).
+const plazoPendiente = time.Hour
+
+// techoVistos acota los eventos que esperan tras un hueco:
+// pasado, el hueco se da por permanente y la marca lo salta
+// (el mismo margen que la poda de la outbox conserva).
+const techoVistos = 1000
+
 type costuraIgor struct {
 	base      string
 	clave     string
-	responder func(texto string)
+	responder func(texto string) error
 
 	muConn sync.Mutex
 	conn   net.Conn
@@ -87,6 +101,12 @@ type costuraIgor struct {
 	marca      int64 // marca de agua de la outbox: confirmada hasta aquí, sin huecos
 	vistos     map[int64]bool
 	rutaMarca  string
+	// reposicionPendiente: la conexión viva aún no trajo su
+	// primer evento; si ese llega tras un hueco, el hueco ya
+	// no está en la outbox y saltoHasta lo marca para que
+	// registrarEvento lo salte solo si ese evento se entrega.
+	reposicionPendiente bool
+	saltoHasta          int64
 
 	esperaBase time.Duration
 	esperaMax  time.Duration
@@ -95,7 +115,7 @@ type costuraIgor struct {
 // nuevaCostura compone la costura, sin conectar: la
 // supervisora cose la primera vez y cose de nuevo tras
 // cada corte.
-func nuevaCostura(base, clave, rutaMarca string, responder func(texto string)) *costuraIgor {
+func nuevaCostura(base, clave, rutaMarca string, responder func(texto string) error) *costuraIgor {
 	return &costuraIgor{
 		base: base, clave: clave, responder: responder,
 		pendientes: map[string]bool{}, vistos: map[int64]bool{},
@@ -107,25 +127,36 @@ func nuevaCostura(base, clave, rutaMarca string, responder func(texto string)) *
 // conectar abre el WebSocket de Igor y deja la escucha y
 // el pulso corriendo sobre esa conexión.
 func (c *costuraIgor) conectar() error {
-	u, err := url.Parse(strings.TrimSuffix(c.base, "/") + "/eventos")
+	direccion, err := utilidades.UnirURLBase(c.base, "/eventos")
+	if err != nil {
+		return fmt.Errorf("dirección de Igor ilegible: %w", err)
+	}
+	u, err := url.Parse(direccion)
 	if err != nil {
 		return fmt.Errorf("dirección de Igor ilegible: %w", err)
 	}
 	c.mu.Lock()
 	marca := c.marca
 	c.mu.Unlock()
-	if marca > 0 {
-		u.RawQuery = fmt.Sprintf("desde=%d", marca)
-	}
-	conn, err := net.Dial("tcp", u.Host)
+	// La reposición se pide siempre, también desde cero:
+	// sin desde, el primer evento en vivo caía tras un hueco
+	// y la marca no avanzaba jamás (bajas familia 8).
+	u.RawQuery = fmt.Sprintf("desde=%d", marca)
+	conn, err := marcarWS(u)
 	if err != nil {
 		return fmt.Errorf("conectando con Igor: %w", err)
 	}
 	lector := bufio.NewReader(conn)
+	_ = conn.SetDeadline(time.Now().Add(plazoApreton))
 	if err := apretónDeManosIgor(conn, lector, u, c.clave); err != nil {
 		conn.Close()
 		return err
 	}
+	_ = conn.SetDeadline(time.Time{})
+	c.mu.Lock()
+	c.reposicionPendiente = true
+	c.saltoHasta = 0
+	c.mu.Unlock()
 	muerta := make(chan struct{})
 	c.muConn.Lock()
 	c.conn = conn
@@ -161,7 +192,7 @@ func (c *costuraIgor) supervisar() {
 	espera := c.esperaBase
 	for {
 		if err := c.conectar(); err != nil {
-			fmt.Println("puente: no pude coser con Igor:", err, "— reintento en", espera)
+			fmt.Println("puente: no pude coser con Igor:", utilidades.SanearUnaLinea(err.Error()), "— reintento en", espera)
 			time.Sleep(espera)
 			espera = siguienteEspera(espera, c.esperaMax)
 			continue
@@ -182,8 +213,22 @@ func (c *costuraIgor) escribir(marco []byte) bool {
 	if c.conn == nil {
 		return false
 	}
+	_ = c.conn.SetWriteDeadline(time.Now().Add(plazoEscribir))
 	_, err := c.conn.Write(marco)
 	return err == nil
+}
+
+// escribirEn es el único escritor de una conexión concreta:
+// pulso y pongs pasan por la misma llave que los mensajes.
+func (c *costuraIgor) escribirEn(conn net.Conn, marco []byte) error {
+	c.muConn.Lock()
+	defer c.muConn.Unlock()
+	if c.conn != conn {
+		return fmt.Errorf("costura ya reemplazada")
+	}
+	_ = conn.SetWriteDeadline(time.Now().Add(plazoEscribir))
+	_, err := conn.Write(marco)
+	return err
 }
 
 // leerMarca lee la marca de agua guardada; sin archivo o ilegible,
@@ -205,55 +250,38 @@ func leerMarca(ruta string) int64 {
 
 // guardarMarca persiste la marca de agua (temporal y renombre:
 // un corte a mitad de escritura no deja una marca ilegible).
-func (c *costuraIgor) guardarMarca() {
+// Sin ruta no hay nada que guardar y no es fallo; con ruta, el
+// error vuelve a quien llama (bajas familia 5).
+func (c *costuraIgor) guardarMarca(marca int64) error {
 	if c.rutaMarca == "" {
-		return
+		return nil
 	}
-	tmp := c.rutaMarca + ".tmp"
-	if err := os.WriteFile(tmp, []byte(fmt.Sprintf("%d\n", c.marca)), 0o644); err != nil {
-		return
-	}
-	_ = os.Rename(tmp, c.rutaMarca)
+	return utilidades.EscribirAtomico(c.rutaMarca, []byte(fmt.Sprintf("%d\n", marca)), 0o640)
 }
 
 // apretónDeManosIgor es el apretón de senales.go con la cabecera de
 // la llave de Igor añadida.
 func apretónDeManosIgor(conn net.Conn, lector *bufio.Reader, u *url.URL, clave string) error {
+	// La llave viaja cruda en la cabecera: un CRLF dentro
+	// inyectaría una segunda cabecera. Se valida antes de
+	// que salga un byte.
+	if err := utilidades.ValidarValorCabecera(clave); err != nil {
+		return fmt.Errorf("llave de Igor no apta para cabecera: %w", err)
+	}
 	var semilla [16]byte
 	if _, err := rand.Read(semilla[:]); err != nil {
 		return err
 	}
 	claveWS := base64.StdEncoding.EncodeToString(semilla[:])
 	fmt.Fprintf(conn, "GET %s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\nX-Igor-Key: %s\r\n\r\n", u.RequestURI(), u.Host, claveWS, clave)
-
-	estado, err := lector.ReadString('\n')
-	if err != nil {
-		return fmt.Errorf("sin respuesta al abrir el WebSocket de Igor: %w", err)
-	}
-	if !strings.Contains(estado, "101") {
-		return fmt.Errorf("el WebSocket de Igor no se abrió: %s", strings.TrimSpace(estado))
-	}
-	suma := sha1.Sum([]byte(claveWS + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
-	esperado := base64.StdEncoding.EncodeToString(suma[:])
-	for {
-		linea, err := lector.ReadString('\n')
-		if err != nil {
-			return err
-		}
-		if linea == "\r\n" {
-			return nil
-		}
-		if strings.HasPrefix(strings.ToLower(linea), "sec-websocket-accept:") &&
-			!strings.Contains(linea, esperado) {
-			return fmt.Errorf("Sec-WebSocket-Accept de Igor no coincide")
-		}
-	}
+	return verificarRespuestaApreton(lector, claveWS, " de Igor")
 }
 
 // preguntar le pasa una petición a Igor por el WebSocket, con
 // su ID propio: el acuse y la respuesta lo traerán de vuelta y
 // la costura los casa por él, no por orden de llegada.
 func (c *costuraIgor) preguntar(texto string) {
+	c.caducarPendientes()
 	c.mu.Lock()
 	c.secuencia++
 	id := fmt.Sprintf("p-%d-%d", time.Now().UnixNano(), c.secuencia)
@@ -267,7 +295,56 @@ func (c *costuraIgor) preguntar(texto string) {
 		c.mu.Lock()
 		delete(c.pendientes, id)
 		c.mu.Unlock()
-		c.responder("Igor no está al otro lado de la costura ahora mismo.")
+		if err := c.responder("Igor no está al otro lado de la costura ahora mismo."); err != nil {
+			fmt.Println("puente: no pude avisar en el chat:", utilidades.SanearUnaLinea(err.Error()))
+		}
+	}
+}
+
+// caducarPendientes saca del registro las peticiones en
+// vuelo que pasaron su plazo: su acuse tardío ya no se
+// cuela en el chat. El nacimiento viaja en el propio ID
+// (p-<unixnano>-<secuencia>); un ID sin esa forma no caduca.
+func (c *costuraIgor) caducarPendientes() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ahora := time.Now()
+	for id := range c.pendientes {
+		resto, ok := strings.CutPrefix(id, "p-")
+		if !ok {
+			continue
+		}
+		corte := strings.IndexByte(resto, '-')
+		if corte < 0 {
+			continue
+		}
+		nano, err := strconv.ParseInt(resto[:corte], 10, 64)
+		if err != nil {
+			continue
+		}
+		if ahora.Sub(time.Unix(0, nano)) > plazoPendiente {
+			delete(c.pendientes, id)
+		}
+	}
+}
+
+// prepararSalto mira el primer evento de la conexión viva:
+// la reposición llega en orden antes que lo vivo, así que
+// si ese evento cae tras un hueco, lo del hueco ya no está
+// en la outbox (podado o nunca existió). El salto solo se
+// aplica si ese mismo evento se entrega y se registra.
+func (c *costuraIgor) prepararSalto(id int64) {
+	if id <= 0 {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.reposicionPendiente {
+		return
+	}
+	c.reposicionPendiente = false
+	if id > c.marca+1 {
+		c.saltoHasta = id - 1
 	}
 }
 
@@ -285,9 +362,18 @@ func (c *costuraIgor) registrarEvento(id int64) {
 		c.vistos = map[int64]bool{}
 	}
 	if id <= c.marca {
+		c.saltoHasta = 0
 		c.mu.Unlock()
 		return
 	}
+	aviso := ""
+	if c.saltoHasta > c.marca && id == c.saltoHasta+1 {
+		// El hueco de la reposición ya no existe en la
+		// outbox: la marca lo salta o no avanza jamás.
+		aviso = fmt.Sprintf("puente: salto el hueco de la outbox hasta %d, ya no está para reponer", c.saltoHasta)
+		c.marca = c.saltoHasta
+	}
+	c.saltoHasta = 0
 	if id == c.marca+1 {
 		c.marca = id
 		for c.vistos[c.marca+1] {
@@ -296,12 +382,42 @@ func (c *costuraIgor) registrarEvento(id int64) {
 		}
 	} else {
 		c.vistos[id] = true
-		c.mu.Unlock()
-		return
+		if len(c.vistos) <= techoVistos {
+			c.mu.Unlock()
+			return
+		}
+		// Hueco permanente en plena conexión (la entrega de
+		// lo que falta falló y no vuelve hasta reconectar):
+		// pasado el techo de vistos, la marca salta al menor
+		// visto y confirma lo contiguo, en vez de crecer sin
+		// cota sin confirmar nada.
+		menor := id
+		for visto := range c.vistos {
+			if visto < menor {
+				menor = visto
+			}
+		}
+		aviso = fmt.Sprintf("puente: %d eventos tras un hueco, salto la marca hasta %d", len(c.vistos), menor-1)
+		c.marca = menor - 1
+		for c.vistos[c.marca+1] {
+			delete(c.vistos, c.marca+1)
+			c.marca++
+		}
 	}
 	marca := c.marca
 	c.mu.Unlock()
-	c.guardarMarca()
+	if aviso != "" {
+		fmt.Println(aviso)
+	}
+	if err := c.guardarMarca(marca); err != nil {
+		// Sin marca en disco no se confirma a Igor (bajas
+		// familia 5): confirmar declararía guardado lo que un
+		// reinicio perdería. La marca en memoria ya avanzó
+		// (no se repite en esta vida) y al reconectar la
+		// reposición traerá lo no confirmado.
+		fmt.Println("puente: no pude guardar la marca de agua", marca, "— no confirmo a Igor:", utilidades.SanearUnaLinea(err.Error()))
+		return
+	}
 	b, _ := json.Marshal(map[string]int64{"confirmar_hasta": marca})
 	c.escribir(marcoCliente(1, b))
 }
@@ -318,7 +434,7 @@ func (c *costuraIgor) pulso(conn net.Conn, muerta <-chan struct{}) {
 		case <-muerta:
 			return
 		case <-t.C:
-			if _, err := conn.Write(marcoCliente(1, []byte(`{"texto":""}`))); err != nil {
+			if err := c.escribirEn(conn, marcoCliente(1, []byte(`{"texto":""}`))); err != nil {
 				return
 			}
 		}
@@ -339,29 +455,65 @@ func (c *costuraIgor) escuchar(lector *bufio.Reader, conn net.Conn, muerta chan 
 		close(muerta)
 	}()
 	for {
-		carga, err := leerMensaje(lector, func(marco []byte) error {
-			_, err := conn.Write(marco)
-			return err
+		_ = conn.SetReadDeadline(time.Now().Add(plazoLecturaIgor))
+		carga, err := leerMensajeRenovando(lector, func(marco []byte) error {
+			return c.escribirEn(conn, marco)
+		}, func() {
+			_ = conn.SetReadDeadline(time.Now().Add(plazoLecturaIgor))
 		})
 		if err != nil {
-			fmt.Println("puente: la costura con Igor se cerró:", err)
+			fmt.Println("puente: la costura con Igor se cerró:", utilidades.SanearUnaLinea(err.Error()))
 			return
 		}
 		c.procesar(carga)
 	}
 }
 
+// yaVisto dice si un evento de la outbox ya se entregó: su id
+// quedó bajo la marca contigua o espera en vistos tras un
+// hueco. Lo ya visto no se dice otra vez (alta 23).
+func (c *costuraIgor) yaVisto(id int64) bool {
+	if id <= 0 {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return id <= c.marca || c.vistos[id]
+}
+
+// entregar pasa un texto al chat y dice si llegó. Sin texto no
+// hay nada que entregar y cuenta como entregado: el evento se
+// puede confirmar para que la marca avance.
+func (c *costuraIgor) entregar(texto string) bool {
+	if texto == "" {
+		return true
+	}
+	if err := c.responder(texto); err != nil {
+		fmt.Println("puente: no pude entregar en el chat:", utilidades.SanearUnaLinea(err.Error()))
+		return false
+	}
+	return true
+}
+
 // procesar lleva un mensaje de Igor al chat, según su clase: el
 // acuse de una petición en vuelo, un evento de Igor llamando, o la
-// respuesta que cierra el ciclo.
+// respuesta que cierra el ciclo. La confirmación de outbox va
+// DESPUÉS de entregar (alta 23): confirmar antes perdía el
+// evento si el chat fallaba, y sin mirar lo ya visto la
+// reposición lo decía dos veces.
 func (c *costuraIgor) procesar(carga []byte) {
+	c.caducarPendientes()
 	var m mensajeIgor
 	if err := json.Unmarshal(carga, &m); err != nil {
 		return
 	}
 	switch {
 	case m.Tipo == "acuse":
-		c.registrarEvento(m.idEvento())
+		id := m.idEvento()
+		c.prepararSalto(id)
+		if c.yaVisto(id) {
+			return
+		}
 		// El acuse solo se dice si es de una petición en vuelo:
 		// por su ID; sin ID (un Igor viejo), vale que haya alguna.
 		c.mu.Lock()
@@ -370,18 +522,24 @@ func (c *costuraIgor) procesar(carga []byte) {
 			vuela = c.pendientes[m.PeticionID]
 		}
 		c.mu.Unlock()
-		if vuela && m.Titulo != "" {
-			c.responder(m.Titulo)
+		if vuela && !c.entregar(m.Titulo) {
+			return // sin entregar no se confirma
 		}
+		c.registrarEvento(id)
 	case m.Tipo != "":
-		c.registrarEvento(m.idEvento())
+		id := m.idEvento()
+		c.prepararSalto(id)
+		if c.yaVisto(id) {
+			return
+		}
 		texto := m.Titulo
 		if m.Detalle != "" && m.Detalle != m.Titulo {
 			texto += " — " + m.Detalle
 		}
-		if texto != "" {
-			c.responder(texto)
+		if !c.entregar(texto) {
+			return // sin entregar no se confirma
 		}
+		c.registrarEvento(id)
 	default:
 		// La respuesta cierra su petición: sale del registro
 		// por su ID; sin ID, cierra cualquiera en vuelo.
@@ -399,8 +557,6 @@ func (c *costuraIgor) procesar(carga []byte) {
 		if texto == "" {
 			texto = m.Error
 		}
-		if texto != "" {
-			c.responder(texto)
-		}
+		c.entregar(texto)
 	}
 }

@@ -7,9 +7,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -40,7 +43,13 @@ type ConfigModelos struct {
 	// --lora — Igor no sirve el modelo, pregunta.
 	AdaptadorLoRA struct {
 		Ruta string `json:"ruta"`
-		Nota string `json:"nota"`
+		// Archivo declara el .gguf exacto en producción
+		// dentro de Ruta. La carpeta puede guardar las
+		// reversas junto a él: sin esta declaración, dos
+		// .gguf son ambiguos y no se adivina (bajas
+		// familia 4; despliegue 2026-12-15).
+		Archivo string `json:"archivo"`
+		Nota    string `json:"nota"`
 	} `json:"adaptador_lora"`
 	// AdaptadorArchivo es el .gguf hallado en la carpeta
 	// declarada al cargar la configuración; vacío si la casa
@@ -60,20 +69,147 @@ func CargarConfigModelos(dirBase string) (*ConfigModelos, error) {
 	if err := json.Unmarshal(crudo, &cfg); err != nil {
 		return nil, fmt.Errorf("interpretar model-config.json: %w", err)
 	}
+	if err := cfg.validar(dirBase); err != nil {
+		return nil, err
+	}
 	// La declaración del adaptador se resuelve aquí (M-03): la
 	// carpeta declarada se mira en cada arranque y el primer
 	// .gguf que guarde es el adaptador de la casa. Sin archivo
 	// no hay adaptador que aplicar — y el arranque lo dice.
-	if cfg.AdaptadorLoRA.Ruta != "" {
-		entradas, _ := os.ReadDir(filepath.Join(dirBase, cfg.AdaptadorLoRA.Ruta))
+	if cfg.AdaptadorLoRA.Archivo != "" {
+		// Declarado exacto: ese archivo y ningún otro,
+		// aunque la carpeta guarde las reversas. Nombre
+		// pelado .gguf, presente en la carpeta declarada;
+		// si falta, error nombrado, nunca otro en su lugar.
+		nombre := cfg.AdaptadorLoRA.Archivo
+		if cfg.AdaptadorLoRA.Ruta == "" || nombre != filepath.Base(nombre) ||
+			!strings.HasSuffix(nombre, ".gguf") {
+			return nil, fmt.Errorf("model-config.json: archivo de adaptador ilegible %q", nombre)
+		}
+		carpeta := filepath.Join(dirBase, cfg.AdaptadorLoRA.Ruta)
+		info, err := os.Stat(filepath.Join(carpeta, nombre))
+		if err != nil || info.IsDir() {
+			return nil, fmt.Errorf("model-config.json: adaptador declarado %q no está en %q", nombre, cfg.AdaptadorLoRA.Ruta)
+		}
+		// Un enlace dentro de la carpeta que apunta fuera
+		// también escapa, como en validar con la ruta.
+		if real, err := filepath.EvalSymlinks(filepath.Join(carpeta, nombre)); err == nil {
+			if carpetaReal, err := filepath.EvalSymlinks(carpeta); err == nil {
+				if rel, err := filepath.Rel(carpetaReal, real); err != nil ||
+					rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+					return nil, fmt.Errorf("model-config.json: adaptador declarado %q escapa de %q", nombre, cfg.AdaptadorLoRA.Ruta)
+				}
+			}
+		}
+		cfg.AdaptadorArchivo = nombre
+	} else if cfg.AdaptadorLoRA.Ruta != "" {
+		// El error de lectura se declara y dos .gguf son
+		// ambiguos: no se toma el primero alfabético en
+		// silencio (bajas familia 4).
+		entradas, err := os.ReadDir(filepath.Join(dirBase, cfg.AdaptadorLoRA.Ruta))
+		if err != nil {
+			return nil, fmt.Errorf("leer carpeta del adaptador: %w", err)
+		}
 		for _, e := range entradas {
 			if !e.IsDir() && strings.HasSuffix(e.Name(), ".gguf") {
+				if cfg.AdaptadorArchivo != "" {
+					return nil, fmt.Errorf("model-config.json: dos adaptadores .gguf en %q (%s y %s); deja uno",
+						cfg.AdaptadorLoRA.Ruta, cfg.AdaptadorArchivo, e.Name())
+				}
 				cfg.AdaptadorArchivo = e.Name()
-				break
 			}
 		}
 	}
 	return &cfg, nil
+}
+
+// validar exige lo mínimo para que haya cerebro que
+// cotejar (medias repasada 2026-12-15): nombre declarado,
+// extremo principal que sea URL http(s) con host, contexto
+// positivo y adaptador dentro de la casa — una ruta con
+// «../» o absoluta no sale a buscar .gguf fuera. El
+// suplente de plantilla («<nodo>») no invalida la casa:
+// simplemente no entra en el orden (ver NuevoClienteQwen).
+func (cfg *ConfigModelos) validar(dirBase string) error {
+	if strings.TrimSpace(cfg.Modelo.Nombre) == "" {
+		return fmt.Errorf("model-config.json: el modelo no declara nombre")
+	}
+	if !extremoValidoURL(cfg.Cerebros.Principal.Extremo) {
+		return fmt.Errorf("model-config.json: extremo principal ilegible %q",
+			cfg.Cerebros.Principal.Extremo)
+	}
+	if cfg.ContextoTokens <= 0 {
+		return fmt.Errorf("model-config.json: contexto_tokens debe ser positivo")
+	}
+	if ruta := cfg.AdaptadorLoRA.Ruta; ruta != "" {
+		if filepath.IsAbs(ruta) {
+			return fmt.Errorf("model-config.json: la ruta del adaptador debe ser relativa a la casa")
+		}
+		base, err := filepath.Abs(dirBase)
+		if err != nil {
+			return err
+		}
+		destino, err := filepath.Abs(filepath.Join(base, ruta))
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(base, destino)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return fmt.Errorf("model-config.json: la ruta del adaptador escapa de la casa: %q", ruta)
+		}
+		// Un enlace dentro de la casa que apunta fuera
+		// también escapa: si el destino existe, se resuelve.
+		if real, err := filepath.EvalSymlinks(destino); err == nil {
+			if baseReal, err := filepath.EvalSymlinks(base); err == nil {
+				if rel, err := filepath.Rel(baseReal, real); err != nil ||
+					rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+					return fmt.Errorf("model-config.json: la ruta del adaptador escapa de la casa: %q", ruta)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// extremoValidoURL dice si el extremo es una URL http(s)
+// con host al que se puede preguntar.
+func extremoValidoURL(extremo string) bool {
+	u, err := url.Parse(strings.TrimSpace(extremo))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return false
+	}
+	// Sin userinfo, query ni fragmento: el extremo es una
+	// base, no una URL con secretos o parámetros pegados.
+	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return false
+	}
+	if puerto := u.Port(); puerto != "" {
+		n, err := strconv.Atoi(puerto)
+		if err != nil || n < 1 || n > 65535 {
+			return false
+		}
+	}
+	// El host se valida por etiquetas: url.Parse acepta
+	// una plantilla como «<nodo>.<tailnet>.ts.net» y eso
+	// no es un extremo preguntable.
+	host := u.Hostname()
+	if host == "" {
+		return false
+	}
+	if net.ParseIP(host) != nil {
+		return true // IPv4 o IPv6 literal: host válido
+	}
+	for _, etiqueta := range strings.Split(host, ".") {
+		if etiqueta == "" || strings.HasPrefix(etiqueta, "-") || strings.HasSuffix(etiqueta, "-") {
+			return false
+		}
+		for _, r := range etiqueta {
+			if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-') {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // ClienteQwen habla con llama.cpp por su API compatible con OpenAI.
@@ -85,13 +221,15 @@ type ClienteQwen struct {
 	orden []Extremo
 
 	// validados guarda el veredicto de identidad por extremo
-	// (B-05): qué modelo sirve cada cerebro se pregunta una
-	// vez, no en cada pensamiento. El veredicto afirmativo
-	// dura lo que dure el proceso; el negativo caduca (ver
-	// reintentoIdentidad): un extremo cotejado cuando aún
-	// no había nacido no queda condenado de por vida.
+	// (B-05): qué modelo sirve cada cerebro no se pregunta en
+	// cada pensamiento, pero ningún veredicto es eterno —
+	// afirmativo y negativo caducan (ver reintentoIdentidad):
+	// un extremo cotejado cuando aún no había nacido no queda
+	// condenado de por vida, y un modelo cambiado bajo la
+	// misma URL se re-coteja al caducar (alta 18).
 	muVal     sync.Mutex
 	validados map[string]veredictoIdentidad
+	enVuelo   map[string]chan struct{} // cotejos en curso, sin cerrojo en la red
 }
 
 // veredictoIdentidad es el cotejo B-05 de un extremo y
@@ -101,25 +239,45 @@ type veredictoIdentidad struct {
 	instante time.Time
 }
 
-// reintentoIdentidad es la caducidad del veredicto
-// negativo. Es variable y no constante para que las
-// pruebas puedan acortarla sin dormir un minuto.
+// reintentoIdentidad es la caducidad de todo veredicto de
+// identidad, afirmativo o negativo. Es variable y no
+// constante para que las pruebas puedan acortarla sin
+// dormir un minuto.
 var reintentoIdentidad = time.Minute
 
 // NuevoClienteQwen crea el cliente con su orden de preferencia.
 func NuevoClienteQwen(cfg *ConfigModelos) *ClienteQwen {
+	if cfg == nil {
+		cfg = &ConfigModelos{}
+	}
+	var orden []Extremo
+	if extremoValidoURL(cfg.Cerebros.Principal.Extremo) {
+		orden = append(orden, cfg.Cerebros.Principal)
+	}
+	// El suplente solo entra si su extremo es preguntable:
+	// una plantilla sin rellenar no es un cerebro de
+	// respaldo, y fingirlo retrasa cada pensamiento.
+	if extremoValidoURL(cfg.Cerebros.Suplente.Extremo) {
+		orden = append(orden, cfg.Cerebros.Suplente)
+	}
 	return &ClienteQwen{
 		cfg:       cfg,
 		http:      &http.Client{Timeout: 10 * time.Minute},
-		orden:     []Extremo{cfg.Cerebros.Principal, cfg.Cerebros.Suplente},
+		orden:     orden,
 		validados: map[string]veredictoIdentidad{},
+		enVuelo:   map[string]chan struct{}{},
 	}
 }
 
 // Adaptador devuelve el nombre del adaptador LoRA resuelto
 // de la configuración (M-03), o "" si la casa aún no tiene
 // uno entrenado.
-func (c *ClienteQwen) Adaptador() string { return c.cfg.AdaptadorArchivo }
+func (c *ClienteQwen) Adaptador() string {
+	if c.cfg == nil {
+		return ""
+	}
+	return c.cfg.AdaptadorArchivo
+}
 
 // cuerpos de la API de llama.cpp (compatible con OpenAI)
 
@@ -131,7 +289,8 @@ type peticionChat struct {
 
 type respuestaChat struct {
 	Choices []struct {
-		Message Mensaje `json:"message"`
+		Message      Mensaje `json:"message"`
+		FinishReason string  `json:"finish_reason"`
 	} `json:"choices"`
 	Usage struct {
 		PromptTokens     int `json:"prompt_tokens"`
@@ -145,7 +304,14 @@ func (c *ClienteQwen) Pensar(ctx context.Context, p Peticion) (Respuesta, error)
 	if p.Sistema != "" {
 		mensajes = append(mensajes, Mensaje{Papel: "system", Contenido: p.Sistema})
 	}
-	mensajes = append(mensajes, p.Mensajes...)
+	// Solo user/assistant viajan como historia: un system o
+	// tool en los mensajes no se convierte en segundo system
+	// (bajas familia 4).
+	for _, m := range p.Mensajes {
+		if m.Papel == "user" || m.Papel == "assistant" {
+			mensajes = append(mensajes, m)
+		}
+	}
 	maxTokens := p.MaxTokens
 	if maxTokens <= 0 {
 		maxTokens = 256 // la reserva de respuesta de la arena (R-7)
@@ -168,6 +334,9 @@ func (c *ClienteQwen) Pensar(ctx context.Context, p Peticion) (Respuesta, error)
 		// vuelve a cotejar la identidad (B-05).
 		c.invalidarVeredicto(ext)
 		ultimoError = err
+	}
+	if ultimoError == nil {
+		return Respuesta{}, fmt.Errorf("ningún cerebro configurado")
 	}
 	return Respuesta{}, fmt.Errorf("ningún cerebro respondió: %w", ultimoError)
 }
@@ -197,6 +366,16 @@ func (c *ClienteQwen) pensarEn(ctx context.Context, ext Extremo, mensajes []Mens
 		return Respuesta{}, fmt.Errorf("cerebro %s: respuesta ilegible: %w", ext.Maquina, err)
 	}
 	if len(salida.Choices) == 0 {
+		return Respuesta{}, fmt.Errorf("cerebro %s: respuesta vacía", ext.Maquina)
+	}
+	// Una respuesta cortada por el techo (finish_reason
+	// «length») no se rinde como completa: es error, y
+	// Pensar prueba el otro cerebro (medias repasada
+	// 2026-12-15).
+	if fr := salida.Choices[0].FinishReason; fr != "" && fr != "stop" {
+		return Respuesta{}, fmt.Errorf("cerebro %s: respuesta truncada (%s)", ext.Maquina, fr)
+	}
+	if strings.TrimSpace(salida.Choices[0].Message.Contenido) == "" {
 		return Respuesta{}, fmt.Errorf("cerebro %s: respuesta vacía", ext.Maquina)
 	}
 	// La muestra real calibra el estimador de la ventana
@@ -318,33 +497,64 @@ func (c *ClienteQwen) contextoServido(ctx context.Context, ext Extremo) int {
 // (B-05): sirve el modelo declarado — nombre y
 // cuantización — y, si su /props lo rinde, con al menos el
 // contexto declarado (la arena presupuesta sobre él). El
-// veredicto se cachea por extremo: el afirmativo, mientras
-// el proceso viva; el negativo, solo hasta que caduca su
-// plazo — un cerebro que nace tarde, o que servía otro
-// modelo y se corrigió, merece que se le pregunte otra vez.
+// veredicto se cachea por extremo hasta que caduca su
+// plazo, sea afirmativo o negativo — un cerebro que nace
+// tarde, que servía otro modelo y se corrigió, o que servía
+// el declarado y lo cambiaron bajo la misma URL, merece que
+// se le pregunte otra vez (alta 18 de la repasada).
 func (c *ClienteQwen) extremoValido(ctx context.Context, ext Extremo) bool {
-	c.muVal.Lock()
-	if v, ok := c.validados[ext.Extremo]; ok &&
-		(v.valido || time.Since(v.instante) < reintentoIdentidad) {
-		c.muVal.Unlock()
-		return v.valido
-	}
-	c.muVal.Unlock()
-
-	valido := false
-	if servido, err := c.modeloServido(ctx, ext); err == nil &&
-		modeloCoincide(c.cfg.Modelo.Nombre, c.cfg.Modelo.Formato, servido) {
-		valido = true
-		if c.cfg.ContextoTokens > 0 {
-			if n := c.contextoServido(ctx, ext); n > 0 && n < c.cfg.ContextoTokens {
-				valido = false
+	for {
+		c.muVal.Lock()
+		if v, ok := c.validados[ext.Extremo]; ok &&
+			time.Since(v.instante) < reintentoIdentidad {
+			c.muVal.Unlock()
+			return v.valido
+		}
+		if c.enVuelo == nil {
+			c.enVuelo = map[string]chan struct{}{}
+		}
+		if espera, volando := c.enVuelo[ext.Extremo]; volando {
+			// Otro coteja: se espera sin sostener el cerrojo.
+			c.muVal.Unlock()
+			select {
+			case <-espera:
+				continue
+			case <-ctx.Done():
+				return false
 			}
 		}
+		hecho := make(chan struct{})
+		c.enVuelo[ext.Extremo] = hecho
+		c.muVal.Unlock()
+
+		// El cerrojo NO se sostiene durante la red (bajas
+		// familia 4): invalidar y otros extremos siguen
+		// vivos mientras este coteja. La cancelación de
+		// quien llegó primero no envenena el veredicto de
+		// los demás: el cotejo corre desacoplado, con su
+		// propio plazo.
+		ctxCotejo, cancelar := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+		valido := false
+		if servido, err := c.modeloServido(ctxCotejo, ext); err == nil &&
+			modeloCoincide(c.cfg.Modelo.Nombre, c.cfg.Modelo.Formato, servido) {
+			valido = true
+			if c.cfg.ContextoTokens > 0 {
+				if n := c.contextoServido(ctxCotejo, ext); n > 0 && n < c.cfg.ContextoTokens {
+					valido = false
+				}
+			}
+		}
+		cancelar()
+		c.muVal.Lock()
+		if c.validados == nil {
+			c.validados = map[string]veredictoIdentidad{}
+		}
+		c.validados[ext.Extremo] = veredictoIdentidad{valido: valido, instante: time.Now()}
+		delete(c.enVuelo, ext.Extremo)
+		close(hecho)
+		c.muVal.Unlock()
+		return valido
 	}
-	c.muVal.Lock()
-	c.validados[ext.Extremo] = veredictoIdentidad{valido: valido, instante: time.Now()}
-	c.muVal.Unlock()
-	return valido
 }
 
 // invalidarVeredicto olvida el cotejo de un extremo: el
@@ -365,28 +575,50 @@ func (c *ClienteQwen) invalidarVeredicto(ext Extremo) {
 // servido, y del formato manda su última palabra — la
 // cuantización.
 func modeloCoincide(nombre, formato, servido string) bool {
-	s := normalizarNombre(servido)
-	if nombre != "" && !strings.Contains(s, normalizarNombre(nombre)) {
+	// Sin nombre ni formato declarados no hay identidad que
+	// cotejar: config vacía no acepta cualquier modelo.
+	if strings.TrimSpace(nombre) == "" && strings.TrimSpace(formato) == "" {
+		return false
+	}
+	servidos := tokensNombre(servido)
+	if nombre != "" && !contieneSecuencia(servidos, tokensNombre(nombre)) {
 		return false
 	}
 	if campos := strings.Fields(formato); len(campos) > 0 {
 		cuantizacion := campos[len(campos)-1]
-		if !strings.Contains(s, normalizarNombre(cuantizacion)) {
+		if !contieneSecuencia(servidos, tokensNombre(cuantizacion)) {
 			return false
 		}
 	}
 	return true
 }
 
-// normalizarNombre deja un nombre en minúsculas y solo con
-// letras y dígitos: «Qwen3-4B» y «qwen3 4b» se cotejan como
-// la misma cosa.
-func normalizarNombre(s string) string {
-	var b strings.Builder
-	for _, r := range strings.ToLower(s) {
-		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
-			b.WriteRune(r)
+// tokensNombre parte un nombre en tokens alfanuméricos en
+// minúsculas: «Qwen3-4B» es [qwen3 4b] y «Qwen340B» es
+// [qwen340b], otro modelo aunque comparta subcadena.
+func tokensNombre(s string) []string {
+	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9')
+	})
+}
+
+// contieneSecuencia dice si la secuencia buscada aparece
+// contigua y por tokens enteros en la servida.
+func contieneSecuencia(servidos, buscados []string) bool {
+	if len(buscados) == 0 || len(buscados) > len(servidos) {
+		return false
+	}
+	for i := 0; i+len(buscados) <= len(servidos); i++ {
+		igual := true
+		for j, b := range buscados {
+			if servidos[i+j] != b {
+				igual = false
+				break
+			}
+		}
+		if igual {
+			return true
 		}
 	}
-	return b.String()
+	return false
 }

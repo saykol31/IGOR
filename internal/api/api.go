@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	"igor/internal/communication"
@@ -28,10 +29,19 @@ type Servidor struct {
 // NuevoServidor crea la API sobre un Igor ya en pie.
 func NuevoServidor(ig *core.Igor, enrutador *communication.Enrutador, difusor *communication.Difusor) *Servidor {
 	s := &Servidor{igor: ig, enrutador: enrutador, difusor: difusor}
+	// Plazos del servidor (medias repasada): cabecera,
+	// lectura e inactividad acotados, para que una conexión
+	// muda no se quede colgada. WriteTimeout queda a cero a
+	// propósito: una petición que piensa o un procesado
+	// tardan lo que tardan y su respuesta no debe morir por
+	// plazo; el WebSocket, tras el secuestro, pone su propio
+	// plazo de escritura por trama y de lectura por mensaje.
 	s.http = &http.Server{
 		Addr:              ig.Cfg.Servidor.Escucha,
 		Handler:           s.rutas(),
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       60 * time.Second,
+		IdleTimeout:       120 * time.Second,
 	}
 	return s
 }
@@ -65,12 +75,31 @@ func escribirError(w http.ResponseWriter, estado int, mensaje string) {
 	escribirJSON(w, estado, map[string]string{"error": mensaje})
 }
 
-// decodificar lee un cuerpo JSON con tope de tamaño.
+// decodificar lee un cuerpo JSON con tope de tamaño. Estricto
+// con campos desconocidos: es entrada externa y un campo que
+// no se conoce es un error del cliente, no compatibilidad
+// (esa es de los partes del recolector, ver leerParte).
 func decodificar(r *http.Request, v any) error {
 	defer r.Body.Close()
-	crudo, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	crudo, err := io.ReadAll(io.LimitReader(r.Body, (1<<20)+1))
 	if err != nil {
 		return err
 	}
-	return json.Unmarshal(crudo, v)
+	if len(crudo) > 1<<20 {
+		return fmt.Errorf("cuerpo demasiado largo")
+	}
+	dec := json.NewDecoder(strings.NewReader(string(crudo)))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return err
+	}
+	// Basura tras el cierre: dec.More() no ve un «]» o «}»
+	// suelto (los toma por cierre de un contenedor); una
+	// segunda decodificación debe dar EOF y nada más
+	// (bajas familia 3, 2026-12-15).
+	var extra json.RawMessage
+	if err := dec.Decode(&extra); err != io.EOF {
+		return fmt.Errorf("JSON extra tras el cuerpo")
+	}
+	return nil
 }

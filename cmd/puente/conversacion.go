@@ -12,6 +12,8 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+
+	"igor/internal/utilidades"
 )
 
 // mensajeEntrante es lo que el puente entiende de un mensaje recibido.
@@ -37,12 +39,34 @@ func mensajesDeSenal(crudo []byte) []mensajeEntrante {
 	return s.Event.Messages
 }
 
+// tipoContenidoPeticion es el contentType CONTACT_REQUEST
+// de status-go (protobuf ChatMessage_ContentType = 11).
+const tipoContenidoPeticion = 11
+
+// esPeticionContacto dice si el mensaje ES una petición de
+// contacto, no un texto cualquiera: aceptar por descarte
+// cualquier mensaje del par era aceptar sin que hubiera
+// petición (medias repasada 2026-12-15).
+func esPeticionContacto(m mensajeEntrante) bool {
+	return m.ContentType == tipoContenidoPeticion
+}
+
 // corto abrevia una clave pública para imprimirla sin inundar la terminal.
 func corto(clave string) string {
+	// Lo que se imprime de un par remoto va saneado: un
+	// remitente con ESC o saltos no pinta la consola ni
+	// forja líneas del puente (bajas familia 1).
 	if len(clave) <= 16 {
-		return clave
+		return utilidades.SanearUnaLinea(clave)
 	}
-	return clave[:10] + "…" + clave[len(clave)-4:]
+	return utilidades.SanearUnaLinea(clave[:10] + "…" + clave[len(clave)-4:])
+}
+
+// lineaMensajePuente es la línea de consola de un mensaje
+// recibido, con remitente y texto saneados a una línea.
+func lineaMensajePuente(de, texto string) string {
+	return fmt.Sprintf("puente: mensaje de %s: %s",
+		corto(de), utilidades.SanearUnaLinea(texto))
 }
 
 // presentarseYEnviar hace la parte activa de la conversación: petición
@@ -96,7 +120,7 @@ func consumirSenales(senales *conexionSenales, cli *cliente, par string, aceptar
 			candidatos = append(candidatos, peticionesDeSenal(crudo)...)
 			for _, m := range candidatos {
 				if m.Texto != "" {
-					fmt.Printf("puente: mensaje de %s: %s\n", corto(m.De), m.Texto)
+					fmt.Println(lineaMensajePuente(m.De, m.Texto))
 				}
 				// La costura: lo que el par autorizado escribe se le
 				// pasa a Igor como petición; su acuse y su respuesta
@@ -104,13 +128,13 @@ func consumirSenales(senales *conexionSenales, cli *cliente, par string, aceptar
 				if costura != nil && par != "" && m.De == par && m.ContentType == 1 && m.Texto != "" {
 					costura.preguntar(m.Texto)
 				}
-				if aceptar && !aceptado && intentos < 6 && m.De != "" && (par == "" || m.De == par) {
+				if aceptar && !aceptado && intentos < 6 && esPeticionContacto(m) && m.De != "" && (par == "" || m.De == par) {
 					intentos++
 					if err := cli.llamarRPC("wakuext_acceptContactRequest", []any{map[string]any{"id": m.ID, "contactId": m.De}}); err == nil {
 						aceptado = true
 						fmt.Println("puente: petición de contacto de", corto(m.De), "aceptada")
 					} else {
-						fmt.Println("puente: aceptación no lograda con un mensaje de", corto(m.De), "—", err)
+						fmt.Println("puente: aceptación no lograda con un mensaje de", corto(m.De), "—", utilidades.SanearUnaLinea(err.Error()))
 					}
 				}
 			}

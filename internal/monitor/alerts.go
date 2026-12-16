@@ -2,6 +2,7 @@
 package monitor
 
 import (
+	"strconv"
 	"strings"
 
 	"igor/internal/contrato"
@@ -62,17 +63,24 @@ func EvaluarInstantanea(actual, anterior *contrato.Instantanea) []Alerta {
 	}
 	for _, s := range actual.SMART {
 		if s.ErrorDisponible != "" {
-			continue // el hueco ya quedó en la instantánea; no es una alerta
+			// El hueco calla las métricas no leídas, pero no
+			// suprime un FAILED ya conocido (familia 6).
+			if s.Salud == "FAILED" {
+				alertas = append(alertas, Alerta{Nivel: NivelActuar,
+					Titulo:  "SMART FAILED en " + s.Dispositivo,
+					Detalle: "El propio disco se declara enfermo: reemplazarlo es la decisión."})
+			}
+			continue
 		}
 		if s.Salud == "FAILED" {
 			alertas = append(alertas, Alerta{Nivel: NivelActuar,
 				Titulo:  "SMART FAILED en " + s.Dispositivo,
 				Detalle: "El propio disco se declara enfermo: reemplazarlo es la decisión."})
 		}
-		if s.SectoresPendientes > 0 {
+		if medido(s.SectoresPendientes) > 0 {
 			nivel := NivelVigilar
 			detalle := "Han aparecido sectores pendientes."
-			if prev, ok := prevSMART[s.Dispositivo]; ok && s.SectoresPendientes > prev.SectoresPendientes {
+			if prev, ok := prevSMART[s.Dispositivo]; ok && medido(s.SectoresPendientes) > medido(prev.SectoresPendientes) {
 				nivel = NivelActuar
 				detalle = "Los sectores pendientes SUBEN entre corridas: el disco se reemplaza."
 			}
@@ -80,31 +88,61 @@ func EvaluarInstantanea(actual, anterior *contrato.Instantanea) []Alerta {
 				Titulo:  "Sectores pendientes en " + s.Dispositivo,
 				Detalle: detalle})
 		}
-		if prev, ok := prevSMART[s.Dispositivo]; ok && s.SectoresReasignados > prev.SectoresReasignados {
-			alertas = append(alertas, Alerta{Nivel: NivelVigilar,
-				Titulo:  "Sectores reasignados al alza en " + s.Dispositivo,
-				Detalle: "Los reasignados subieron entre corridas."})
+		if medido(s.SectoresReasignados) > 0 {
+			// Como los pendientes: reasignados ya en la
+			// primera corrida también alertan; entre
+			// corridas, solo si suben (familia 6).
+			if prev, ok := prevSMART[s.Dispositivo]; !ok {
+				alertas = append(alertas, Alerta{Nivel: NivelVigilar,
+					Titulo:  "Sectores reasignados en " + s.Dispositivo,
+					Detalle: "El disco ya reasignó sectores: consta desde la primera corrida."})
+			} else if medido(s.SectoresReasignados) > medido(prev.SectoresReasignados) {
+				alertas = append(alertas, Alerta{Nivel: NivelVigilar,
+					Titulo:  "Sectores reasignados al alza en " + s.Dispositivo,
+					Detalle: "Los reasignados subieron entre corridas."})
+			}
 		}
-		if s.TemperaturaC > 50 {
+		if medido(s.TemperaturaC) > 50 {
 			alertas = append(alertas, Alerta{Nivel: NivelVigilar,
 				Titulo:  "Disco caliente: " + s.Dispositivo,
 				Detalle: "Temperatura sostenida por encima de 50 °C es un problema."})
 		}
+		if s.RepuestosPct != nil && *s.RepuestosPct <= 10 {
+			// available_spare bajo: el NVMe se queda sin
+			// bloques de repuesto (umbral de fábrica típico
+			// 10%). Sin medir no se inventa (familia 6).
+			alertas = append(alertas, Alerta{Nivel: NivelVigilar,
+				Titulo:  "Repuestos NVMe bajos en " + s.Dispositivo,
+				Detalle: "Queda un " + strconv.Itoa(*s.RepuestosPct) + "% de bloques de repuesto: vigilar y planear reemplazo."})
+		}
 	}
 	for _, s := range actual.Servicios {
-		if s.Estado == "caido" {
+		if s.Estado == "caido" || s.Estado == "degradado" {
+			titulo := "Servicio caído: "
+			if s.Estado == "degradado" {
+				titulo = "Servicio degradado: "
+			}
 			alertas = append(alertas, Alerta{Nivel: NivelVigilar,
-				Titulo:  "Servicio caído: " + s.Nombre,
+				Titulo:  titulo + s.Nombre,
 				Detalle: s.Detalle})
 		}
 	}
 	return alertas
 }
 
+// medido lee un puntero de métrica: nil (no medido) cuenta
+// como 0 solo para comparar umbrales, nunca se imprime.
+func medido(p *int) int {
+	if p == nil {
+		return 0
+	}
+	return *p
+}
+
 func detalleEspacio(v contrato.Volumen, prev contrato.Volumen) string {
 	var sb strings.Builder
 	sb.WriteString("Uso al ")
-	sb.WriteString(itoa(v.UsadoPct))
+	sb.WriteString(strconv.Itoa(v.UsadoPct))
 	sb.WriteString("%.")
 	if prev.TotalBytes > 0 {
 		dif := int64(v.LibreBytes) - int64(prev.LibreBytes)
@@ -121,36 +159,32 @@ func detalleEspacio(v contrato.Volumen, prev contrato.Volumen) string {
 	return sb.String()
 }
 
+// gib dice el tamaño en la unidad que no lo redondea a cero:
+// «ha perdido 0,0 GiB» no dice nada; 40 MiB sí (familia 6).
 func gib(b uint64) string {
-	return ftoa(float64(b)/(1024*1024*1024)) + " GiB"
+	const (
+		kib  = 1024
+		mib  = 1024 * kib
+		gibB = 1024 * mib
+	)
+	switch {
+	case b >= gibB/10:
+		return ftoa(float64(b)/gibB) + " GiB"
+	case b >= mib:
+		return strconv.FormatUint((b+mib/2)/mib, 10) + " MiB"
+	case b >= kib:
+		return strconv.FormatUint((b+kib/2)/kib, 10) + " KiB"
+	default:
+		return strconv.FormatUint(b, 10) + " B"
+	}
 }
 
+// ftoa formatea con un decimal y coma, redondeando (1,99 es
+// «2,0», no «1,9» truncado).
 func ftoa(f float64) string {
-	entera := int64(f)
-	decimal := int64((f - float64(entera)) * 10)
-	if decimal < 0 {
-		decimal = -decimal
+	if f < 0 {
+		return "-" + ftoa(-f)
 	}
-	return itoa64(entera) + "," + itoa64(decimal)
-}
-
-func itoa(n int) string { return itoa64(int64(n)) }
-
-func itoa64(n int64) string {
-	if n == 0 {
-		return "0"
-	}
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	var d []byte
-	for n > 0 {
-		d = append([]byte{byte('0' + n%10)}, d...)
-		n /= 10
-	}
-	if neg {
-		return "-" + string(d)
-	}
-	return string(d)
+	decimas := int64(f*10 + 0.5)
+	return strconv.FormatInt(decimas/10, 10) + "," + strconv.FormatInt(decimas%10, 10)
 }

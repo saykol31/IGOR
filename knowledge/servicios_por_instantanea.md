@@ -61,3 +61,5 @@ carga más poder del que su trabajo pide, y el trabajo
 de leer un pulso no pide root — lo pide la sonda, y
 la sonda vive donde vive root, en la propia máquina,
 sin salir por SSH.
+
+> 2026-12-15 (campo, despliegue del recolector): el parte del recolector nace 640 con el grupo del directorio de salida (igor en la Legion), no con grupo root — el recolector corre como root y el 640 de familia 1 dejaba al brazo igor@omv fuera, con /salud todo desconocido. Y la sonda etiqueta las unidades UNIDAD|docker|/UNIDAD|smbd|: un recolector viejo que manda «active» pelado deja docker y samba desconocidos en el Igor nuevo.

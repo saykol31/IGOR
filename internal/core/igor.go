@@ -12,7 +12,6 @@ import (
 	"igor/internal/planner"
 	"igor/internal/security"
 	"igor/internal/tools"
-	"igor/internal/tools/remote"
 )
 
 // Igor es el hipotálamo: identidad, memoria, seguridad y servicios.
@@ -35,7 +34,7 @@ type Igor struct {
 	Arrendamiento *Arrendamiento
 
 	Registro     *tools.Registro
-	Brazo        *remote.Brazo
+	Brazo        BrazoCasa
 	Puerta       *security.Puerta
 	Aprobaciones *security.Aprobaciones
 	Planificador *planner.Planificador

@@ -19,7 +19,7 @@ func TestDiarioEncadenado(t *testing.T) {
 	ctx := context.Background()
 
 	// Una fila vieja, sin huella: fuera de la cadena.
-	if _, err := a.DB().ExecContext(ctx,
+	if _, err := a.db.ExecContext(ctx,
 		`INSERT INTO operations (tool, action, authorized, result, created_at) VALUES ('vieja', 'antes de X', 0, 'ok', '2026-01-01T00:00:00Z')`); err != nil {
 		t.Fatal(err)
 	}
@@ -39,11 +39,11 @@ func TestDiarioEncadenado(t *testing.T) {
 
 	// Editar el contenido de la segunda encadenada rompe en ella.
 	var idSegunda int64
-	if err := a.DB().QueryRowContext(ctx,
+	if err := a.db.QueryRowContext(ctx,
 		`SELECT id FROM operations WHERE huella != '' ORDER BY id LIMIT 1 OFFSET 1`).Scan(&idSegunda); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.DB().ExecContext(ctx,
+	if _, err := a.db.ExecContext(ctx,
 		`UPDATE operations SET result = 'editado a mano' WHERE id = ?`, idSegunda); err != nil {
 		t.Fatal(err)
 	}

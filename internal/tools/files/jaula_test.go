@@ -82,11 +82,11 @@ func TestJaulaSinCarreras(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(hallados) != 0 {
+	if len(hallados.Rutas) != 0 {
 		t.Fatalf("el paseo no debe ver lo de fuera: %v", hallados)
 	}
 	hallados, err = acc.Buscar("real", 10)
-	if err != nil || len(hallados) != 1 {
+	if err != nil || len(hallados.Rutas) != 1 {
 		t.Fatalf("lo real de dentro se encuentra por el asa: %v, %v", hallados, err)
 	}
 	info, err := acc.Stat()

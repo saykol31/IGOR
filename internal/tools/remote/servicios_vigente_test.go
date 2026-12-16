@@ -38,7 +38,7 @@ func escribirServiciosVigente(t *testing.T, dir string, fecha time.Time, salida 
 func TestServiciosRemotosDesdeLaInstantanea(t *testing.T) {
 	dir := t.TempDir()
 	escribirServiciosVigente(t, dir, time.Now(),
-		"active\nactive\nposte|running\njellyfin|running\nENGINE|29.10.1|10|10|0\n")
+		"UNIDAD|docker|active\nUNIDAD|smbd|active\nposte|running\njellyfin|running\nENGINE|29.10.1|10|10|0\n")
 	b := &Brazo{Local: true, DirInstantaneas: dir}
 	lista := b.ServiciosRemotos(context.Background())
 	if len(lista) == 0 {
@@ -58,7 +58,7 @@ func TestServiciosRemotosDesdeLaInstantanea(t *testing.T) {
 func TestServiciosRemotosInstantaneaAtrasada(t *testing.T) {
 	dir := t.TempDir()
 	escribirServiciosVigente(t, dir, time.Now().Add(-time.Hour),
-		"active\nactive\nENGINE|29.10.1|10|10|0\n")
+		"UNIDAD|docker|active\nUNIDAD|smbd|active\nENGINE|29.10.1|10|10|0\n")
 	b := &Brazo{Local: true, DirInstantaneas: dir}
 	lista := b.ServiciosRemotos(context.Background())
 	for _, s := range lista {

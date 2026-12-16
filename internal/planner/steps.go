@@ -1,7 +1,11 @@
 // Los pasos de un plan y su orden.
 package planner
 
-import "igor/internal/tools"
+import (
+	"strconv"
+
+	"igor/internal/tools"
+)
 
 // Paso es una llamada a una herramienta dentro de un plan, con su
 // verificación declarada: ejecutar sin verificar no cierra un paso.
@@ -64,7 +68,7 @@ func (i Informe) Texto() string {
 	if i.Completo {
 		s += "completo, verificado paso a paso."
 	} else {
-		s += "detenido en el paso " + itoa(i.DetenidoEn+1) + " — " + i.Motivo
+		s += "detenido en el paso " + strconv.Itoa(i.DetenidoEn+1) + " — " + i.Motivo
 	}
 	for _, rp := range i.Pasos {
 		s += "\n- " + rp.Paso.Herramienta + ": " + rp.Resultado.Texto
@@ -73,23 +77,4 @@ func (i Informe) Texto() string {
 		}
 	}
 	return s
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	var d []byte
-	for n > 0 {
-		d = append([]byte{byte('0' + n%10)}, d...)
-		n /= 10
-	}
-	if neg {
-		return "-" + string(d)
-	}
-	return string(d)
 }

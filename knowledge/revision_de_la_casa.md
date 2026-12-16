@@ -34,3 +34,7 @@ El Docker de la máquina donde Igor corre no entra en la
 revisión: los contenedores de la casa son los de la Legion, y
 llegan dentro de remoto.servicios. Una línea sin casa nombrada
 confunde el informe (L).
+
+2026-12-15: rebanada 5 de medias, concurrencia y ciclo de vida.
+
+Medias repasada 2026-12-15: el censo de red cuenta solo vecinos confirmados (REACHABLE/PERMANENT) tras el barrido y la interfaz es la de la ruta por defecto; docker a medias se declara degradado, no activo.

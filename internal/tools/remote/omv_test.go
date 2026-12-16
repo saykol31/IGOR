@@ -9,7 +9,7 @@ import (
 // pulso abre la lista con omv activo y su tiempo encendida; sin
 // línea HOST, la lista sale como antes, sin inventar al servidor.
 func TestInterpretarServiciosConServidor(t *testing.T) {
-	salida := "active\nactive\nposte|running\njellyfin|running\nHOST|165461.55|1.08\n"
+	salida := "UNIDAD|docker|active\nUNIDAD|smbd|active\nposte|running\njellyfin|running\nHOST|165461.55|1.08\n"
 	lista := interpretarServicios(salida)
 	if len(lista) != 10 || lista[0].Nombre != "omv" {
 		t.Fatalf("omv abre la lista: %+v", lista)
@@ -20,7 +20,7 @@ func TestInterpretarServiciosConServidor(t *testing.T) {
 	if !strings.Contains(lista[0].Detalle, "1 día 21 h") || !strings.Contains(lista[0].Detalle, "carga 1.08") {
 		t.Fatalf("el detalle dice el tiempo y la carga: %q", lista[0].Detalle)
 	}
-	sinHost := interpretarServicios("active\nactive\nposte|running\n")
+	sinHost := interpretarServicios("UNIDAD|docker|active\nUNIDAD|smbd|active\nposte|running\n")
 	if len(sinHost) != 9 || sinHost[0].Nombre != "docker" {
 		t.Fatalf("sin línea HOST no hay omv: %+v", sinHost)
 	}

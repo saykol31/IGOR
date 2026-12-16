@@ -52,8 +52,8 @@ func TestPensarRespuestaSinEcoDeMensajes(t *testing.T) {
 	}
 	falso := &cerebroCapturador{}
 	c := &Coordinador{
-		memoria:  mem,
-		cerebro:  falso,
+		memoria:   mem,
+		cerebro:   falso,
 		identidad: "Soy Igor.",
 		arena: brain.Presupuesto{
 			VentanaTotal: 4096,

@@ -9,13 +9,29 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
+	"time"
 	"unicode"
 )
 
 // clavePropuestaNota guarda el hecho propuesto en
 // espera del fallo de Esequiel.
 const clavePropuestaNota = "propuesta-nota"
+
+// caducidadPropuestaNota: la propuesta vive media hora y
+// solo se confirma en el canal donde se propuso (medias
+// repasada 2026-12-15). Un «bien» días después, en otro
+// canal, no guarda un hecho que ya nadie recuerda.
+const caducidadPropuestaNota = 30 * time.Minute
+
+// propuestaNota es la propuesta viva con su canal y su
+// fecha; sin fecha ni canal (formato viejo) está caducada.
+type propuestaNota struct {
+	Hecho string `json:"hecho"`
+	Canal string `json:"canal"`
+	Fecha string `json:"fecha"`
+}
 
 // hechoDictado reconoce la frase declarativa del dueño
 // que suena a hecho de la casa: sujeto con mayúscula,
@@ -66,29 +82,50 @@ func (c *Coordinador) capturarDictado(ctx context.Context, pet Peticion, texto, 
 	if pet.Quien != QuienEsequiel {
 		return "", false
 	}
-	propuesta, err := c.memoria.Estado(ctx, clavePropuestaNota)
-	if err == nil && propuesta != "" {
+	guardada, err := c.memoria.Estado(ctx, clavePropuestaNota)
+	if err == nil && guardada != "" {
+		var propuesta propuestaNota
+		_ = json.Unmarshal([]byte(guardada), &propuesta)
+		fecha, errFecha := time.Parse(time.RFC3339, propuesta.Fecha)
+		viva := propuesta.Hecho != "" && errFecha == nil &&
+			time.Since(fecha) <= caducidadPropuestaNota && !fecha.After(time.Now())
 		confirma, descarta := respuestaDeConfirmacion(minusculas)
-		if confirma {
-			nota, err := c.AnotarNota(ctx, "de Esequiel", propuesta)
-			if err != nil {
-				return "", false
+		if (confirma || descarta) && propuesta.Canal == pet.Canal {
+			if !viva {
+				_ = c.memoria.FijarEstado(ctx, clavePropuestaNota, "")
+				return "La propuesta de guardarlo caducó; no guardo nada. Repítemelo si sigue valiendo.", true
 			}
-			if err := c.memoria.Aprender(ctx, "casa", propuesta, "dictado de Esequiel"); err != nil {
-				c.log.Error("coordinador: aprender el hecho dictado: %v", err)
+			if confirma {
+				nota, err := c.AnotarNota(ctx, "de Esequiel", propuesta.Hecho)
+				if err != nil {
+					return "", false
+				}
+				if err := c.memoria.Aprender(ctx, "casa", propuesta.Hecho, "dictado de Esequiel"); err != nil {
+					c.log.Error("coordinador: aprender el hecho dictado: %v", err)
+				}
+				_ = c.memoria.FijarEstado(ctx, clavePropuestaNota, "")
+				c.log.Evento("captura", "hecho dictado guardado: "+propuesta.Hecho)
+				return "Guardado. " + nota, true
 			}
-			_ = c.memoria.FijarEstado(ctx, clavePropuestaNota, "")
-			c.log.Evento("captura", "hecho dictado guardado: "+propuesta)
-			return "Guardado. " + nota, true
-		}
-		if descarta {
 			_ = c.memoria.FijarEstado(ctx, clavePropuestaNota, "")
 			return "Descartado; no lo escribo.", true
+		}
+		if !viva && propuesta.Canal == pet.Canal {
+			// Caducada en su canal: se limpia en silencio
+			// para que no secuestre un «bien» futuro.
+			_ = c.memoria.FijarEstado(ctx, clavePropuestaNota, "")
 		}
 	}
 	if hechoDictado(texto) {
 		hecho := strings.TrimSpace(texto)
-		if err := c.memoria.FijarEstado(ctx, clavePropuestaNota, hecho); err != nil {
+		datos, err := json.Marshal(propuestaNota{
+			Hecho: hecho, Canal: pet.Canal,
+			Fecha: time.Now().UTC().Format(time.RFC3339),
+		})
+		if err != nil {
+			return "", false
+		}
+		if err := c.memoria.FijarEstado(ctx, clavePropuestaNota, string(datos)); err != nil {
 			return "", false
 		}
 		return "Eso suena a hecho de la casa: «" + hecho +

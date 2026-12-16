@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"igor/internal/utilidades"
 	"io"
 	"io/fs"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"igor/internal/contrato"
@@ -28,11 +30,15 @@ import (
 
 // consultaInventario trae de la base, por activo vivo: ruta,
 // hash, rostros, caracteres OCR y si la EXIF trae cámara.
-// Los ojos son los de Immich; la mano solo los lee.
-const consultaInventario = `SELECT a."originalPath", encode(a.checksum,'hex'), ` +
-	`(SELECT count(*) FROM asset_face f WHERE f."assetId" = a.id), ` +
-	`COALESCE((SELECT sum(length(o.text)) FROM asset_ocr o WHERE o."assetId" = a.id), 0), ` +
-	`CASE WHEN e.make IS NULL AND e.model IS NULL THEN 0 ELSE 1 END ` +
+// Los ojos son los de Immich; la mano solo los lee. Un objeto
+// JSON por activo (bajas familia 7): la ruta puede traer '|'
+// o saltos de línea y el JSON los escapa; el formato viejo
+// ruta|hash|... por líneas se rompía con un salto en el nombre.
+const consultaInventario = `SELECT json_build_object('ruta', a."originalPath", ` +
+	`'checksum', encode(a.checksum,'hex'), ` +
+	`'caras', (SELECT count(*) FROM asset_face f WHERE f."assetId" = a.id), ` +
+	`'letras', COALESCE((SELECT sum(length(o.text)) FROM asset_ocr o WHERE o."assetId" = a.id), 0), ` +
+	`'camara', CASE WHEN e.make IS NULL AND e.model IS NULL THEN 0 ELSE 1 END) ` +
 	`FROM asset a LEFT JOIN asset_exif e ON e."assetId" = a.id ` +
 	`WHERE a."deletedAt" IS NULL`
 
@@ -41,38 +47,45 @@ const consultaInventario = `SELECT a."originalPath", encode(a.checksum,'hex'), `
 // carpeta es la que nombra la bandera -biblioteca.
 const prefijoEnBase = "/data/library/"
 
-// leerRegistros lee el catálogo de Immich. Cada línea trae
-// ruta|hash|caras|letras|camara; la ruta puede contener '|',
-// así que los campos se cortan desde la derecha.
+// leerRegistros lee el catálogo de Immich: una línea JSON
+// por activo, tal como la pide consultaInventario.
 func leerRegistros(ctx context.Context, contenedor string) ([]fotos.Registro, error) {
 	salida, err := exec.CommandContext(ctx, "docker", "exec", contenedor,
-		"psql", "-U", "postgres", "-d", "immich", "-t", "-A", "-F", "|",
+		"psql", "-U", "postgres", "-d", "immich", "-t", "-A",
 		"-v", "ON_ERROR_STOP=1", "-c", consultaInventario).Output()
 	if err != nil {
 		return nil, fmt.Errorf("leer el catálogo de Immich: %w", err)
 	}
+	return parsearRegistros(salida)
+}
+
+// parsearRegistros lee la salida del catálogo: un objeto
+// JSON por línea. Un null de la base (ruta o checksum sin
+// valor) queda en cero, como quedaba el campo vacío antes.
+func parsearRegistros(salida []byte) ([]fotos.Registro, error) {
+	type filaCatalogo struct {
+		Ruta     string `json:"ruta"`
+		Checksum string `json:"checksum"`
+		Caras    int    `json:"caras"`
+		Letras   int    `json:"letras"`
+		Camara   int    `json:"camara"`
+	}
+	var fila filaCatalogo
 	var registros []fotos.Registro
 	for _, linea := range strings.Split(strings.TrimSpace(string(salida)), "\n") {
 		if linea == "" {
 			continue
 		}
-		partes := strings.Split(linea, "|")
-		if len(partes) < 5 {
-			return nil, fmt.Errorf("línea de catálogo ilegible: %q", linea)
+		fila = filaCatalogo{}
+		if err := json.Unmarshal([]byte(linea), &fila); err != nil {
+			return nil, fmt.Errorf("línea de catálogo ilegible: %q: %w", linea, err)
 		}
-		n := len(partes)
-		caras, e1 := strconv.Atoi(partes[n-3])
-		letras, e2 := strconv.Atoi(partes[n-2])
-		if e1 != nil || e2 != nil {
-			return nil, fmt.Errorf("línea de catálogo ilegible: %q", linea)
-		}
-		ruta := strings.TrimPrefix(strings.Join(partes[:n-4], "|"), prefijoEnBase)
 		registros = append(registros, fotos.Registro{
-			Ruta:     ruta,
-			Checksum: partes[n-4],
-			Caras:    caras,
-			Letras:   letras,
-			Camara:   partes[n-1] == "1",
+			Ruta:     strings.TrimPrefix(fila.Ruta, prefijoEnBase),
+			Checksum: fila.Checksum,
+			Caras:    fila.Caras,
+			Letras:   fila.Letras,
+			Camara:   fila.Camara == 1,
 		})
 	}
 	return registros, nil
@@ -80,45 +93,75 @@ func leerRegistros(ctx context.Context, contenedor string) ([]fotos.Registro, er
 
 // caminarBiblioteca lista los archivos reales de la carpeta
 // library/, con su tamaño. Los marcadores .immich son del
-// propio Immich, no fotos: se saltan.
-func caminarBiblioteca(dir string) ([]fotos.Archivo, error) {
+// propio Immich, no fotos: se saltan, y un directorio .immich
+// no se camina (bajas familia 7: return nil no salta el
+// descenso en WalkDir, hace falta SkipDir). Solo archivos
+// regulares son inventario: un symlink puede apuntar fuera
+// de la biblioteca y un FIFO bloquearía el hash; lo no
+// regular se salta y se declara en notas, no se esconde.
+func caminarBiblioteca(dir string) ([]fotos.Archivo, []string, error) {
 	var archivos []fotos.Archivo
+	var notas []string
 	err := filepath.WalkDir(dir, func(ruta string, e fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if e.IsDir() || e.Name() == ".immich" {
+		if ruta != dir && e.Name() == ".immich" {
+			if e.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if e.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(dir, ruta)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		if !e.Type().IsRegular() {
+			notas = append(notas, "saltado por no regular (symlink/FIFO/especial), no se sigue ni se hashea: "+rel)
 			return nil
 		}
 		info, err := e.Info()
 		if err != nil {
 			return err
 		}
-		rel, err := filepath.Rel(dir, ruta)
-		if err != nil {
-			return err
-		}
 		archivos = append(archivos, fotos.Archivo{
-			Ruta:  filepath.ToSlash(rel),
+			Ruta:  rel,
 			Bytes: uint64(info.Size()),
 		})
 		return nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("caminar la biblioteca: %w", err)
+		return nil, nil, fmt.Errorf("caminar la biblioteca: %w", err)
 	}
-	return archivos, nil
+	return archivos, notas, nil
 }
 
 // hashear devuelve el SHA-1 de un archivo, el mismo hash que
 // Immich guarda en su base: el oráculo ya quedó verificado
-// contra el disco el día del reconocimiento.
+// contra el disco el día del reconocimiento. Solo regulares
+// (bajas familia 7, mismo patrón que hashearEnBiblioteca):
+// Lstat rechaza el symlink sin seguirlo y O_NONBLOCK impide
+// bloquearse si entre el Lstat y la apertura aparece un FIFO.
 func hashear(ruta string) (string, error) {
-	f, err := os.Open(ruta)
+	info, err := os.Lstat(ruta)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("no es un archivo regular, no se hashea: %s", ruta)
+	}
+	f, err := os.OpenFile(ruta, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return "", err
 	}
 	defer f.Close()
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		return "", fmt.Errorf("no es un archivo regular, no se hashea: %s", ruta)
+	}
 	h := sha1.New()
 	if _, err := io.Copy(h, f); err != nil {
 		return "", err
@@ -137,7 +180,7 @@ func tomarInventario(ctx context.Context, fecha, biblioteca, contenedor, nombreD
 	if err != nil {
 		return contrato.InventarioFotos{}, fotos.Listas{}, err
 	}
-	archivos, err := caminarBiblioteca(biblioteca)
+	archivos, notas, err := caminarBiblioteca(biblioteca)
 	if err != nil {
 		return contrato.InventarioFotos{}, fotos.Listas{}, err
 	}
@@ -146,7 +189,6 @@ func tomarInventario(ctx context.Context, fecha, biblioteca, contenedor, nombreD
 		enBase[r.Ruta] = true
 	}
 	hashes := map[string]string{}
-	var notas []string
 	for _, a := range archivos {
 		if enBase[a.Ruta] || !fotos.EsMedio(a.Ruta) {
 			continue
@@ -174,14 +216,14 @@ func correrInventario(salida, biblioteca, contenedor string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(salida, 0o755); err != nil {
+	if err := utilidades.AsegurarDirectorioPrivado(salida); err != nil {
 		return fmt.Errorf("crear la salida: %w", err)
 	}
 	crudo, err := json.MarshalIndent(inv, "", "  ")
 	if err != nil {
 		return fmt.Errorf("codificar: %w", err)
 	}
-	if err := os.WriteFile(filepath.Join(salida, nombre), crudo, 0o644); err != nil {
+	if err := escribirParte(salida, filepath.Join(salida, nombre), crudo); err != nil {
 		return fmt.Errorf("escribir el inventario: %w", err)
 	}
 	if err := escribirDetalle(filepath.Join(salida, nombreDetalle), listas); err != nil {
@@ -198,12 +240,13 @@ func escribirDetalle(ruta string, listas fotos.Listas) error {
 	escribir := func(titulo string, nombres []string) {
 		sb.WriteString("[" + titulo + "] " + strconv.Itoa(len(nombres)) + "\n")
 		for _, n := range nombres {
-			sb.WriteString(n + "\n")
+			sb.WriteString(fotos.LineaDetalle(n) + "\n")
 		}
 		sb.WriteString("\n")
 	}
 	escribir("duplicadas — ya en Immich, candidatas a trash solo con orden", listas.Duplicadas)
 	escribir("unicas — Immich no las tiene, candidatas a entrar por la puerta", listas.Unicas)
 	escribir("raras — no son foto ni video, candidatas a trash solo con orden", listas.Raras)
-	return os.WriteFile(ruta, []byte(sb.String()), 0o644)
+	escribir("sin-hash — no se pudo hashear, no son únicas demostradas", listas.SinHash)
+	return escribirParte(filepath.Dir(ruta), ruta, []byte(sb.String()))
 }

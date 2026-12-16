@@ -9,6 +9,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 
 	"igor/internal/contrato"
@@ -70,6 +71,7 @@ func (c *Coordinador) ProcesarMultimedia(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	sort.Strings(nombres)
 	procesados := 0
 	for _, nombre := range nombres {
 		inv, err := c.brazo.LeerMultimedia(ctx, nombre)
@@ -77,12 +79,20 @@ func (c *Coordinador) ProcesarMultimedia(ctx context.Context) (int, error) {
 			c.log.Aviso("coordinador: inventario multimedia %s ilegible: %v", nombre, err)
 			continue
 		}
+		fijado := true
 		if err := c.memoria.FijarEstado(ctx, "multimedia", textoParteMultimedia(inv)); err != nil {
 			c.log.Error("coordinador: fijar el parte multimedia del inventario %s: %v", nombre, err)
+			fijado = false
 		}
-		if ya, _ := c.memoria.YaProcesado(ctx, "multimedia", nombre); !ya {
+		ya, errYa := c.memoria.YaProcesado(ctx, "multimedia", nombre)
+		if errYa != nil {
+			c.log.Aviso("coordinador: no sé si el multimedia %s ya se procesó: %v", nombre, errYa)
+		}
+		if errYa == nil && !ya {
+			aprendido := true
 			if err := c.memoria.Aprender(ctx, "multimedia", remote.ResumenMultimedia(inv), "multimedia"); err != nil {
 				c.log.Error("coordinador: aprender el inventario multimedia %s: %v", nombre, err)
+				aprendido = false
 			}
 			c.avisar(monitor.Alerta{
 				Nivel:  monitor.NivelInfo,
@@ -91,7 +101,11 @@ func (c *Coordinador) ProcesarMultimedia(ctx context.Context) (int, error) {
 					inv.Peliculas, inv.Series, inv.Episodios, inv.Canciones),
 			})
 			c.log.Evento("multimedia", "procesado el inventario del "+inv.Fecha)
-			_ = c.memoria.MarcarProcesado(ctx, "multimedia", nombre)
+			if fijado && aprendido {
+				if err := c.memoria.MarcarProcesado(ctx, "multimedia", nombre); err != nil {
+					c.log.Error("coordinador: marcar procesado el multimedia %s: %v", nombre, err)
+				}
+			}
 			procesados++
 		}
 	}

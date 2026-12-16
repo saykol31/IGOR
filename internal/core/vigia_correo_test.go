@@ -47,7 +47,10 @@ func TestLeerLibretaRemitentes(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "REMITENTES.md"), []byte(libreta), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	conocidos := leerLibretaRemitentes(dir)
+	conocidos, err := leerLibretaRemitentes(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !conocidos["smart-tag.net"] || !conocidos["mail.bestegg.com"] {
 		t.Fatalf("libreta mal leída: %v", conocidos)
 	}

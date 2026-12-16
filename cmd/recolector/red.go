@@ -10,10 +10,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"igor/internal/utilidades"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -22,17 +25,93 @@ import (
 	"igor/internal/tools/remote"
 )
 
-// interfazLAN busca la interfaz de la red local: la
-// primera levantada, que no sea la de lazo, con una
-// dirección IPv4. Devuelve su nombre, la IP propia y
-// el bloque /24 a barrer (la red de esa IP con la
-// máscara de un /24: el barrido se acota a 254
-// direcciones aunque la máscara real sea más ancha).
+// candidataLAN es una interfaz levantada con IPv4 que
+// podría ser la de la casa.
+type candidataLAN struct {
+	nombre string
+	propia string
+}
+
+// parseRutaDefecto lee /proc/net/route y devuelve la
+// interfaz de la ruta por defecto de menor métrica.
+func parseRutaDefecto(tabla string) (string, bool) {
+	mejor, metrica := "", -1
+	for _, linea := range strings.Split(tabla, "\n") {
+		campos := strings.Fields(linea)
+		if len(campos) < 8 || campos[1] != "00000000" {
+			continue
+		}
+		m, err := strconv.Atoi(campos[6])
+		if err != nil {
+			continue
+		}
+		if metrica < 0 || m < metrica {
+			mejor, metrica = campos[0], m
+		}
+	}
+	return mejor, mejor != ""
+}
+
+// rangoIPv4 ordena las IPv4 de una interfaz por cuánto se
+// parecen a la de la casa: la privada manda; una link-local
+// (169.254/16, la que se pone sola cuando DHCP no contesta)
+// solo vale si es la única (bajas familia 9: antes mandaba la
+// primera que enumerara el sistema, sin criterio).
+func rangoIPv4(ip net.IP) int {
+	switch {
+	case ip.IsPrivate():
+		return 0
+	case ip.IsLinkLocalUnicast():
+		return 2
+	case ip.IsUnspecified() || ip.IsMulticast():
+		return 3
+	default:
+		return 1
+	}
+}
+
+// elegirInterfaz escoge la candidata de la ruta por
+// defecto: la primera que enumera el sistema puede ser
+// docker0 o una virtual, y censar esa rotulándola LAN era
+// mirar la red equivocada (medias repasada 2026-12-15).
+// Sin ruta por defecto no se adivina. Si la interfaz trae
+// varias IPv4, manda la de mejor rangoIPv4, no la primera.
+func elegirInterfaz(cands []candidataLAN, devDefecto string) (nombre, propia, bloque string, err error) {
+	if devDefecto == "" {
+		return "", "", "", fmt.Errorf("sin ruta por defecto: no se adivina la interfaz de la LAN")
+	}
+	mejorRango := -1
+	for _, c := range cands {
+		if c.nombre != devDefecto {
+			continue
+		}
+		ip := net.ParseIP(c.propia).To4()
+		if ip == nil {
+			continue
+		}
+		if rango := rangoIPv4(ip); mejorRango < 0 || rango < mejorRango {
+			mejorRango = rango
+			nombre, propia = c.nombre, c.propia
+			bloque = ip.Mask(net.CIDRMask(24, 32)).String() + "/24"
+		}
+	}
+	if mejorRango < 0 {
+		return "", "", "", fmt.Errorf("la interfaz de la ruta por defecto (%s) no tiene IPv4 levantada", devDefecto)
+	}
+	return nombre, propia, bloque, nil
+}
+
+// interfazLAN busca la interfaz de la red local: la de la
+// ruta por defecto, levantada y con IPv4. Devuelve su
+// nombre, la IP propia y el bloque /24 a barrer (la red de
+// esa IP con la máscara de un /24: el barrido se acota a
+// 254 direcciones aunque la máscara real sea más ancha).
 func interfazLAN() (nombre, propia, bloque string, err error) {
 	ifaces, err := net.Interfaces()
 	if err != nil {
 		return "", "", "", fmt.Errorf("listar interfaces: %w", err)
 	}
+	var cands []candidataLAN
 	for _, ifaz := range ifaces {
 		if ifaz.Flags&net.FlagUp == 0 || ifaz.Flags&net.FlagLoopback != 0 {
 			continue
@@ -46,15 +125,20 @@ func interfazLAN() (nombre, propia, bloque string, err error) {
 			if !ok {
 				continue
 			}
-			ip := ipnet.IP.To4()
-			if ip == nil {
-				continue
+			if ip := ipnet.IP.To4(); ip != nil {
+				// Todas las IPv4 de la interfaz son candidatas:
+				// elegirInterfaz decide con criterio, no el
+				// orden en que el sistema las enumere.
+				cands = append(cands, candidataLAN{nombre: ifaz.Name, propia: ip.String()})
 			}
-			red := ip.Mask(net.CIDRMask(24, 32))
-			return ifaz.Name, ip.String(), red.String() + "/24", nil
 		}
 	}
-	return "", "", "", fmt.Errorf("sin interfaz de red local con IPv4")
+	tabla, err := os.ReadFile("/proc/net/route")
+	if err != nil {
+		return "", "", "", fmt.Errorf("leer la tabla de rutas: %w", err)
+	}
+	dev, _ := parseRutaDefecto(string(tabla))
+	return elegirInterfaz(cands, dev)
 }
 
 // barrer toca cada dirección del bloque con un ping
@@ -86,23 +170,42 @@ func barrer(ctx context.Context, bloque string) error {
 	return nil
 }
 
-// nombrar pregunta al DNS de la casa cómo se llama cada
-// vecino, en paralelo: el gateway conoce los nombres de
-// sus clientes DHCP. El que no tenga nombre queda con su
-// MAC por identidad, que es lo que manda en esta casa.
-func nombrar(disp []contrato.DispositivoRed) {
+// plazoDNS acota cada pregunta al DNS de la casa: una
+// consulta colgada no puede colgar el censo entero (bajas
+// familia 9). El gateway responde en milisegundos o no
+// responde; tres segundos ya es paciencia de sobra.
+const plazoDNS = 3 * time.Second
+
+// buscadorNombre pregunta el nombre de una IP; es la costura
+// que deja probar el plazo sin un DNS de verdad.
+type buscadorNombre func(ctx context.Context, ip string) ([]string, error)
+
+// nombrarCon pregunta en paralelo cómo se llama cada vecino,
+// cada pregunta con su plazo: la que no conteste a tiempo
+// deja el vecino con su MAC por identidad, que es lo que
+// manda en esta casa.
+func nombrarCon(ctx context.Context, disp []contrato.DispositivoRed, plazo time.Duration, buscar buscadorNombre) {
 	var wg sync.WaitGroup
 	for i := range disp {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			nombres, err := net.LookupAddr(disp[i].IP)
+			c, cancel := context.WithTimeout(ctx, plazo)
+			defer cancel()
+			nombres, err := buscar(c, disp[i].IP)
 			if err == nil && len(nombres) > 0 {
 				disp[i].Nombre = nombres[0]
 			}
 		}(i)
 	}
 	wg.Wait()
+}
+
+// nombrar pregunta al DNS de la casa cómo se llama cada
+// vecino: el gateway conoce los nombres de sus clientes DHCP.
+func nombrar(ctx context.Context, disp []contrato.DispositivoRed) {
+	resolvedor := &net.Resolver{}
+	nombrarCon(ctx, disp, plazoDNS, resolvedor.LookupAddr)
 }
 
 // correrCenso es el modo red completo: barre, lee los
@@ -122,13 +225,13 @@ func correrCenso(salida string) error {
 		return fmt.Errorf("leer la tabla de vecinos: %w", err)
 	}
 	disp := red.InterpretarVecinos(string(salidaVecinos))
-	nombrar(disp)
+	nombrar(ctx, disp)
 	maquina, _ := os.Hostname()
 	fecha := time.Now().Format(time.RFC3339)
 	censo := red.ArmarCenso(fecha, maquina, interfaz, bloque, propia, disp)
 	censo.Notas = append(censo.Notas,
-		"El censo cuenta los dispositivos que respondieron al barrido; un aparato dormido o que no responde al ping no sale.")
-	if err := os.MkdirAll(salida, 0o755); err != nil {
+		"El censo cuenta los vecinos confirmados (REACHABLE) tras el barrido; un aparato dormido o que no responde al ping no sale.")
+	if err := utilidades.AsegurarDirectorioPrivado(salida); err != nil {
 		return fmt.Errorf("crear la salida: %w", err)
 	}
 	crudo, err := json.MarshalIndent(censo, "", "  ")
@@ -136,7 +239,7 @@ func correrCenso(salida string) error {
 		return fmt.Errorf("codificar: %w", err)
 	}
 	nombre := remote.NombreCenso(fecha)
-	if err := os.WriteFile(filepath.Join(salida, nombre), crudo, 0o644); err != nil {
+	if err := escribirParte(salida, filepath.Join(salida, nombre), crudo); err != nil {
 		return fmt.Errorf("escribir el censo: %w", err)
 	}
 	fmt.Println(filepath.Join(salida, nombre))

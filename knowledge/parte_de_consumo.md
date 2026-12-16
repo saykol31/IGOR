@@ -64,3 +64,5 @@ acumulado usa la ventana que le toca al último día
 (las dos ventanas, arriba); si el contrato cambia de
 corte, la ventana se cambia en el código y en el
 libro, juntos.
+
+> 2026-12-15 (rebanada 2 medias repasada): duplicado de fecha: manda la revisión más nueva, no la última fila; techo de 500 kWh por día y en la proyección del informe.

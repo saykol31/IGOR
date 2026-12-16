@@ -29,7 +29,6 @@ package brain
 import (
 	"math"
 	"math/rand"
-	"sort"
 )
 
 // Los tamaños del peldaño: el menor que pase el examen. La
@@ -98,10 +97,12 @@ type capaTrans struct {
 // el MLP y la atención; cada peldaño se sella contra los
 // anteriores con el mismo examen.
 type ClasificadorTransformer struct {
-	Umbral float32           // bajo esta confianza, la duda sube a anomalía
-	Config ConfigTransformer // la forma del modelo
-	Epocas int               // vueltas de lote completo al entrenar
-	Tasa   float64           // tasa de aprendizaje de AdamW
+	// La forma nace en el constructor y no se muta desde
+	// fuera (medias repasada 2026-12-15).
+	umbral float32           // bajo esta confianza, la duda sube a anomalía
+	config ConfigTransformer // la forma del modelo
+	epocas int               // vueltas de lote completo al entrenar
+	tasa   float64           // tasa de aprendizaje de AdamW
 
 	vocab       map[string]int
 	clases      []string // clases vistas, en orden alfabético
@@ -129,31 +130,37 @@ func NuevoClasificadorTransformer(umbral float32) *ClasificadorTransformer {
 // reparten el ancho o grupos que no cierran — cae a la
 // mínima: el primitivo prefiere existir chico a no existir.
 func NuevoClasificadorTransformerConConfig(umbral float32, cfg ConfigTransformer) *ClasificadorTransformer {
-	if umbral <= 0 {
-		umbral = 0.5
-	}
+	umbral = umbralPorDefecto(umbral)
+	// Oculto 0 o negativo pasaba el módulo y reventaba al
+	// preparar; los techos son los del formato PRIM (bajas
+	// familia 4): una forma desbocada no reserva memoria.
 	if cfg.Cabezas <= 0 || cfg.CabezasKV <= 0 || cfg.Cabezas%cfg.CabezasKV != 0 ||
-		cfg.Oculto%cfg.Cabezas != 0 || cfg.Capas <= 0 || cfg.Intermedio <= 0 || cfg.SecuenciaMax <= 0 {
+		cfg.Oculto <= 0 || cfg.Oculto > 65536 || cfg.Oculto%cfg.Cabezas != 0 ||
+		cfg.Capas <= 0 || cfg.Capas > 512 || cfg.Intermedio <= 0 || cfg.Intermedio > 1048576 ||
+		cfg.SecuenciaMax <= 0 || cfg.SecuenciaMax > 65536 {
 		cfg = ConfigTransformerMinima()
 	}
 	return &ClasificadorTransformer{
-		Umbral: umbral,
-		Config: cfg,
-		Epocas: epocasTrans,
-		Tasa:   tasaTrans,
+		umbral: umbral,
+		config: cfg,
+		epocas: epocasTrans,
+		tasa:   tasaTrans,
 	}
 }
 
 // dimCabeza es el ancho de cada cabeza: el modelo repartido
 // entre las cabezas de consulta.
+// Umbral rinde el umbral de duda con el que nació.
+func (c *ClasificadorTransformer) Umbral() float32 { return c.umbral }
+
 func (c *ClasificadorTransformer) dimCabeza() int {
-	return c.Config.Oculto / c.Config.Cabezas
+	return c.config.Oculto / c.config.Cabezas
 }
 
 // dimKV es el ancho total de llaves y valores: las cabezas
 // compartidas por su dimensión.
 func (c *ClasificadorTransformer) dimKV() int {
-	return c.Config.CabezasKV * c.dimCabeza()
+	return c.config.CabezasKV * c.dimCabeza()
 }
 
 // tokensDe devuelve los ids de la secuencia del evento: la
@@ -161,11 +168,7 @@ func (c *ClasificadorTransformer) dimKV() int {
 // ids), cortada a la secuencia máxima por la cabeza, para
 // que el último token sea siempre el de cierre.
 func (c *ClasificadorTransformer) tokensDe(ev Evento) []int {
-	ids := IDs(c.vocab, Tokenizar(Serializar(ev)))
-	if len(ids) > c.Config.SecuenciaMax {
-		ids = ids[len(ids)-c.Config.SecuenciaMax:]
-	}
-	return ids
+	return tokensCortados(c.vocab, ev, c.config.SecuenciaMax)
 }
 
 // preparar construye el vocabulario y la lista de clases,
@@ -174,25 +177,8 @@ func (c *ClasificadorTransformer) tokensDe(ev Evento) []int {
 // los mismos ids, las mismas tablas y los mismos pesos
 // iniciales.
 func (c *ClasificadorTransformer) preparar(ejemplos []Ejemplo) {
-	corpus := make([]string, 0, len(ejemplos))
-	for _, ej := range ejemplos {
-		corpus = append(corpus, Serializar(ej.Evento))
-	}
-	c.vocab = NuevoVocabulario(corpus)
-	vistas := map[string]bool{}
-	c.clases = nil
-	for _, ej := range ejemplos {
-		if !vistas[ej.Clase] {
-			vistas[ej.Clase] = true
-			c.clases = append(c.clases, ej.Clase)
-		}
-	}
-	sort.Strings(c.clases)
-	c.indiceClase = map[string]int{}
-	for i, cl := range c.clases {
-		c.indiceClase[cl] = i
-	}
-	cfg := c.Config
+	c.vocab, c.clases, c.indiceClase = vocabularioYClases(ejemplos)
+	cfg := c.config
 	D := cfg.Oculto
 	dh := c.dimCabeza()
 	kvD := c.dimKV()
@@ -463,7 +449,7 @@ func atencionTrans(q, kk, v []float64, T int, cfg ConfigTransformer) ([]float64,
 // devuelve las probabilidades por clase y la memoria de la
 // corrida, que el entrenamiento usa para volver.
 func (c *ClasificadorTransformer) adelanteCache(ids []int) ([]float64, *cacheTrans) {
-	cfg := c.Config
+	cfg := c.config
 	D := cfg.Oculto
 	I := cfg.Intermedio
 	T := len(ids)
@@ -675,7 +661,7 @@ func atencionVueltaTrans(q, kk, v, a, dconc []float64, T int, cfg ConfigTransfor
 // los bloques de atrás hacia adelante y al final los
 // embeddings.
 func (c *ClasificadorTransformer) vuelta(cache *cacheTrans, dl []float64, g *gradientesTrans) {
-	cfg := c.Config
+	cfg := c.config
 	D := cfg.Oculto
 	I := cfg.Intermedio
 	T := len(cache.ids)
@@ -759,16 +745,15 @@ func (c *ClasificadorTransformer) perdida(ejemplos []Ejemplo) float64 {
 	if !c.listo {
 		return math.Inf(1)
 	}
-	total := 0.0
-	for _, ej := range ejemplos {
-		probs := c.adelante(c.tokensDe(ej.Evento))
-		p := probs[c.indiceClase[ej.Clase]]
-		if p < 1e-12 {
-			p = 1e-12
-		}
-		total += -math.Log(p)
+	total, usados := perdidaSuma(ejemplos, c.indiceClase, func(ej Ejemplo) ([]float64, bool) {
+		return c.adelante(c.tokensDe(ej.Evento)), true
+	})
+	if usados == 0 {
+		// Corpus vacío: infinito declarado, no NaN (bajas
+		// familia 4).
+		return math.Inf(1)
 	}
-	return total / float64(len(ejemplos))
+	return total / float64(usados)
 }
 
 // entrenar corre AdamW en lote completo: cada época mira el
@@ -813,21 +798,21 @@ func (c *ClasificadorTransformer) entrenar(ejemplos []Ejemplo, epocas int) {
 			}
 		}
 		for i, p := range parametros {
-			adamwMLP(p, gradientes[i], momentos[i], velocidades[i], epoca, c.Tasa)
+			adamwMLP(p, gradientes[i], momentos[i], velocidades[i], epoca, c.tasa)
 		}
 	}
-	c.entrenado = true
+	if epocas > 0 {
+		c.entrenado = true
+	}
 }
 
 // Aprender enseña al clasificador con los ejemplos dados:
 // prepara el vocabulario y los pesos, y entrena. Aprender
 // de nuevo es criar de nuevo, desde la misma semilla.
 func (c *ClasificadorTransformer) Aprender(ejemplos []Ejemplo) {
-	if len(ejemplos) == 0 {
-		return
-	}
-	c.preparar(ejemplos)
-	c.entrenar(ejemplos, c.Epocas)
+	aprenderCascara(ejemplos,
+		func() { c.preparar(ejemplos) },
+		func() { c.entrenar(ejemplos, c.epocas) })
 }
 
 // Clasificar mira el acontecimiento y devuelve el veredicto,
@@ -835,31 +820,7 @@ func (c *ClasificadorTransformer) Aprender(ejemplos []Ejemplo) {
 // contenido desconocido sube, y la confianza bajo el umbral
 // sube. Lo que la red no sabe, lo mira el motor.
 func (c *ClasificadorTransformer) Clasificar(ev Evento) Veredicto {
-	veredictoAnomalia := func(conf float32) Veredicto {
-		f := LaTabla[ClaseAnomalia]
-		return Veredicto{Clase: ClaseAnomalia, Avisa: f.Avisa, Motor: f.Motor, Confianza: conf}
-	}
-	if !c.entrenado {
-		return veredictoAnomalia(0)
-	}
-	if fraccion := fraccionDesconocida(c.vocab, ev.Texto); fraccion > 0.5 {
-		return veredictoAnomalia(float32(1 - fraccion))
-	}
-	probs := c.adelante(c.tokensDe(ev))
-	ganadora := 0
-	for cl := 1; cl < len(probs); cl++ {
-		if probs[cl] > probs[ganadora] {
-			ganadora = cl
-		}
-	}
-	confianza := float32(probs[ganadora])
-	if confianza < c.Umbral {
-		return veredictoAnomalia(confianza)
-	}
-	clase := c.clases[ganadora]
-	fila, ok := LaTabla[clase]
-	if !ok {
-		return veredictoAnomalia(confianza)
-	}
-	return Veredicto{Clase: clase, Avisa: fila.Avisa, Motor: fila.Motor, Confianza: confianza}
+	return clasificarCascara(c.entrenado, c.vocab, ev, c.umbral, c.clases, func() ([]float64, bool) {
+		return c.adelante(c.tokensDe(ev)), true
+	})
 }

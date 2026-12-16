@@ -26,10 +26,13 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"math"
 	"os"
+	"path/filepath"
 	"time"
 
 	"igor/internal/brain"
+	"igor/internal/utilidades"
 )
 
 // lineaCorpus es una fila del corpus JSONL: el acontecimiento
@@ -167,6 +170,91 @@ func filasExamen() []filaExamen {
 	}
 }
 
+// rutaCanonica deja una ruta comparable: absoluta y con los
+// enlaces simbólicos resueltos cuando el destino existe.
+func rutaCanonica(ruta string) string {
+	abs, err := filepath.Abs(ruta)
+	if err != nil {
+		return filepath.Clean(ruta)
+	}
+	if resuelta, err := filepath.EvalSymlinks(abs); err == nil {
+		return resuelta
+	}
+	return abs
+}
+
+// mismaRuta dice si dos rutas nombran el mismo archivo: por
+// nombre canónico (./, ../, enlaces simbólicos) o por identidad
+// en disco (enlaces duros, que el nombre no delata).
+func mismaRuta(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	if rutaCanonica(a) == rutaCanonica(b) {
+		return true
+	}
+	infoA, errA := os.Stat(a)
+	infoB, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(infoA, infoB)
+}
+
+// validarRutas para la corrida antes de leer ni escribir nada
+// si una salida coincide con una entrada (bajas familia 9):
+// entrenar no puede comerse el corpus ni la cuarentena que lo
+// crió, ni la tarjeta puede pisar los pesos que ampara.
+func validarRutas(corpus, cuarentena, salida, rutaTarjeta string) error {
+	for _, par := range []struct{ salida, entrada, que string }{
+		{salida, corpus, "la salida de pesos coincide con el corpus"},
+		{salida, cuarentena, "la salida de pesos coincide con la cuarentena"},
+		{rutaTarjeta, corpus, "la tarjeta coincide con el corpus"},
+		{rutaTarjeta, cuarentena, "la tarjeta coincide con la cuarentena"},
+		{rutaTarjeta, salida, "la tarjeta coincide con la salida de pesos"},
+	} {
+		if mismaRuta(par.salida, par.entrada) {
+			return fmt.Errorf("%s (%s): no se sobrescribe", par.que, par.salida)
+		}
+	}
+	return nil
+}
+
+// publicarResultados escribe los pesos (si la tabla pasó) y la
+// tarjeta, juntos o ninguno (bajas familia 9). La pérdida no
+// finita para antes de tocar nada: el JSON no puede codificar
+// NaN ni Inf y antes los pesos nacían huérfanos cuando la
+// tarjeta moría al codificarse. Si la tarjeta no se puede
+// escribir, los pesos recién escritos se retiran; si los pesos
+// fallan a medias, el pedazo se retira y no nace tarjeta.
+func publicarResultados(t tarjeta, salida, rutaTarjeta string, tablaOK bool, guardar func(string) error) error {
+	if math.IsNaN(t.PerdidaInicial) || math.IsInf(t.PerdidaInicial, 0) ||
+		math.IsNaN(t.PerdidaFinal) || math.IsInf(t.PerdidaFinal, 0) {
+		return fmt.Errorf("pérdida no finita (inicial=%v final=%v): no se escriben pesos ni tarjeta",
+			t.PerdidaInicial, t.PerdidaFinal)
+	}
+	if tablaOK {
+		t.Pesos = salida
+	}
+	escrito, err := json.MarshalIndent(t, "", "  ")
+	if err != nil {
+		return fmt.Errorf("armando la tarjeta: %w", err)
+	}
+	if tablaOK {
+		if err := guardar(salida); err != nil {
+			_ = os.Remove(salida)
+			return fmt.Errorf("guardando los pesos: %w", err)
+		}
+	}
+	if err := utilidades.EscribirAtomico(rutaTarjeta, append(escrito, 0x0A), 0o644); err != nil {
+		if tablaOK {
+			if errRetirar := os.Remove(salida); errRetirar != nil {
+				return fmt.Errorf("escribiendo la tarjeta: %w (y los pesos no se pudieron retirar: %v)", err, errRetirar)
+			}
+			return fmt.Errorf("escribiendo la tarjeta: %w (pesos retirados para no dejarlos sin tarjeta)", err)
+		}
+		return fmt.Errorf("escribiendo la tarjeta: %w", err)
+	}
+	return nil
+}
+
 func main() {
 	corpusRuta := flag.String("corpus", "", "ruta del corpus JSONL (obligatoria)")
 	cuarentenaRuta := flag.String("cuarentena", "", "ruta del JSONL de cuarentena (opcional; se cuenta, no se enseña)")
@@ -183,6 +271,9 @@ func main() {
 	if rutaTarjeta == "" {
 		rutaTarjeta = *salida + ".tarjeta.json"
 	}
+	if err := validarRutas(*corpusRuta, *cuarentenaRuta, *salida, rutaTarjeta); err != nil {
+		morir("%v", err)
+	}
 
 	lineas, ejemplos, sumaCorpus, err := leerCorpus(*corpusRuta)
 	if err != nil {
@@ -196,7 +287,7 @@ func main() {
 	// un aviso del banco, no un cambio de política.
 	avisos := 0
 	for _, l := range lineas {
-		fila, ok := brain.LaTabla[l.Clase]
+		fila, ok := brain.FilaDeClase(l.Clase)
 		if !ok {
 			fmt.Printf("aviso: la clase %q no está en LA TABLA; sus veredictos caerán en anomalía\n", l.Clase)
 			avisos++
@@ -280,22 +371,12 @@ func main() {
 		t.Examen.Retenidas = "sin retener: corpus demasiado chico para repartir"
 	}
 
-	// Los pesos solo nacen si la tabla pasó entera.
-	pesosEscritos := false
-	if tablaOK {
-		if err := c.GuardarPRIM(*salida); err != nil {
-			morir("guardando los pesos: %v", err)
-		}
-		t.Pesos = *salida
-		pesosEscritos = true
+	// Los pesos solo nacen si la tabla pasó entera, y nacen
+	// junto con su tarjeta o no nace ninguno de los dos.
+	if err := publicarResultados(t, *salida, rutaTarjeta, tablaOK, c.GuardarPRIM); err != nil {
+		morir("%v", err)
 	}
-	escrito, err := json.MarshalIndent(t, "", "  ")
-	if err != nil {
-		morir("armando la tarjeta: %v", err)
-	}
-	if err := os.WriteFile(rutaTarjeta, append(escrito, 0x0A), 0644); err != nil {
-		morir("escribiendo la tarjeta: %v", err)
-	}
+	pesosEscritos := tablaOK
 
 	fmt.Println("Banco de entrenamiento del primitivo")
 	fmt.Printf("  corpus:         %s (%d ejemplos)\n", *corpusRuta, len(ejemplos))

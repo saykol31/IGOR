@@ -29,3 +29,10 @@ se vuelve a presentar.
 Immich es subida en un sentido, no espejo: la puerta suma, no
 sincroniza ni borra. La comprobación contra el inventario
 siguiente dice si las cuentas cuadran.
+
+
+> 2026-12-15: rebanada utilidades — itoa a mano sustituido por strconv y guardas getenv/contiene unidas en internal/utilidades; conducta igual.
+
+Nota 2026-12-15 (alta 24): las rutas del detalle se validan dentro de la biblioteca y el detalle escapa los nombres con salto de línea; una ruta que sale no se hashea ni se sube.
+
+Nota 2026-12-15 (rebanada 9 de bajas, familia 7): una ruta con forma de cabecera (`[unicas x].jpg`) ya no se pierde ni abre la sección antes de tiempo, la de forma exacta viaja entrecomillada ida y vuelta, y las únicas duplicadas en el detalle se intentan una sola vez.

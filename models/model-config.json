@@ -15,14 +15,15 @@
     },
     "suplente": {
       "maquina": "Legion",
-      "extremo": "http://omv.tail7e6858.ts.net:8081",
+      "extremo": "http://<nodo>.<tailnet>.ts.net:8081",
       "papel": "Respaldo en el servidor: piensa cuando la MSI no responde."
     },
     "eleccion": "La elección del cerebro activo es configuración y arrendamiento (internal/core/lease.go), no código."
   },
   "adaptador_lora": {
     "ruta": "models/adapters/",
-    "nota": "El adaptador es pieza de identidad: aprendió el modo de la casa y vive con Igor, no con el modelo."
+    "nota": "El adaptador es pieza de identidad: aprendió el modo de la casa y vive con Igor, no con el modelo.",
+    "archivo": "igor-lora3-20261214.gguf"
   },
   "contexto_tokens": 4096,
   "kv_cache": "q8_0"

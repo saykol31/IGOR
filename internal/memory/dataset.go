@@ -6,8 +6,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
+	"strconv"
 	"sync"
+
+	"igor/internal/utilidades"
 )
 
 // El dataset de Igor: los ejemplos de los que un día saldrá
@@ -33,13 +37,27 @@ type Ejemplo struct {
 	Respuesta string `json:"respuesta"`
 }
 
-// huellaEjemplo identifica un ejemplo por su petición y su
-// respuesta: el mismo intercambio marcado dos veces es un
-// solo ejemplo.
+// huellaEjemplo identifica un ejemplo por su contenido
+// entero de entrenamiento: sistema, contexto, petición y
+// respuesta, cada campo con su longitud. El mismo
+// intercambio marcado dos veces es un solo ejemplo; el
+// mismo texto con otro contexto u otro sistema es otro
+// ejemplo y no se descarta (bajas familia 9).
 func huellaEjemplo(e Ejemplo) string {
-	suma := sha256.Sum256([]byte(e.Peticion + "\x00" + e.Respuesta))
-	return hex.EncodeToString(suma[:])
+	h := sha256.New()
+	for _, campo := range []string{e.Sistema, e.Contexto, e.Peticion, e.Respuesta} {
+		h.Write([]byte(strconv.Itoa(len(campo))))
+		h.Write([]byte{':'})
+		h.Write([]byte(campo))
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
+
+// techoLineaDataset es el tamaño máximo de un ejemplo en
+// una línea: el que el lector de AbrirDataset acepta. Sin
+// techo al escribir, un ejemplo mayor entraba y dejaba el
+// archivo ilegible al reabrir (bajas familia 8).
+const techoLineaDataset = 4 * 1024 * 1024
 
 // Dataset es el archivo de ejemplos y su disciplina: una
 // sola mano escribe a la vez y ningún ejemplo entra dos
@@ -58,6 +76,7 @@ type Dataset struct {
 // corte a media escritura no tumba el arranque.
 func AbrirDataset(ruta string) (*Dataset, error) {
 	d := &Dataset{ruta: ruta, vistos: map[string]struct{}{}}
+	_ = utilidades.ApretarArchivo(ruta, 0o640)
 	f, err := os.Open(ruta)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -66,20 +85,48 @@ func AbrirDataset(ruta string) (*Dataset, error) {
 		return nil, fmt.Errorf("abrir el dataset: %w", err)
 	}
 	defer f.Close()
-	esc := bufio.NewScanner(f)
-	esc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-	for esc.Scan() {
-		var e Ejemplo
-		if err := json.Unmarshal(esc.Bytes(), &e); err != nil {
-			continue
+	lector := bufio.NewReader(f)
+	for {
+		linea, desbocada, err := leerLineaDataset(lector)
+		if !desbocada && len(linea) > 0 {
+			var e Ejemplo
+			if err := json.Unmarshal(linea, &e); err == nil {
+				d.vistos[huellaEjemplo(e)] = struct{}{}
+				d.n++
+			}
 		}
-		d.vistos[huellaEjemplo(e)] = struct{}{}
-		d.n++
-	}
-	if err := esc.Err(); err != nil {
-		return nil, fmt.Errorf("leer el dataset: %w", err)
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("leer el dataset: %w", err)
+		}
 	}
 	return d, nil
+}
+
+// leerLineaDataset lee una línea con techo: la que lo pasa
+// se descarta entera hasta su salto y se declara desbocada,
+// para saltarla sin tumbar la apertura (una línea así solo
+// puede venir de antes del techo al escribir).
+func leerLineaDataset(lector *bufio.Reader) (linea []byte, desbocada bool, err error) {
+	for {
+		fragmento, err := lector.ReadSlice('\n')
+		if !desbocada {
+			// +2: el techo es del ejemplo, no del salto
+			// (\n o \r\n) que lo cierra.
+			if len(linea)+len(fragmento) > techoLineaDataset+2 {
+				desbocada = true
+				linea = nil
+			} else {
+				linea = append(linea, fragmento...)
+			}
+		}
+		if err == bufio.ErrBufferFull {
+			continue
+		}
+		return linea, desbocada, err
+	}
 }
 
 // Agregar anota un ejemplo al final del archivo. Devuelve
@@ -99,16 +146,12 @@ func (d *Dataset) Agregar(e Ejemplo) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("codificar el ejemplo: %w", err)
 	}
-	f, err := os.OpenFile(d.ruta, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	if err != nil {
-		return false, fmt.Errorf("abrir el dataset para escribir: %w", err)
+	if len(linea) > techoLineaDataset {
+		return false, fmt.Errorf("ejemplo de %d bytes pasa el techo de %d: no se escribe, al reabrir sería ilegible",
+			len(linea), techoLineaDataset)
 	}
-	if _, err := f.Write(append(linea, '\n')); err != nil {
-		f.Close()
+	if err := utilidades.AgregarDurable(d.ruta, linea, 0o640); err != nil {
 		return false, fmt.Errorf("escribir el ejemplo: %w", err)
-	}
-	if err := f.Close(); err != nil {
-		return false, fmt.Errorf("cerrar el dataset: %w", err)
 	}
 	d.vistos[h] = struct{}{}
 	d.n++

@@ -35,8 +35,16 @@ func (e *Enrutador) Atender(ctx context.Context, p PeticionEntrante) RespuestaSa
 	// sin modelo. Carril 2: la respuesta, por el cauce de
 	// siempre. El cliente que escucha eventos oye a Igor
 	// acusar recibo antes de que la respuesta exista.
-	if frase := e.banco.Decir("recibo"); frase != "" {
-		e.difusor.Publicar(Evento{Tipo: "acuse", Titulo: frase, Detalle: "recibo", PeticionID: p.ID})
+	// Rebanada 4 (2026-12-14): el mini escoge la sección del
+	// banco ampliado acorde a la intención; el detalle del
+	// evento guarda la sección para auditar coherencia.
+	// Rebanada 5: sin motor no hay acuse de espera fingiendo
+	// respuesta; manda la clase M del banco.
+	if e.coordinador != nil && !e.coordinador.HayMotor(ctx) {
+		frase, seccion := e.acuseSinMotor()
+		e.difusor.Publicar(Evento{Tipo: "acuse", Titulo: frase, Detalle: seccion, PeticionID: p.ID})
+	} else if frase, seccion := e.acusePara(p.Texto); frase != "" {
+		e.difusor.Publicar(Evento{Tipo: "acuse", Titulo: frase, Detalle: seccion, PeticionID: p.ID})
 	}
 	texto, err := e.coordinador.Atender(ctx, p.ComoPeticion(), p.Texto)
 	if err != nil {

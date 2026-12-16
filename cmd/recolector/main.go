@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"igor/internal/utilidades"
 	"os"
 	"path/filepath"
 	"strings"
@@ -30,11 +31,57 @@ import (
 //	recolector -red -salida /Igor/instantaneas
 //	recolector -servicios -salida /Igor/instantaneas
 //	recolector -contador -salida /Igor/instantaneas
+//
+// modosRecolector son los modos de una corrida: sin ninguno
+// es la instantánea; con uno, ese modo; con más de uno, error.
+type modosRecolector struct {
+	fotos, ingresar, red, multimedia, servicios, contador bool
+	larga                                                 bool // solo modifica la instantánea sin modo
+}
+
+// validarModos para la corrida antes de tocar nada si la
+// combinación no vale (bajas familia 9): dos modos no se
+// resuelven por precedencia silenciosa, un argumento
+// posicional no se ignora y -larga con un modo no se pierde
+// en silencio. El error nombra lo que vino mal.
+func validarModos(m modosRecolector, posicionales []string) error {
+	var activos []string
+	for _, modo := range []struct {
+		nombre string
+		activo bool
+	}{
+		{"-fotos", m.fotos},
+		{"-ingresar", m.ingresar},
+		{"-red", m.red},
+		{"-multimedia", m.multimedia},
+		{"-servicios", m.servicios},
+		{"-contador", m.contador},
+	} {
+		if modo.activo {
+			activos = append(activos, modo.nombre)
+		}
+	}
+	var problemas []string
+	if len(activos) > 1 {
+		problemas = append(problemas, "modos incompatibles: "+strings.Join(activos, ", ")+" a la vez; un modo por corrida")
+	}
+	if m.larga && len(activos) == 1 {
+		problemas = append(problemas, "-larga solo vale con la instantánea (sin modo) y vino con "+activos[0])
+	}
+	if len(posicionales) > 0 {
+		problemas = append(problemas, "argumentos posicionales no aceptados: "+strings.Join(posicionales, " "))
+	}
+	if len(problemas) > 0 {
+		return fmt.Errorf("%s", strings.Join(problemas, "; "))
+	}
+	return nil
+}
+
 func main() {
-	salida := flag.String("salida", getenv("RECOLECTOR_DIR", "instantaneas"), "directorio donde dejar la instantánea")
+	salida := flag.String("salida", utilidades.Getenv("RECOLECTOR_DIR", "instantaneas"), "directorio donde dejar la instantánea")
 	larga := flag.Bool("larga", false, "corrida larga (ventana de diario de 30 días)")
 	discosTxt := flag.String("discos", os.Getenv("RECOLECTOR_DISCOS"), "discos a mirar, separados por comas (vacío = descubrir)")
-	urlJellyfin := flag.String("jellyfin", getenv("IGOR_JELLYFIN_URL", "http://127.0.0.1:8096"), "dirección de Jellyfin")
+	urlJellyfin := flag.String("jellyfin", utilidades.Getenv("IGOR_JELLYFIN_URL", "http://127.0.0.1:8096"), "dirección de Jellyfin")
 	modoFotos := flag.Bool("fotos", false, "inventariar la biblioteca de Immich en vez de tomar la instantánea")
 	biblioteca := flag.String("biblioteca", os.Getenv("RECOLECTOR_BIBLIOTECA"), "carpeta library/ de Immich en este disco (modo fotos)")
 	contenedor := flag.String("contenedor", "immich_postgres", "contenedor de la base de Immich (modo fotos)")
@@ -44,11 +91,21 @@ func main() {
 	modoServicios := flag.Bool("servicios", false, "tomar el pulso de los servicios de esta máquina y dejarlo como instantánea vigente")
 	modoContador := flag.Bool("contador", false, "dejar una copia del CSV de la corriente en la carpeta de instantáneas, para el brazo")
 	fuenteContador := flag.String("fuente-contador", "/Igor/contador/DailyData.csv", "el CSV de la corriente que la cadena de SMT alimenta (modo contador)")
-	rutaLlaveJellyfin := flag.String("llave-jellyfin", getenv("JELLYFIN_LLAVE", "/Igor/jellyfin.key"), "archivo con la llave API de Jellyfin (modo multimedia)")
+	rutaLlaveJellyfin := flag.String("llave-jellyfin", utilidades.Getenv("JELLYFIN_LLAVE", "/Igor/jellyfin.key"), "archivo con la llave API de Jellyfin (modo multimedia)")
 	urlImmich := flag.String("immich", "http://127.0.0.1:2283", "dirección de Immich (modo ingresar)")
-	rutaLlave := flag.String("llave", getenv("INVENTARIO_LLAVE", "/Igor/immich.key"), "archivo con la llave API de Immich (modo ingresar)")
+	rutaLlave := flag.String("llave", utilidades.Getenv("INVENTARIO_LLAVE", "/Igor/immich.key"), "archivo con la llave API de Immich (modo ingresar)")
 	limite := flag.Int("limite", 0, "ingresar como máximo N únicas (0 = todas; para la prueba corta)")
 	flag.Parse()
+
+	if err := validarModos(modosRecolector{
+		fotos: *modoFotos, ingresar: *modoIngresar, red: *modoRed,
+		multimedia: *modoMultimedia, servicios: *modoServicios,
+		contador: *modoContador, larga: *larga,
+	}, flag.Args()); err != nil {
+		fmt.Fprintln(os.Stderr, "recolector:", err)
+		flag.Usage()
+		os.Exit(2)
+	}
 
 	if *modoContador {
 		if err := correrContador(*salida, *fuenteContador); err != nil {
@@ -118,7 +175,7 @@ func main() {
 		larga: *larga, urlJellyfin: *urlJellyfin, discos: discos, desde: ventana,
 	})
 
-	if err := os.MkdirAll(*salida, 0o755); err != nil {
+	if err := utilidades.AsegurarDirectorioPrivado(*salida); err != nil {
 		fmt.Fprintln(os.Stderr, "recolector: crear la salida:", err)
 		os.Exit(1)
 	}
@@ -129,16 +186,9 @@ func main() {
 	}
 	nombre := remote.NombreInstantanea(inst.Fecha)
 	ruta := filepath.Join(*salida, nombre)
-	if err := os.WriteFile(ruta, crudo, 0o644); err != nil {
+	if err := escribirParte(*salida, ruta, crudo); err != nil {
 		fmt.Fprintln(os.Stderr, "recolector: escribir:", err)
 		os.Exit(1)
 	}
 	fmt.Println(ruta)
-}
-
-func getenv(clave, defecto string) string {
-	if v := os.Getenv(clave); v != "" {
-		return v
-	}
-	return defecto
 }

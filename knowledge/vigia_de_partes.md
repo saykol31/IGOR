@@ -71,3 +71,18 @@ apt update solo para contar, nunca upgrade. La
 conducta de esta página no cambia; la pieza nueva
 tiene su propia página
 (parte_de_actualizaciones.md).
+
+Nota 2026-12-15: el estado del vigía se carga y guarda
+con el helper genérico de `vigia_estado.go`; clave, JSON
+y conducta ante estado ausente o ilegible, iguales.
+
+
+> 2026-12-15: rebanada utilidades — itoa a mano sustituido por strconv y guardas getenv/contiene unidas en internal/utilidades; conducta igual.
+
+Nota 2026-12-15 (rebanada 3 medias): avisar antes de guardar estado; aviso caído no marca propuesta/alertado y la ronda reintenta. Censos con dedup C-01, marca tras avisar.
+
+2026-12-15: rebanada 5 de medias, concurrencia y ciclo de vida.
+
+> 2026-12-15 (rebanada 3 medias repasada, concurrencia): la época viaja con la respuesta que la produjo, no como global compartida; Cerrar cancela y espera la corrida de ingreso entera y cancelar antes de lanzar impide lanzar; FijarAvisador va bajo llave en jobs y los censos leen el avisador bajo la suya; un aviso no se consume sin avisador conectado; acuses idénticos no cuelgan Decir; el difusor no retiene su cerrojo durante SQLite; el contador JSON-RPC del puente es atómico.
+
+> 2026-12-15 (bajas, rebanada 2, familia 1 secretos/permisos/forja): el directorio de datos de Igor nace privado (750) y el preexistente flojo se aprieta al arrancar.

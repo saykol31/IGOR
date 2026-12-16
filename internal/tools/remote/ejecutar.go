@@ -7,10 +7,12 @@
 package remote
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os/exec"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -63,20 +65,24 @@ func ComandoVigilar(ingresar bool) string {
 	return "pgrep -f " + comillar(patron) + " >/dev/null && echo si || echo no"
 }
 
-// InterpretarVigilia lee la respuesta de la vigilia.
+// InterpretarVigilia lee la respuesta de la vigilia: solo el
+// «si» exacto es corriendo. La subcadena convertía cualquier
+// ruido («sin proceso») en vigilia corriendo (bajas familia 6).
 func InterpretarVigilia(salida string) bool {
-	return strings.Contains(salida, "si")
+	return strings.TrimSpace(salida) == "si"
 }
 
 // ejecutar corre un comando corto: por SSH en la máquina
 // destino, o en la propia si el brazo es local.
 func (b *Brazo) ejecutar(ctx context.Context, comando string) (string, error) {
+	if b.ejecutarFn != nil {
+		return b.ejecutarFn(ctx, comando)
+	}
 	if b.Local {
 		ctx2, cancelar := context.WithTimeout(ctx, 2*time.Minute)
 		defer cancelar()
 		cmd := exec.CommandContext(ctx2, "sh", "-c", comando)
-		salida, err := cmd.CombinedOutput()
-		return string(salida), err
+		return salidaConTope(cmd, cancelar)
 	}
 	return b.EjecutarSSH(ctx, comando)
 }
@@ -85,8 +91,8 @@ func (b *Brazo) ejecutar(ctx context.Context, comando string) (string, error) {
 // último inventario a Immich. Vuelve en cuanto la corrida
 // queda lanzada; vigilarla es otro paso.
 func (b *Brazo) LanzarIngreso(ctx context.Context) error {
-	if b.Biblioteca == "" {
-		return fmt.Errorf("sin biblioteca de Immich configurada (IGOR_BIBLIOTECA_IMMICH): no se puede lanzar el ingreso")
+	if b.Biblioteca == "" || b.DirInstantaneas == "" {
+		return fmt.Errorf("sin biblioteca o carpeta de salida configurada: no se puede lanzar el ingreso")
 	}
 	salida, err := b.ejecutar(ctx, ComandoLanzarIngreso(b.DirInstantaneas, b.Biblioteca))
 	if err != nil {
@@ -98,8 +104,8 @@ func (b *Brazo) LanzarIngreso(ctx context.Context) error {
 // LanzarInventarioFotos ordena a la mano mirar de nuevo la
 // biblioteca: el inventario posterior al ingreso.
 func (b *Brazo) LanzarInventarioFotos(ctx context.Context) error {
-	if b.Biblioteca == "" {
-		return fmt.Errorf("sin biblioteca de Immich configurada (IGOR_BIBLIOTECA_IMMICH): no se puede lanzar el inventario")
+	if b.Biblioteca == "" || b.DirInstantaneas == "" {
+		return fmt.Errorf("sin biblioteca o carpeta de salida configurada: no se puede lanzar el inventario")
 	}
 	salida, err := b.ejecutar(ctx, ComandoLanzarInventario(b.DirInstantaneas, b.Biblioteca))
 	if err != nil {
@@ -115,7 +121,14 @@ func (b *Brazo) RecolectorCorriendo(ctx context.Context, ingresar bool) (bool, e
 	if err != nil {
 		return false, err
 	}
-	return InterpretarVigilia(salida), nil
+	switch strings.TrimSpace(salida) {
+	case "si":
+		return true, nil
+	case "no":
+		return false, nil
+	default:
+		return false, fmt.Errorf("la vigilia contestó ilegible (%q): no sé si la mano corre", strings.TrimSpace(salida))
+	}
 }
 
 // comprobarArranque lee la vuelta del lanzamiento (H): sin
@@ -123,8 +136,64 @@ func (b *Brazo) RecolectorCorriendo(ctx context.Context, ingresar bool) (bool, e
 // y el lanzamiento es un fracaso con nombre — no un éxito
 // que el ciclo vigila durante horas.
 func comprobarArranque(salida, nombreLog string) error {
-	if strings.Contains(salida, "arrancado") && !strings.Contains(salida, "no-arranco") {
+	arrancado, noArranco := false, false
+	for _, linea := range strings.Split(salida, "\n") {
+		switch strings.TrimSpace(linea) {
+		case "arrancado":
+			arrancado = true
+		case "no-arranco":
+			noArranco = true
+		}
+	}
+	if arrancado && !noArranco {
 		return nil
 	}
 	return fmt.Errorf("la mano no llegó a arrancar: sin proceso vivo tras el lanzamiento; su registro es %s", nombreLog)
+}
+
+// salidaConTope: ninguna sonda remota llena la memoria de
+// Igor; pasado el tope se declara, no se trunca en silencio.
+const topeSalidaRemota = 16 << 20
+
+// bufferTope es el mismo escritor para Stdout y Stderr:
+// sus Write pueden llegar de goroutines distintas, así que
+// el buffer y la marca de tope van bajo llave (familia 8).
+type bufferTope struct {
+	mu       sync.Mutex
+	buf      bytes.Buffer
+	pasado   bool
+	cancelar context.CancelFunc
+}
+
+func (b *bufferTope) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.buf.Len()+len(p) > topeSalidaRemota {
+		if !b.pasado && b.cancelar != nil {
+			b.cancelar()
+		}
+		b.pasado = true
+		return len(p), nil
+	}
+	return b.buf.Write(p)
+}
+
+// texto devuelve lo acumulado y si pasó el tope, bajo la
+// misma llave que Write.
+func (b *bufferTope) texto() (string, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String(), b.pasado
+}
+
+func salidaConTope(cmd *exec.Cmd, cancelar context.CancelFunc) (string, error) {
+	buf := bufferTope{cancelar: cancelar}
+	cmd.Stdout = &buf
+	cmd.Stderr = &buf
+	err := cmd.Run()
+	salida, pasado := buf.texto()
+	if pasado {
+		return salida, fmt.Errorf("salida remota pasa el tope de %d bytes", topeSalidaRemota)
+	}
+	return salida, err
 }

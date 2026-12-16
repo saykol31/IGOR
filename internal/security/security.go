@@ -26,8 +26,18 @@ func NuevaPuerta(p Politica, a *Aprobaciones) *Puerta {
 	return &Puerta{politica: p, aprobadas: a}
 }
 
-// Aprobaciones devuelve el registro de aprobaciones de la puerta.
-func (p *Puerta) Aprobaciones() *Aprobaciones { return p.aprobadas }
+// Aprobaciones devuelve una copia del registro: consultar
+// no concede. Autoconcederse sobre la copia no abre nada.
+func (p *Puerta) Aprobaciones() *Aprobaciones {
+	p.aprobadas.mu.Lock()
+	defer p.aprobadas.mu.Unlock()
+	copia := &Aprobaciones{ttl: p.aprobadas.ttl, solicitudes: map[string]*Solicitud{}}
+	for id, s := range p.aprobadas.solicitudes {
+		c := *s
+		copia.solicitudes[id] = &c
+	}
+	return copia
+}
 
 // Veredicto es la decisión de la puerta sobre una llamada.
 type Veredicto struct {
@@ -57,7 +67,19 @@ type Veredicto struct {
 //     aprobación — ni la de la petición ni una expresa:
 //     fail-closed, sin caída al «aprobado» final.
 func (p *Puerta) Autorizar(pet contrato.Peticion, h tools.Herramienta, claveAccion string) Veredicto {
-	return p.decidir(pet, h, claveAccion, true)
+	return p.decidir(pet, h, claveAccion, nil, true)
+}
+
+// AutorizarConArgumentos es Autorizar mirando también los
+// argumentos contra la lista prohibida.
+func (p *Puerta) AutorizarConArgumentos(pet contrato.Peticion, h tools.Herramienta, claveAccion string, argumentos any) Veredicto {
+	return p.decidir(pet, h, claveAccion, argumentos, true)
+}
+
+// AprobacionesDisponibles cuenta aprobaciones vivas para la
+// acción y el destinatario.
+func (p *Puerta) AprobacionesDisponibles(herramienta, claveAccion, destinatario string) int {
+	return p.aprobadas.ContarVigentes(herramienta, claveAccion, destinatario)
 }
 
 // Consultar es el veredicto en seco de la puerta (O): la
@@ -69,18 +91,23 @@ func (p *Puerta) Autorizar(pet contrato.Peticion, h tools.Herramienta, claveAcci
 // la ejecución volverá a pasar por Autorizar, que es quien
 // consume.
 func (p *Puerta) Consultar(pet contrato.Peticion, h tools.Herramienta, claveAccion string) Veredicto {
-	return p.decidir(pet, h, claveAccion, false)
+	return p.decidir(pet, h, claveAccion, nil, false)
+}
+
+// ConsultarConArgumentos es Consultar mirando los argumentos.
+func (p *Puerta) ConsultarConArgumentos(pet contrato.Peticion, h tools.Herramienta, claveAccion string, argumentos any) Veredicto {
+	return p.decidir(pet, h, claveAccion, argumentos, false)
 }
 
 // decidir aplica la ley de la puerta; consumir dice si una
 // autorización destructiva gasta su aprobación expresa (la
 // ejecución) o solo la comprueba (la evaluación previa).
-func (p *Puerta) decidir(pet contrato.Peticion, h tools.Herramienta, claveAccion string, consumir bool) Veredicto {
+func (p *Puerta) decidir(pet contrato.Peticion, h tools.Herramienta, claveAccion string, argumentos any, consumir bool) Veredicto {
 	if p.politica.Prohibida(h.Nombre()) {
 		return Veredicto{Permitido: false,
 			Motivo: fmt.Sprintf("«%s» está en la lista negra de la casa: prohibida siempre, aunque haya aprobación", h.Nombre())}
 	}
-	if p.politica.ProhibidoElComando(claveAccion) {
+	if p.politica.ProhibidoElComando(claveAccion) || p.politica.ProhibidoEnArgumentos(argumentos) {
 		return Veredicto{Permitido: false,
 			Motivo: fmt.Sprintf("«%s» trae una acción de la lista prohibida de la casa: prohibida siempre, aunque haya aprobación", h.Nombre())}
 	}
@@ -89,15 +116,27 @@ func (p *Puerta) decidir(pet contrato.Peticion, h tools.Herramienta, claveAccion
 	case tools.PermisoLectura:
 		return Veredicto{Permitido: true, Motivo: "lectura libre"}
 	case tools.PermisoDestructivo:
-		if !p.aprobadas.Vigente(h.Nombre(), claveAccion) {
-			return Veredicto{Permitido: false,
-				Motivo: fmt.Sprintf("«%s» es destructiva y no hay aprobación expresa registrada para esta acción", h.Nombre())}
-		}
+		// Consumo atómico: comprobar y gastar son un acto;
+		// una aprobación, una ejecución, sin TOCTOU.
+		ok := p.aprobadas.Vigente(h.Nombre(), claveAccion, pet.Quien)
 		if consumir {
-			p.aprobadas.Consumir(h.Nombre(), claveAccion)
+			ok = p.aprobadas.Consumir(h.Nombre(), claveAccion, pet.Quien)
+		}
+		if !ok {
+			return Veredicto{Permitido: false,
+				Motivo: fmt.Sprintf("«%s» es destructiva y no hay aprobación expresa registrada para esta acción y este destinatario", h.Nombre())}
 		}
 	case tools.PermisoEscritura:
-		if !pet.PuedeEjecutar() && !p.aprobadas.Vigente(h.Nombre(), claveAccion) {
+		// La expresa de escritura se consume al ejecutar y
+		// solo la gasta su destinatario — también cuando la
+		// petición trae la bandera: doble vía no es doble
+		// ejecución (medias repasada 2026-12-15). Consultar
+		// en seco no gasta nada.
+		expresa := p.aprobadas.Vigente(h.Nombre(), claveAccion, pet.Quien)
+		if consumir {
+			expresa = p.aprobadas.Consumir(h.Nombre(), claveAccion, pet.Quien)
+		}
+		if !pet.PuedeEjecutar() && !expresa {
 			return Veredicto{Permitido: false,
 				Motivo: fmt.Sprintf("«%s» es de nivel %s y no hay aprobación de Esequiel: ni la petición la trae ni el registro guarda una expresa vigente", h.Nombre(), nivel)}
 		}

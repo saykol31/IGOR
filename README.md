@@ -1,6 +1,6 @@
 # Igor — el mayordomo de la casa
 
-**I.G.O.R. — Inteligencia Generativa de Organización Redistributiva.** Igor no
+**Igor — Inteligencia Generativa de Organización Redistributiva.** Igor no
 es el modelo: es el sistema que organiza la inteligencia del modelo y la
 convierte en trabajo coordinado.
 

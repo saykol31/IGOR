@@ -31,6 +31,8 @@ import (
 	"fmt"
 	"math"
 	"os"
+
+	"igor/internal/utilidades"
 )
 
 // La identidad del formato: magia y versión. Si la forma
@@ -68,6 +70,9 @@ func tamanosTensoresPRIM(cfg ConfigTransformer, nVocab, nClases int) []int {
 // entrenar no se guarda: sus pesos son ruido de la semilla
 // y el archivo diría una mentira con buena suma.
 func (c *ClasificadorTransformer) GuardarPRIM(ruta string) error {
+	if umbralPorDefecto(c.umbral) != c.umbral {
+		return errors.New("primitivo: umbral no finito o fuera de rango; no se guarda")
+	}
 	if !c.listo || !c.entrenado {
 		return errors.New("primitivo: no hay pesos entrenados que guardar")
 	}
@@ -95,7 +100,7 @@ func (c *ClasificadorTransformer) GuardarPRIM(ruta string) error {
 		}
 	}
 	tensores := c.tensores()
-	tamanos := tamanosTensoresPRIM(c.Config, len(porID), len(c.clases))
+	tamanos := tamanosTensoresPRIM(c.config, len(porID), len(c.clases))
 	if len(tensores) != len(tamanos) {
 		return errors.New("primitivo: el registro de tensores no cuadra con la forma")
 	}
@@ -103,6 +108,11 @@ func (c *ClasificadorTransformer) GuardarPRIM(ruta string) error {
 	for i, t := range tensores {
 		if len(t) != tamanos[i] {
 			return fmt.Errorf("primitivo: el tensor %d mide %d y la forma declara %d", i, len(t), tamanos[i])
+		}
+		for _, v := range t {
+			if !finito64(v) || math.IsInf(float64(float32(v)), 0) {
+				return errors.New("primitivo: peso no finito; no se guarda")
+			}
 		}
 		total += uint64(len(t))
 	}
@@ -114,10 +124,10 @@ func (c *ClasificadorTransformer) GuardarPRIM(ruta string) error {
 	buf.WriteString(magiaPRIM)
 	binary.LittleEndian.PutUint16(b2[:], versionPRIM)
 	buf.Write(b2[:])
-	binary.LittleEndian.PutUint32(b4[:], math.Float32bits(c.Umbral))
+	binary.LittleEndian.PutUint32(b4[:], math.Float32bits(c.umbral))
 	buf.Write(b4[:])
-	for _, v := range []int{c.Config.Capas, c.Config.Oculto, c.Config.Cabezas,
-		c.Config.CabezasKV, c.Config.Intermedio, c.Config.SecuenciaMax} {
+	for _, v := range []int{c.config.Capas, c.config.Oculto, c.config.Cabezas,
+		c.config.CabezasKV, c.config.Intermedio, c.config.SecuenciaMax} {
 		binary.LittleEndian.PutUint32(b4[:], uint32(int32(v)))
 		buf.Write(b4[:])
 	}
@@ -145,7 +155,7 @@ func (c *ClasificadorTransformer) GuardarPRIM(ruta string) error {
 	}
 	suma := sha256.Sum256(buf.Bytes())
 	buf.Write(suma[:])
-	return os.WriteFile(ruta, buf.Bytes(), 0644)
+	return utilidades.EscribirAtomico(ruta, buf.Bytes(), 0644)
 }
 
 // lectorPRIM recorre el cuerpo del archivo con la guarda
@@ -238,6 +248,9 @@ func CargarPRIM(ruta string) (*ClasificadorTransformer, error) {
 		return nil, fmt.Errorf("primitivo: la versión es %d y este lector conoce la %d", v, versionPRIM)
 	}
 	umbral := l.f32()
+	if umbralPorDefecto(umbral) != umbral {
+		return nil, errors.New("primitivo: umbral del archivo no finito o fuera de rango")
+	}
 	cfg := ConfigTransformer{
 		Capas:        int(l.i32()),
 		Oculto:       int(l.i32()),
@@ -319,6 +332,9 @@ func CargarPRIM(ruta string) (*ClasificadorTransformer, error) {
 		t := make([]float64, n)
 		for j := range t {
 			t[j] = float64(math.Float32frombits(binary.LittleEndian.Uint32(crudo[4*j:])))
+			if !finito64(t[j]) {
+				return nil, errors.New("primitivo: peso no finito en el archivo; se declara ausente")
+			}
 		}
 		tensores[i] = t
 	}
@@ -327,10 +343,10 @@ func CargarPRIM(ruta string) (*ClasificadorTransformer, error) {
 	}
 
 	c := &ClasificadorTransformer{
-		Umbral:      umbral,
-		Config:      cfg,
-		Epocas:      epocasTrans,
-		Tasa:        tasaTrans,
+		umbral:      umbral,
+		config:      cfg,
+		epocas:      epocasTrans,
+		tasa:        tasaTrans,
 		vocab:       vocab,
 		clases:      clases,
 		indiceClase: indiceClase,
@@ -384,6 +400,6 @@ func (c *ClasificadorTransformer) AprenderConPerdidas(ejemplos []Ejemplo) (float
 	}
 	c.preparar(ejemplos)
 	inicial := c.perdida(ejemplos)
-	c.entrenar(ejemplos, c.Epocas)
+	c.entrenar(ejemplos, c.epocas)
 	return inicial, c.perdida(ejemplos)
 }

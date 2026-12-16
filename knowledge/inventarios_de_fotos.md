@@ -30,3 +30,7 @@ inventario ya presentado no vuelve a avisar.
 El inventario no mueve nada: el informe es lo que Esequiel falla
 antes de que una sola foto cambie de sitio. Nada se borra ni se
 sube desde esta pieza.
+
+Medias repasada 2026-12-15: huérfana sin hash tiene clase propia (sin_hash) y no cuenta como única ni entra al ingreso; el ingreso no da éxito sin enviar el archivo entero ni sale 0 con fallidas.
+
+Nota 2026-12-15 (rebanada 9 de bajas, familia 7): el catálogo de Immich viaja como JSON por activo, así una ruta con `|` o salto no rompe el registro; el paseo no entra en `.immich`, solo lista archivos regulares y declara en notas lo saltado (symlink/FIFO/especial), y hashear no sigue symlinks ni se cuelga en un FIFO.

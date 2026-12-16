@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"igor/internal/utilidades"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -49,7 +50,7 @@ func correrServicios(dirSalida string) error {
 		Maquina: maquina,
 		Salida:  salida,
 	}
-	if err := os.MkdirAll(dirSalida, 0o755); err != nil {
+	if err := utilidades.AsegurarDirectorioPrivado(dirSalida); err != nil {
 		return fmt.Errorf("crear la salida: %w", err)
 	}
 	crudo, err := json.MarshalIndent(inst, "", "  ")
@@ -57,7 +58,7 @@ func correrServicios(dirSalida string) error {
 		return fmt.Errorf("codificar: %w", err)
 	}
 	ruta := filepath.Join(dirSalida, remote.NombreServiciosVigente)
-	if err := os.WriteFile(ruta, crudo, 0o644); err != nil {
+	if err := escribirParte(dirSalida, ruta, crudo); err != nil {
 		return fmt.Errorf("escribir: %w", err)
 	}
 	fmt.Println(ruta)

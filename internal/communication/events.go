@@ -2,6 +2,7 @@
 package communication
 
 import (
+	"fmt"
 	"sync"
 	"time"
 
@@ -33,13 +34,20 @@ type Difusor struct {
 	mu           sync.Mutex
 	suscriptores map[chan Evento]struct{}
 	perdidos     int
+	// perdidosPor es el hueco pendiente de avisar a cada
+	// suscriptor: lo perdido para él y aún no dicho en su
+	// siguiente entrega (bajas familia 5).
+	perdidosPor  map[chan Evento]int
 	outbox       *Outbox
 	sinPersistir int
+	// muPublicar ordena las publicaciones entre sí sin
+	// retener mu durante SQLite (medias repasada).
+	muPublicar sync.Mutex
 }
 
 // NuevoDifusor crea el difusor de eventos.
 func NuevoDifusor() *Difusor {
-	return &Difusor{suscriptores: map[chan Evento]struct{}{}}
+	return &Difusor{suscriptores: map[chan Evento]struct{}{}, perdidosPor: map[chan Evento]int{}}
 }
 
 // FijarOutbox ata la outbox persistente: desde ese momento cada
@@ -56,6 +64,9 @@ func (d *Difusor) FijarOutbox(o *Outbox) {
 func (d *Difusor) Suscribir() chan Evento {
 	ch := make(chan Evento, 32)
 	d.mu.Lock()
+	if d.perdidosPor == nil {
+		d.perdidosPor = map[chan Evento]int{}
+	}
 	d.suscriptores[ch] = struct{}{}
 	d.mu.Unlock()
 	return ch
@@ -66,6 +77,7 @@ func (d *Difusor) Desuscribir(ch chan Evento) {
 	d.mu.Lock()
 	if _, ok := d.suscriptores[ch]; ok {
 		delete(d.suscriptores, ch)
+		delete(d.perdidosPor, ch)
 		close(ch)
 	}
 	d.mu.Unlock()
@@ -79,47 +91,81 @@ func (d *Difusor) Publicar(e Evento) {
 	if e.Cuando.IsZero() {
 		e.Cuando = time.Now()
 	}
+	d.muPublicar.Lock()
+	defer d.muPublicar.Unlock()
 	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.outbox != nil {
-		if id, err := d.outbox.Guardar(e); err == nil {
+	outbox := d.outbox
+	d.mu.Unlock()
+	sinPersistir := false
+	if outbox != nil {
+		if id, err := outbox.Guardar(e); err == nil {
 			e.ID = id
 		} else {
-			d.sinPersistir++
+			sinPersistir = true
 		}
 	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if sinPersistir {
+		d.sinPersistir++
+	}
 	for ch := range d.suscriptores {
+		// El aviso de pérdida prometido (bajas familia 5): si
+		// este suscriptor perdió eventos, su siguiente
+		// entrega abre con el aviso del hueco, antes del
+		// evento nuevo. Si ni el aviso cabe, este evento
+		// también se pierde para él y se suma al hueco.
+		if n := d.perdidosPor[ch]; n > 0 {
+			aviso := Evento{
+				Tipo:    "sistema",
+				Titulo:  "eventos perdidos",
+				Detalle: fmt.Sprintf("se perdieron %d evento(s) para este suscriptor: su canal estaba lleno y el hueco quedó registrado", n),
+				Cuando:  e.Cuando,
+			}
+			select {
+			case ch <- aviso:
+				delete(d.perdidosPor, ch)
+			default:
+				d.perdidosPor[ch] = n + 1
+				d.perdidos++
+				continue
+			}
+		}
 		select {
 		case ch <- e:
 		default:
+			if d.perdidosPor == nil {
+				d.perdidosPor = map[chan Evento]int{}
+			}
+			d.perdidosPor[ch]++
 			d.perdidos++
 		}
 	}
 }
 
-// Pendientes devuelve los eventos no confirmados con ID mayor
-// que desde, para reponerlos a un suscriptor que vuelve. Sin
+// PendientesPara devuelve los eventos que ese cliente no
+// confirmó, para reponerlos a un suscriptor que vuelve. Sin
 // outbox no hay nada que reponer.
-func (d *Difusor) Pendientes(desde int64) ([]Evento, error) {
+func (d *Difusor) PendientesPara(cliente string, desde int64) ([]Evento, error) {
 	d.mu.Lock()
 	o := d.outbox
 	d.mu.Unlock()
 	if o == nil {
 		return nil, nil
 	}
-	return o.Pendientes(desde)
+	return o.PendientesPara(cliente, desde)
 }
 
-// Confirmar anota la entrega de los eventos hasta la marca.
+// ConfirmarPara anota la marca de entrega de ese cliente.
 // Sin outbox es un gesto vacío.
-func (d *Difusor) Confirmar(hasta int64) error {
+func (d *Difusor) ConfirmarPara(cliente string, hasta int64) error {
 	d.mu.Lock()
 	o := d.outbox
 	d.mu.Unlock()
 	if o == nil {
 		return nil
 	}
-	return o.Confirmar(hasta)
+	return o.ConfirmarPara(cliente, hasta)
 }
 
 // SinPersistir cuenta los eventos que no pudieron guardarse en

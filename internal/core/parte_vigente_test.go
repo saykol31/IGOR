@@ -55,12 +55,14 @@ func coordinadorConParte(t *testing.T, cerebro *cerebroCapturador) *Coordinador 
 	return c
 }
 
-// La cirugía del reloj (2026-12-05): la ruta del conteo
-// es medular — el parte se dice tal cual aunque haya
-// cerebro, porque el cerebro «expresándolo» llegó a
-// negar que existiera. El capturador contesta «Son las
-// tres.»: si la ruta lo consultara, eso saldría.
-func TestParteVigenteRespondeMedular(t *testing.T) {
+// Cirugía del reloj (2026-12-05) y rebanada 3
+// (2026-12-14): el conteo ya no se enseña crudo con
+// motor presente; el parte sube como ficha-dato con
+// fuente y número exacto, y el motor lo dice. Si el
+// motor inventa un número, cae la ficha cruda. El
+// capturador contesta «Son las tres.»: lo amarrado es
+// que la ficha medida llegó al motor.
+func TestParteVigenteRespondeConFichaDato(t *testing.T) {
 	falso := &cerebroCapturador{}
 	c := coordinadorConParte(t, falso)
 	resp, err := c.responder(context.Background(),
@@ -68,11 +70,11 @@ func TestParteVigenteRespondeMedular(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(resp, "parte vigente") || !strings.Contains(resp, "12487 registradas") {
-		t.Fatalf("la respuesta debe ser el parte tal cual: %q", resp)
+	if resp != "Son las tres." {
+		t.Fatalf("con motor, responde el motor desde la ficha: %q", resp)
 	}
-	if resp == "Son las tres." {
-		t.Fatal("la ruta consultó al cerebro: el conteo ya no es medular")
+	if !strings.Contains(falso.sistema, "12487 registradas") {
+		t.Fatalf("la ficha de fotos con su número exacto debe subir al motor: %q", falso.sistema)
 	}
 }
 
@@ -108,7 +110,7 @@ func TestProcesarInventariosRefijaElParte(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
 	inv := contrato.InventarioFotos{
-		Fecha: "2026-12-04T17:37:00-06:00", Registradas: 1389,
+		Fecha: "2026-12-04T17:37:00-06:00", Maquina: "omv", Registradas: 1389, PorClasificar: 1389,
 		Huerfanas: 48, Duplicadas: 12, Unicas: 20, Raras: 16, EnDisco: 1437,
 	}
 	datos, err := json.Marshal(inv)

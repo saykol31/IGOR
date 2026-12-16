@@ -19,8 +19,9 @@ func TestUmbralEspacio(t *testing.T) {
 }
 
 func TestPendientesQueSuben(t *testing.T) {
-	antes := &contrato.Instantanea{SMART: []contrato.DatosSMART{{Dispositivo: "/dev/sda", Salud: "PASSED", SectoresPendientes: 1}}}
-	ahora := &contrato.Instantanea{SMART: []contrato.DatosSMART{{Dispositivo: "/dev/sda", Salud: "PASSED", SectoresPendientes: 4}}}
+	uno, cuatro := 1, 4
+	antes := &contrato.Instantanea{SMART: []contrato.DatosSMART{{Dispositivo: "/dev/sda", Salud: "PASSED", SectoresPendientes: &uno}}}
+	ahora := &contrato.Instantanea{SMART: []contrato.DatosSMART{{Dispositivo: "/dev/sda", Salud: "PASSED", SectoresPendientes: &cuatro}}}
 	alertas := EvaluarInstantanea(ahora, antes)
 	if len(alertas) != 1 || alertas[0].Nivel != NivelActuar {
 		t.Fatalf("pendientes al alza debe ser actuar: %+v", alertas)

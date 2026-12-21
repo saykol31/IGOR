@@ -29,6 +29,7 @@ func TestResumenConsumo(t *testing.T) {
 		"Último día registrado: el 4/12/2026, con 27,002 kWh",
 		"Ayer (4/12/2026): 27,002 kWh",
 		"del 16/11/2026 al 15/12/2026): 130,02 kWh en 4 días",
+		"Promedio diario del ciclo: 32,51 kWh/día",
 	} {
 		if !strings.Contains(parte, quiere) {
 			t.Fatalf("el parte debe decir %q:\n%s", quiere, parte)
@@ -42,7 +43,7 @@ func TestResumenConsumoSinAyer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(parte, "Ayer (6/12/2026) aún no tiene fila") {
+	if !strings.Contains(parte, "Ayer (6/12/2026) aún no tiene registro") {
 		t.Fatalf("sin fila de ayer, el parte lo dice:\n%s", parte)
 	}
 }

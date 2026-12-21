@@ -90,3 +90,7 @@ Medias repasada 2026-12-15: el puente respeta el estado HTTP, acepta solo petici
 > 2026-12-15 (bajas familia 8, crecimiento): pendientes del puente caducan a la hora, la reposición se pide siempre (desde=0 incluido) y la marca salta el hueco solo tras entregar, con aviso; vistos con techo 1000.
 
 > 2026-12-15 (rebanada 10 de bajas, familia 9): el apretón del puente exige línea de estado HTTP/1.1 101 exacta, Sec-WebSocket-Accept presente y exacto y cabeceras bajo techo de 64 KiB; las señales que llegan antes del login se consumen en orden tras entrar, no se pierden.
+
+> 2026-12-15 (puente Waku, troceo WinRAR): Waku limita en bytes (recomendado 4 KiB) y el parte de correo de 4.231 caracteres no aterrizaba en la app Status. Lo largo viaja ahora como cadena numerada [parte i/n], texto de cada parte bajo 3 KiB en bytes (1 KiB de margen para la sobrecarga del sobre), en orden y cortando por líneas sin partir runas; quitadas las cabeceras se reensambla el original exacto. Lo corto va intacto. Si una parte falla, la cadena se detiene nombrándola y no se confirma entrega completa.
+
+> 2026-12-16 (inundación de acuses): la reposición marca cada evento como repuesto y drena todos los lotes en la misma conexión. El puente nunca dice un acuse repuesto y en vivo exige peticion_id exacto; sin ID no vale que haya una petición en vuelo. La alerta informativa vieja repuesta se registra en silencio para que la marca avance sin inundar; lo reciente, lo que pide actuar y el parte de correo de las 8:30 sí se dicen.

@@ -21,6 +21,9 @@ func TestHechoDictado(t *testing.T) {
 		"bien",
 		"esto es corto",
 		"cuando puedas revisa si el disco es el de siempre y me dices",
+		"Cuál es el promedio de consumo diario de la corriente",
+		"Cuánto es el consumo de corriente de ayer en la casa",
+		"Cómo es el consumo de la casa en este ciclo nuevo",
 	}
 	for _, texto := range no {
 		if hechoDictado(texto) {

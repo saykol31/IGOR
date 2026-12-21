@@ -292,6 +292,18 @@ func (c *Coordinador) responder(ctx context.Context, pet Peticion, convID int64,
 		}
 		return "Anotado. " + nota, nil
 	}
+	// Marcar correo leído (fallo 2026-12-15): orden y
+	// aprobación son ruta medular con lote nombrado y
+	// puerta; el motor no inventa la prohibición ni marca.
+	// Nuevo ciclo de corriente (fallo 2026-12-20):
+	// Esequiel dicta inicio y fin, Igor propone y solo
+	// con su aprobación cambia la ventana y recalcula.
+	if respuesta, atendido := c.rutaNuevoCiclo(ctx, pet, minusculas); atendido {
+		return respuesta, nil
+	}
+	if respuesta, atendido := c.rutaMarcarCorreo(ctx, pet, minusculas); atendido {
+		return respuesta, nil
+	}
 	// La captura de hechos dictados: el dueño cuenta un
 	// hecho sin decir «anota» y la médula propone
 	// guardarlo; escribe solo con su «bien» (fallo del
@@ -304,6 +316,20 @@ func (c *Coordinador) responder(ctx context.Context, pet Peticion, convID int64,
 	// disfraza de «aún no hay parte».
 	if hueco := c.huecoParteIlegible(ctx, minusculas); hueco != "" {
 		return hueco, nil
+	}
+	// Búsqueda por remitente antes que conteo, ficha y
+	// revisión (fallo de campo 2026-12-16, Killough): la
+	// mano lista en vivo y filtra; si falla se declara,
+	// sin caer al motor ni a la ficha del parte.
+	if termino, busca := busquedaCorreoRemitente(minusculas); busca {
+		if !identidadCorreoValida(pet.Quien) {
+			return "El correo solo lo leen Esequiel o Muse con delegación registrada.", nil
+		}
+		resp, err := c.buscarCorreoRemitente(ctx, termino, pet.Quien)
+		if err != nil {
+			return "No pude buscar el correo de «" + termino + "» con la mano: " + err.Error() + ". No te doy el parte del conteo en su lugar.", nil
+		}
+		return resp, nil
 	}
 	// Rebanada 5 (2026-12-14): descerebrado honesto. Sin
 	// motor primario ni secundario, reflejo declarado con
@@ -401,9 +427,14 @@ func (c *Coordinador) responder(ctx context.Context, pet Peticion, convID int64,
 		if !identidadCorreoValida(pet.Quien) {
 			return "El correo solo lo leen Esequiel o Muse con delegación registrada.", nil
 		}
-		if parte, err := c.ParteDiarioCorreo(ctx, "ezekiel", pet.Quien); err == nil {
-			return parte, nil
+		parte, err := c.ParteDiarioCorreo(ctx, "ezekiel", pet.Quien)
+		if err != nil {
+			// La mano falló: se declara. Caer al motor aquí
+			// era la falla del 2026-12-15: números viejos
+			// con fecha falsa.
+			return "No pude leer el correo con la mano: " + err.Error() + ". No te doy números de memoria.", nil
 		}
+		return parte, nil
 	}
 	if preguntaDeCorreo(minusculas) {
 		if parte, err := c.memoria.Estado(ctx, "correo"); err == nil {
@@ -450,9 +481,9 @@ func (c *Coordinador) responder(ctx context.Context, pet Peticion, convID int64,
 	if preguntaDeConsumo(minusculas) {
 		if parte, err := c.estadoDeConsumo(ctx); err == nil {
 			if parte != "" {
-				return parte, nil
+				return respuestaConsumo(minusculas, parte), nil
 			}
-			return "Aún no hay un parte vigente del consumo de la corriente: se fija cuando el brazo trae el CSV de la Legion y se procesa.", nil
+			return "Aún no hay un parte vigente del consumo de la corriente.", nil
 		}
 	}
 	// Un servicio concreto nombrado: su estado se lee con
@@ -505,13 +536,18 @@ func (c *Coordinador) responder(ctx context.Context, pet Peticion, convID int64,
 // o el parte diario. Es el mismo predicado que guarda la
 // revisión de la casa de secuestrar un «revisa el correo».
 func pideParteDiarioCorreo(minusculas string) bool {
-	return strings.Contains(minusculas, "correo") &&
-		(strings.Contains(minusculas, "parte diario") ||
-			strings.Contains(minusculas, "remitente") ||
-			strings.Contains(minusculas, "asunto") ||
-			strings.Contains(minusculas, "lista") ||
-			strings.Contains(minusculas, "últimos") ||
-			strings.Contains(minusculas, "ultimos"))
+	if !contienePalabra(minusculas, "correo", "correos", "buzón", "buzon", "buzones") {
+		return false
+	}
+	// Orden de enviar/escribir no es pedir el parte:
+	// «envía el resumen por correo» va por otra ruta.
+	if contienePalabra(minusculas, "envía", "envia", "manda", "escribe", "redacta") {
+		return false
+	}
+	return strings.Contains(minusculas, "parte diario") ||
+		contienePalabra(minusculas, "resumen", "resumir", "resúmeme", "resumeme",
+			"importante", "importantes", "novedades", "remitente", "remitentes",
+			"asunto", "asuntos", "lista", "últimos", "ultimos")
 }
 
 // palabrasDe parte el texto (ya en minúsculas) en palabras:
@@ -673,7 +709,7 @@ func (c *Coordinador) pensarRespuestaObs(ctx context.Context, convID int64, text
 				if m.Papel == "igor" {
 					papel = "assistant"
 				}
-				conv = append(conv, brain.Mensaje{Papel: papel, Contenido: m.Contenido})
+				conv = append(conv, brain.Mensaje{Papel: papel, Contenido: estamparHoraHistoria(m)})
 			}
 		}
 	}
@@ -694,7 +730,10 @@ func (c *Coordinador) pensarRespuestaObs(ctx context.Context, convID int64, text
 	if epocaDeEsta, ok := ctx.Value(claveEpocaRespuesta{}).(*epocaRespuesta); ok {
 		epocaDeEsta.epoca = epoca
 	}
-	return resp.Texto, nil
+	// La estampa de la historia orienta al motor dentro de
+	// la ventana; si la imita en su respuesta, se retira
+	// antes de que salga al chat o se anote (2026-12-20).
+	return limpiarEstampaHistoriaRespuesta(resp.Texto), nil
 }
 
 // FijarAvisador conecta el difusor (el flujo 2): las alertas
@@ -777,13 +816,15 @@ func (c *Coordinador) MarcarParaDataset(ctx context.Context, canal, quien string
 // avisar entrega una alerta al difusor si está conectado: es
 // el único camino de salida de las alertas del coordinador,
 // y lee el avisador bajo la misma llave que lo fija (C-07).
-func (c *Coordinador) avisar(a monitor.Alerta) {
+func (c *Coordinador) avisar(a monitor.Alerta) bool {
 	c.muAvisador.RLock()
 	av := c.avisador
 	c.muAvisador.RUnlock()
-	if av != nil {
-		av.Avisar(a)
+	if av == nil {
+		return false
 	}
+	av.Avisar(a)
+	return true
 }
 
 // ttlArrendamiento es la ventana del arrendamiento del cerebro:

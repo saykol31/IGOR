@@ -66,3 +66,11 @@ corte, la ventana se cambia en el código y en el
 libro, juntos.
 
 > 2026-12-15 (rebanada 2 medias repasada): duplicado de fecha: manda la revisión más nueva, no la última fila; techo de 500 kWh por día y en la proyección del informe.
+
+> 2026-12-20 (promedio): el parte trae el promedio diario del ciclo (acumulado ÷ días, dividido por la médula); «promedio de consumo» sin dominio también es ruta de consumo. Campo: sin la línea, el motor inventó 17,9 kWh; el real era 36,59.
+
+> 2026-12-20 (proyección): el parte proyecta el cierre por ritmo (media del ciclo × días de la ventana) y dice el ajuste diario contra los umbrales de Esequiel: sobre 1.100 kWh hay que bajar, bajo 1.050 hay que subir, entre los dos sin ajuste; la cantidad es el exceso o faltante repartido entre los días restantes, con el ritmo máximo o mínimo resultante. «Proyección de consumo» es ruta de consumo. Campo: 146,35 kWh en 4 días, media 36,59, ventana de 30 días → 1.097,62 kWh, sin ajuste.
+
+> 2026-12-20 (respuestas separadas): cada pregunta dice solo lo suyo, natural — cuánto se consumió (último día), de qué día es, cuánto hasta ahora, promedio, proyección, y cómo vamos (subir/bajar y cuánto). Sin andamiaje: ni la línea del CSV ni las filas descartadas se dicen; la única fila descartada del campo era el encabezado `ESIID,...` del CSV, que ya ni cuenta como descarte. «Dime cuál…» ya no cae en la captura de dictado.
+
+> 2026-12-20 (secuencia y nuevo ciclo): el parte interno trae la secuencia — empezó, termina, hoy es el día N de T, días registrados y días que quedan después de hoy, distinguiendo calendario de registro — y cada pregunta dice solo lo suyo: cuántos días llevamos, cuándo empieza, cuándo termina, cuántos quedan, cuántos tiene. Campo: «cuántos días llevamos en el ciclo de corriente» cayó al motor e inventó 14; el real era día 5 con 4 registrados. Mano de nuevo ciclo con aprobación de Esequiel: dicta «comenzó un nuevo ciclo el… y termina el…» (o solo el fin, y empezó hoy), Igor valida y propone, y solo con su «apruebo» en el mismo canal la ventana cambia — guardada en estado persistente con la anterior en el registro — y se recalcula parte, promedio, proyección y aviso. Sin avance automático.

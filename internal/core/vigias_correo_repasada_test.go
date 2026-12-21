@@ -47,7 +47,7 @@ func TestParteDiarioDeclaraTruncadoYUsaCuentaExacta(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(parte, "1400 sin leer") {
+	if !strings.Contains(parte, "sin leer 1400") {
 		t.Errorf("el sin-leer debe ser la cuenta exacta de la mano (1400), no la de la muestra:\n%s", parte[:400])
 	}
 	if !strings.Contains(strings.ToLower(parte), "muestra") &&

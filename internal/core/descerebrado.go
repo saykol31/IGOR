@@ -105,7 +105,7 @@ func verdadSinParte(minusculas string) string {
 	case preguntaDeCenso(minusculas):
 		return "Aún no hay un parte vigente del censo de red: se fija cuando el recolector barre la red y se procesa."
 	case preguntaDeConsumo(minusculas):
-		return "Aún no hay un parte vigente del consumo de la corriente: se fija cuando el brazo trae el CSV de la Legion y se procesa."
+		return "Aún no hay un parte vigente del consumo de la corriente."
 	}
 	return ""
 }
@@ -127,9 +127,11 @@ func (c *Coordinador) reflejoDescerebrado(ctx context.Context, pet Peticion, tex
 		if !identidadCorreoValida(pet.Quien) {
 			return encabezadoDescerebrado() + "\nEl correo solo lo leen Esequiel o Muse con delegación registrada.", true
 		}
-		if parte, err := c.ParteDiarioCorreo(ctx, "ezekiel", pet.Quien); err == nil {
-			return presentarFichaDescerebrado("mano de correo, parte diario", parte, time.Now()), true
+		parte, err := c.ParteDiarioCorreo(ctx, "ezekiel", pet.Quien)
+		if err != nil {
+			return encabezadoDescerebrado() + "\nNo pude leer el correo con la mano: " + err.Error() + ". No te doy números de memoria.", true
 		}
+		return presentarFichaDescerebrado("mano de correo, parte diario", parte, time.Now()), true
 	}
 	// Revisión de la casa: el informe medular, declarado.
 	if (strings.Contains(minusculas, "revisa") || strings.Contains(minusculas, "revisión") ||

@@ -24,6 +24,11 @@ type Evento struct {
 	Detalle    string    `json:"detalle"`
 	Nivel      int       `json:"nivel,omitempty"`
 	Cuando     time.Time `json:"cuando"`
+	// Repuesto solo viaja por el WebSocket al reponer la
+	// outbox: no se persiste. El puente lo usa para no
+	// decir acuses viejos ni inundar el chat al reconectar
+	// (2026-12-16); lo vivo nunca lo trae.
+	Repuesto bool `json:"repuesto,omitempty"`
 }
 
 // Difusor reparte eventos a los suscriptores (la conexión abierta

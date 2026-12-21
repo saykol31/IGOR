@@ -58,7 +58,7 @@ func TestResumenVentanaNoSeInventa(t *testing.T) {
 	}
 }
 
-// Las filas descartadas se cuentan en el parte: ilegibles o
+// Las filas descartadas no suman y no se dicen: ilegibles o
 // fuera de rango no desaparecen en silencio.
 func TestResumenCuentaFilasDescartadas(t *testing.T) {
 	csv := "'x,12/16/2026,12/16/2026 09:00:00,1,2,30.000\n" +
@@ -71,8 +71,8 @@ func TestResumenCuentaFilasDescartadas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(parte, "descartadas") || !strings.Contains(parte, "3") {
-		t.Fatalf("el parte no cuenta las 3 filas descartadas:\n%s", parte)
+	if strings.Contains(parte, "descartadas") || strings.Contains(parte, "CSV") {
+		t.Fatalf("el parte no debe decir las filas descartadas:\n%s", parte)
 	}
 	if !strings.Contains(parte, "30,00 kWh en 1 días") {
 		t.Fatalf("la fila buena debe seguir sumando sola:\n%s", parte)

@@ -532,9 +532,18 @@ func dominioConcuerda(dominio string, permitidos []string) bool {
 // en el asunto, que resumenDe pasa (correo_manos.go).
 // Devuelve motivo legible si es phishing, "" si no.
 func detectarPhishing(de, dominio string, asunto ...string) string {
+	motivo, _ := detectarPhishingMarca(de, dominio, asunto...)
+	return motivo
+}
+
+// detectarPhishingMarca igual que detectarPhishing y
+// además nombra la marca reclamada: el auto-archivo de
+// Robinhood (fallo 2026-12-16) decide por marca, no
+// parseando el motivo.
+func detectarPhishingMarca(de, dominio string, asunto ...string) (string, string) {
 	dominio = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(dominio)), ".")
 	if dominio == "smart-tag.net" || strings.HasSuffix(dominio, ".smart-tag.net") {
-		return ""
+		return "", ""
 	}
 	nombre := nombreVisible(de)
 	type fuente struct {
@@ -576,9 +585,9 @@ func detectarPhishing(de, dominio string, asunto ...string) string {
 					que = marca
 				}
 				return fmt.Sprintf("dice %s (%s reclama %s) pero envía %s: sin concordancia marca-dominio",
-					que, f.donde, marca, quien)
+					que, f.donde, marca, quien), marca
 			}
 		}
 	}
-	return ""
+	return "", ""
 }

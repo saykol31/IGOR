@@ -41,6 +41,9 @@ func ResumenConsumo(datos []byte, ahora time.Time, cfg Config) (string, error) {
 		if linea == "" {
 			continue
 		}
+		if strings.HasPrefix(linea, "ESIID,") {
+			continue // encabezado del CSV: no es fila ni descarte
+		}
 		campos := strings.Split(linea, ",")
 		// Seis campos, o siete con la coma decimal: más
 		// campos es otra fila, no un kWh truncado a entero.
@@ -106,26 +109,79 @@ func ResumenConsumo(datos []byte, ahora time.Time, cfg Config) (string, error) {
 	}
 
 	var b strings.Builder
-	b.WriteString("Consumo de la corriente, según el CSV que la cadena alimenta en la Legion y el brazo trae al preguntar.\n")
 	fmt.Fprintf(&b, "- Último día registrado: el %s, con %s kWh.\n", fechaES(ultima.fecha), ultima.texto)
 	if ayer != nil {
 		fmt.Fprintf(&b, "- Ayer (%s): %s kWh.\n", fechaES(ayer.fecha), ayer.texto)
 	} else {
-		fmt.Fprintf(&b, "- Ayer (%s) aún no tiene fila en el CSV.\n", fechaES(fechaAyer))
+		fmt.Fprintf(&b, "- Ayer (%s) aún no tiene registro.\n", fechaES(fechaAyer))
+	}
+	// La secuencia del ciclo (campo 2026-12-20): sin
+	// esta línea, «cuántos días llevamos» caía al motor
+	// e inventaba el número. Día calendario y días
+	// registrados son dos cuentas y se dicen las dos.
+	if ventana != ventanaAnterior {
+		hoy := time.Date(ahora.Year(), ahora.Month(), ahora.Day(), 0, 0, 0, 0, time.UTC)
+		total := int(fin.Sub(inicio).Hours()/24) + 1
+		diaCal := int(hoy.Sub(inicio).Hours()/24) + 1
+		if diaCal < 0 {
+			diaCal = 0
+		}
+		if diaCal > total {
+			diaCal = total
+		}
+		restanCal := int(fin.Sub(hoy).Hours() / 24)
+		if restanCal < 0 {
+			restanCal = 0
+		}
+		fmt.Fprintf(&b, "- Ciclo de corriente: empezó el %s, termina el %s; hoy es el día %d de %d; hay %d días registrados y quedan %d días después de hoy.\n",
+			fechaES(inicio), fechaES(fin), diaCal, total, dias, restanCal)
 	}
 	switch ventana {
 	case ventanaVigente:
 		fmt.Fprintf(&b, "- En lo que va del ciclo (del %s al %s): %s kWh en %d días.",
 			fechaES(inicio), fechaES(fin), numeroES(acumulado), dias)
+		if dias > 0 {
+			// El promedio lo divide la médula (campo
+			// 2026-12-20: sin esta línea el motor inventó
+			// 17,9; el real era acumulado/días).
+			media := acumulado / float64(dias)
+			fmt.Fprintf(&b, "\n- Promedio diario del ciclo: %s kWh/día (%s ÷ %d días).",
+				numeroES(media), numeroES(acumulado), dias)
+			// La proyección por ritmo (fallo 2026-12-20):
+			// media por días de la ventana, con el ajuste
+			// diario contra los umbrales 1.050/1.100.
+			totalDias := int(fin.Sub(inicio).Hours()/24) + 1
+			restantes := totalDias - dias
+			if restantes < 0 {
+				restantes = 0
+			}
+			proyeccion := media * float64(totalDias)
+			fmt.Fprintf(&b, "\n- Proyección al cierre del ciclo: %s kWh (%s kWh/día × %d días de ventana; quedan %d días restantes).",
+				numeroES(proyeccion), numeroES(media), totalDias, restantes)
+			direccion, cantidad, ritmo := ajusteDeProyeccion(proyeccion, media, restantes)
+			switch {
+			case direccion == "":
+				b.WriteString("\n- Ajuste de proyección: sin ajuste por ahora (entre 1050 y 1100 kWh).")
+			case restantes == 0:
+				fmt.Fprintf(&b, "\n- Ajuste de proyección: habría que %s, pero no quedan días del ciclo para repartirlo.", direccion)
+			case direccion == "bajar":
+				fmt.Fprintf(&b, "\n- Ajuste de proyección: bajar %s kWh/día en los %d días restantes para cerrar en 1100 kWh (ritmo máximo %s kWh/día).",
+					numeroES(cantidad), restantes, numeroES(ritmo))
+			default:
+				fmt.Fprintf(&b, "\n- Ajuste de proyección: subir %s kWh/día en los %d días restantes para cerrar en 1050 kWh (ritmo mínimo %s kWh/día).",
+					numeroES(cantidad), restantes, numeroES(ritmo))
+			}
+		}
 	case ventanaVencida:
 		fmt.Fprintf(&b, "- La ventana configurada del ciclo venció el %s y el último día registrado es posterior: no sumo un ciclo nuevo por regla; hace falta el fallo de la ventana siguiente.",
 			fechaES(fin))
 	default:
 		b.WriteString("- El último día registrado cae antes de toda ventana conocida: no declaro acumulado de un ciclo que no lo contiene.")
 	}
-	if descartadas > 0 {
-		fmt.Fprintf(&b, "\n- Filas descartadas por ilegibles o fuera de rango: %d (no suman).", descartadas)
-	}
+	// Las filas descartadas son andamiaje interno: se
+	// cuentan para no sumarlas, no se dicen (fallo
+	// 2026-12-20). La única del campo era el encabezado.
+	_ = descartadas
 	return b.String(), nil
 }
 

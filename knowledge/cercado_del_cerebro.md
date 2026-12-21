@@ -124,3 +124,16 @@ Actualización 2026-12-15: el núcleo conoce el brazo por la interfaz BrazoCasa 
 > 2026-12-15 (bajas familia 2, substrings): las rutas y la clasificación casan por palabra entera o frase, no por subcadena — «llamada» no es llama, «tipo» no es ip, «credencial» no es red, «andaluz» no es luz, «cuidado» no es uid, «no autorizo» no autoriza, «borrador/apagado» no ordenan, «excelente pregunta» no aprueba ni enunciar la ley corrige, «## No importantes» no clasifica; phishing mira también parte local, etiquetas del dominio, homoglyphs y asunto con contexto; la lista prohibida se lee por segmentos shell, no por subcadena.
 
 > 2026-12-15 (bajas familia 8, concurrencia menor): con la cola del cauce llena, Cerrar despierta con error al Pensar que espera hueco en vez de colgar tras él; y el mini de intención no cachea el «sin modelo» de una lectura a mitad de escritura: al completarse el archivo, la próxima mirada lo carga.
+
+> 2026-12-15 (resumen de correo y parte 8:30): «resumen del correo» e importantes van a la mano medular en vivo —cuenta exacta, fecha America/Chicago, importante sin leer aunque sea de ayer, phishing marcado— y si la mano falla se declara, sin caer al motor ni dar números de memoria. Cada mañana 8:30 America/Chicago el parte sale una vez por el difusor/outbox, con estado anti-duplicado y línea base el día de la instalación.
+
+> 2026-12-16 (historia con hora): cada mensaje de la conversación reciente entra a la ventana estampado con su hora real de registro en America/Chicago —[2026-12-16 08:44 America/Chicago]— desde el created_at guardado; sin hora legible se declara «hora no registrada». Sin estampa el motor reciclaba la última hora leída como hora de recepción.
+
+> 2026-12-20 (estampa interna): la estampa de hora de la
+> historia orienta al motor dentro de la ventana, pero no
+> se muestra en el chat. La ventana lo dice («nunca las
+> reproduzcas») y la salida del motor se limpia de forma
+> determinista (limpiarEstampaHistoriaRespuesta) antes de
+> responder o anotar: si el 4B imita el encabezado
+> «[AAAA-MM-DD HH:MM America/Chicago]», sale sin él. Una
+> fecha citada dentro de la frase es contenido y se queda.

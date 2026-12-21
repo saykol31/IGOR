@@ -89,7 +89,7 @@ func TestListarCorreoBuscaUidsYTraeSoloRecientes(t *testing.T) {
 	dir := t.TempDir()
 	registro := filepath.Join(dir, "ordenes.log")
 	script := "#!/bin/sh\n" + "printf '%s\\n' \"$*\" >> \"" + registro + "\"\n" +
-		"case \"$*\" in *search*) printf '1\\n2\\n3\\n100\\n';; *fetch*) printf 'uid: 100\\nhdr.from: A <a@example.com>\\nhdr.subject: Hola\\ndate.received: 2026-12-15 10:00:00\\nflags: \\n\\f\\nuid: 3\\nhdr.from: B <b@example.com>\\nhdr.subject: Hola\\ndate.received: 2026-12-15 09:00:00\\nflags: \\n';; esac\n"
+		"case \"$*\" in *search*) printf 'ecd4ce058a2d0b6b32120000b03a6256 1\necd4ce058a2d0b6b32120000b03a6256 2\necd4ce058a2d0b6b32120000b03a6256 3\necd4ce058a2d0b6b32120000b03a6256 100\n';; *fetch*) printf 'uid: 100\\nhdr.from: A <a@example.com>\\nhdr.subject: Hola\\ndate.received: 2026-12-15 10:00:00\\nflags: \\n\\f\\nuid: 3\\nhdr.from: B <b@example.com>\\nhdr.subject: Hola\\ndate.received: 2026-12-15 09:00:00\\nflags: \\n';; esac\n"
 	if err := os.WriteFile(filepath.Join(dir, "sudo"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}

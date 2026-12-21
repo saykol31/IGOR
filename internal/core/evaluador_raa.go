@@ -109,7 +109,13 @@ func (c *Coordinador) hechosDurosRAA(ctx context.Context, texto, respuesta strin
 	}
 
 	// Conteo de correo: números exactos contra el parte.
-	if preguntaDeCorreo(min) && c.memoria != nil {
+	// Solo si la pregunta ES de conteo: una búsqueda por
+	// remitente respondida con la ficha del parte no se
+	// premia por números exactos de otra pregunta
+	// (ficha robada, fallo de campo 2026-12-16, Killough:
+	// +10 a una respuesta irrelevante). Sin evidencia de
+	// la búsqueda, cuarentena.
+	if _, busca := busquedaCorreoRemitente(min); !busca && preguntaDeCorreo(min) && c.memoria != nil {
 		if parte, err := c.memoria.Estado(ctx, "correo"); err == nil && parte != "" {
 			numsResp := numerosDe(respuesta)
 			if len(numsResp) > 0 {

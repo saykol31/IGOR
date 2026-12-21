@@ -100,3 +100,5 @@ Nota 2026-12-15 (rebanada 3 medias): avisar antes de guardar estado; aviso caíd
 > 2026-12-15 (bajas familia 8, concurrencia menor): la carpeta del diario Markdown se fija y se lee bajo llave.
 
 > 2026-12-15 (bajas familia 3, reloj/zona/contratos/parseo): los sellos llevan desplazamiento de zona, «hoy» del correo se parsea y se convierte a la zona local, el atraso de la instantánea no se redondea, los recortes son por runas sin partir UTF-8, los contratos llevan versión y validan fecha real, rango y cotas, la basura JSON tras el cierre rechaza, el campo nuevo del recolector ya no rompe la lectura del parte, el nombre de parte exige calendario real y el contador solo acepta campos exactos y kWh decimal llano.
+
+> 2026-12-15 (resumen de correo y parte 8:30): «resumen del correo» e importantes van a la mano medular en vivo —cuenta exacta, fecha America/Chicago, importante sin leer aunque sea de ayer, phishing marcado— y si la mano falla se declara, sin caer al motor ni dar números de memoria. Cada mañana 8:30 America/Chicago el parte sale una vez por el difusor/outbox, con estado anti-duplicado y línea base el día de la instalación.

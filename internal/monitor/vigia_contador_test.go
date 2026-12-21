@@ -52,7 +52,7 @@ func TestVigiaCallaEnLaManana(t *testing.T) {
 }
 
 func TestVigiaCallaEnBanda(t *testing.T) {
-	v, avisador := vigiaDePrueba(contador.Informe{Proyeccion: 1020, PBanda: 0.9}, tarde)
+	v, avisador := vigiaDePrueba(contador.Informe{Proyeccion: 1070, PBanda: 0.9}, tarde)
 	v.unaPasada(context.Background())
 	if len(avisador.alertas) != 0 {
 		t.Error("en banda: silencio")
@@ -65,7 +65,7 @@ func TestVigiaReavisaTrasVolverALaBanda(t *testing.T) {
 	v.unaPasada(context.Background())
 	// El ciclo vuelve a la banda: la clave se limpia.
 	v.chequeo = func(context.Context) (contador.Informe, error) {
-		return contador.Informe{Proyeccion: 1010}, nil
+		return contador.Informe{Proyeccion: 1070}, nil
 	}
 	v.unaPasada(context.Background())
 	// Y si el empuje renace, se avisa de nuevo.

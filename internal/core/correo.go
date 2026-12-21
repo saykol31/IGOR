@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"igor/internal/monitor"
 	"igor/internal/tools/remote"
 )
 
@@ -44,6 +43,12 @@ func textoParteCorreo(lista []remote.BuzonCorreo, fecha time.Time) string {
 // no una orden sobre el correo: «envía un correo» es
 // acción y va por otra ruta.
 func preguntaDeCorreo(minusculas string) bool {
+	// Búsqueda por remitente no es conteo: «¿tengo correo
+	// de la Killough?» va a la mano que busca, no a la
+	// ficha del parte (fallo de campo 2026-12-16).
+	if _, busca := busquedaCorreoRemitente(minusculas); busca {
+		return false
+	}
 	if !strings.Contains(minusculas, "correo") && !strings.Contains(minusculas, "buzón") &&
 		!strings.Contains(minusculas, "buzon") {
 		return false
@@ -58,13 +63,24 @@ func preguntaDeCorreo(minusculas string) bool {
 }
 
 // ProcesarCorreo cuenta los buzones por el brazo y fija
-// el parte vigente del correo, con su informe en la
-// memoria y el difusor, como el de fotos. El vigía de
-// partes vigila su vejez y propone este ingreso cuando
-// el parte pasa su umbral.
+// el parte vigente del correo en la memoria, EN SILENCIO
+// (fallo de Esequiel, 2026-12-16): el conteo horario es
+// para conocimiento de Igor, para estar actualizado cuando
+// le pregunten; no se anuncia al chat cada hora. Lo que sí
+// se dice: el parte de las 8:30 y la respuesta a la
+// pregunta. El vigía de partes vigila su vejez y propone
+// este ingreso cuando el parte pasa su umbral.
 func (c *Coordinador) ProcesarCorreo(ctx context.Context) (int, error) {
 	if c.brazo == nil {
 		return 0, fmt.Errorf("sin brazo configurado")
+	}
+	// Bloqueo Robinhood (fallo de Esequiel, 2026-12-16):
+	// antes de contar, fuera del INBOX lo que diga
+	// Robinhood con dominio discordante. Si la mano
+	// falla se anota y el conteo sigue: no se maquilla
+	// ni se pierde el parte por el bloqueo.
+	if _, err := c.autoArchivarRobinhood(ctx); err != nil {
+		c.log.Error("coordinador: auto-archivo robinhood: %v", err)
 	}
 	lista, err := c.brazo.ContarCorreo(ctx)
 	if err != nil {
@@ -78,17 +94,6 @@ func (c *Coordinador) ProcesarCorreo(ctx context.Context) (int, error) {
 	if err := c.memoria.Aprender(ctx, "correo", parte, "correo"); err != nil {
 		c.log.Error("coordinador: aprender el parte del correo: %v", err)
 	}
-	total, hoy, sinLeer := 0, 0, 0
-	for _, buzon := range lista {
-		total += buzon.Total
-		hoy += buzon.Hoy
-		sinLeer += buzon.SinLeer
-	}
-	c.avisar(monitor.Alerta{
-		Nivel:   monitor.NivelInfo,
-		Titulo:  "Correo contado",
-		Detalle: fmt.Sprintf("%d correos en los buzones (hoy %d, sin leer %d)", total, hoy, sinLeer),
-	})
 	c.log.Evento("correo", "parte vigente fijado: "+parte)
 	return 1, nil
 }

@@ -83,6 +83,11 @@ func TestPreguntaDeConsumo(t *testing.T) {
 		"¿cuántos kwh se consumieron ayer?",
 		"¿cuánto se gasto de corriente ayer?",
 		"¿cuánto gasté de luz este ciclo?",
+		"medio de consumo diario cuál es el promedio",
+		"cuál es el promedio de consumo diario",
+		"promedio diario del consumo hasta ahora",
+		"cuál es la proyección de consumo",
+		"proyeccion del consumo al final del ciclo",
 		"¿cuánto se gastó de electricidad?",
 	}
 	no := []string{

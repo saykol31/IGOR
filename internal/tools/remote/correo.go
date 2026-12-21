@@ -60,7 +60,7 @@ func interpretarCorreo(salida string) ([]BuzonCorreo, error) {
 			return nil, fmt.Errorf("línea de buzón ilegible: %q", linea)
 		}
 		usuario := partes[1]
-		if usuario == "" || strings.ContainsAny(usuario, "*?/ \\t") || vistos[usuario] {
+		if usuario == "" || strings.ContainsAny(usuario, "*?/ \t") || vistos[usuario] {
 			return nil, fmt.Errorf("buzón fantasma o duplicado en la sonda: %q", linea)
 		}
 		vistos[usuario] = true

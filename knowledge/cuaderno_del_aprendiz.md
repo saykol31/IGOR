@@ -73,3 +73,5 @@ correo. La conducta de esta página no cambia; el
 > 2026-12-15 (bajas, rebanada 2, familia 1 secretos/permisos/forja): el directorio de datos nace privado (750) y el diario DAILY también: cada hecho es una sola viñeta saneada (un salto no inyecta viñetas que al reimportar serían hechos forjados) y su archivo queda 640.
 
 > 2026-12-15 (bajas familia 8, concurrencia menor): FijarDiario y la anotación en el diario van bajo la misma llave; AgregarDurable serializa escritores (cerrojo en el proceso y flock entre procesos), escribe separador+línea+salto de una vez y sincroniza el directorio antes de aplicar la línea, así un fsync fallido no deja efecto que el reintento duplique.
+
+> 2026-12-15 (resumen de correo y parte 8:30): «resumen del correo» e importantes van a la mano medular en vivo —cuenta exacta, fecha America/Chicago, importante sin leer aunque sea de ayer, phishing marcado— y si la mano falla se declara, sin caer al motor ni dar números de memoria. Cada mañana 8:30 America/Chicago el parte sale una vez por el difusor/outbox, con estado anti-duplicado y línea base el día de la instalación.

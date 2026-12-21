@@ -49,6 +49,9 @@ type mensajeIgor struct {
 	Texto      string          `json:"texto"`
 	Error      string          `json:"error"`
 	PeticionID string          `json:"peticion_id"`
+	Repuesto   bool            `json:"repuesto"`
+	Nivel      int             `json:"nivel"`
+	Cuando     time.Time       `json:"cuando"`
 	IDCrudo    json.RawMessage `json:"id"`
 }
 
@@ -495,6 +498,22 @@ func (c *costuraIgor) entregar(texto string) bool {
 	return true
 }
 
+// repuestoQueCalla decide si un evento no-acuse repuesto se
+// registra en silencio: solo la alerta informativa vieja.
+// Preguntas, trabajos, errores, nivel de actuar, el parte
+// de correo de las 8:30 y lo de las últimas dos horas se
+// dicen igual que en vivo: reponer no debe perder lo que
+// todavía llama, solo dejar de inundar con rutina vieja.
+func repuestoQueCalla(m mensajeIgor, ahora time.Time) bool {
+	if !m.Repuesto || m.Tipo != "alerta" || m.Nivel > 0 {
+		return false
+	}
+	if m.Titulo == "Parte de correo de las 8:30" {
+		return false
+	}
+	return m.Cuando.IsZero() || ahora.Sub(m.Cuando) > 2*time.Hour
+}
+
 // procesar lleva un mensaje de Igor al chat, según su clase: el
 // acuse de una petición en vuelo, un evento de Igor llamando, o la
 // respuesta que cierra el ciclo. La confirmación de outbox va
@@ -514,13 +533,13 @@ func (c *costuraIgor) procesar(carga []byte) {
 		if c.yaVisto(id) {
 			return
 		}
-		// El acuse solo se dice si es de una petición en vuelo:
-		// por su ID; sin ID (un Igor viejo), vale que haya alguna.
+		// El acuse solo se dice en vivo y con peticion_id
+		// exacto de una petición en vuelo. Sin ID no vale que
+		// haya alguna: así se colaron miles de acuses viejos
+		// al reconectar (2026-12-16). El repuesto nunca se
+		// dice; solo registra y avanza la marca.
 		c.mu.Lock()
-		vuela := len(c.pendientes) > 0
-		if m.PeticionID != "" {
-			vuela = c.pendientes[m.PeticionID]
-		}
+		vuela := !m.Repuesto && m.PeticionID != "" && c.pendientes[m.PeticionID]
 		c.mu.Unlock()
 		if vuela && !c.entregar(m.Titulo) {
 			return // sin entregar no se confirma
@@ -530,6 +549,14 @@ func (c *costuraIgor) procesar(carga []byte) {
 		id := m.idEvento()
 		c.prepararSalto(id)
 		if c.yaVisto(id) {
+			return
+		}
+		if repuestoQueCalla(m, time.Now()) {
+			// Alerta informativa vieja repuesta: se registra
+			// y la marca avanza, sin inundar el chat con la
+			// rutina de días atrás. Lo reciente, lo que pide
+			// actuar y el parte de las 8:30 sí se dicen.
+			c.registrarEvento(id)
 			return
 		}
 		texto := m.Titulo

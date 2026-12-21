@@ -306,8 +306,12 @@ func correr(datos, backend, direccion, rutaClave, nombre, par, peticion, mensaje
 		}
 		costura = nuevaCostura(igorURL, claveIgor, outboxMarca, func(texto string) error {
 			// El error vuelve a la costura: sin entrega no hay
-			// confirmación de outbox (alta 23).
-			return cli.llamarRPC("wakuext_sendChatMessage", []any{map[string]any{"chatId": par, "text": texto, "contentType": 1}})
+			// confirmación de outbox (alta 23). Lo largo viaja
+			// troceado en cadena numerada (troceo_waku.go): un
+			// solo mensaje sobre 4 KiB no aterriza en la app.
+			return enviarTroceado(texto, func(parte string) error {
+				return cli.llamarRPC("wakuext_sendChatMessage", []any{map[string]any{"chatId": par, "text": parte, "contentType": 1}})
+			})
 		})
 		// La supervisora cose ahora y cose de nuevo tras
 		// cada corte (V): el puente ya no se queda sin
@@ -318,7 +322,7 @@ func correr(datos, backend, direccion, rutaClave, nombre, par, peticion, mensaje
 	if len(previas) > 0 {
 		fmt.Println("puente:", len(previas), "señales llegaron antes del login; se consumen primero")
 	}
-	go consumirSenales(conPrevias(senales, previas), cli, par, aceptar, costura)
+	go consumirSenales(conPrevias(senales, previas), cli, par, login.Settings.PublicKey, aceptar, costura)
 	if par != "" && (peticion != "" || mensaje != "") {
 		if err := presentarseYEnviar(cli, par, peticion, mensaje); err != nil {
 			_ = hijo.Process.Kill()

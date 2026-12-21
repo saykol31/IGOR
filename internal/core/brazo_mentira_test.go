@@ -37,12 +37,13 @@ type brazoMentira struct {
 	censoPor       map[string]contrato.CensoRed
 	datosCorriente []byte
 
-	buzones     []remote.BuzonCorreo
-	remitentes  map[string]int
-	correoLista []remote.CorreoResumen
-	correoLeido remote.CorreoLeido
-	paquetes    []string
-	servicios   []contrato.Servicio
+	buzones        []remote.BuzonCorreo
+	remitentes     map[string]int
+	correoLista    []remote.CorreoResumen
+	archivadosUIDs []int
+	correoLeido    remote.CorreoLeido
+	paquetes       []string
+	servicios      []contrato.Servicio
 
 	// recolector es el guion de RecolectorCorriendo: se
 	// consume en orden; agotado, la mano no corre.
@@ -144,10 +145,41 @@ func (b *brazoMentira) LeerCorreo(ctx context.Context, buzon string, uid int) (r
 	return b.correoLeido, b.anotar("LeerCorreo")
 }
 func (b *brazoMentira) MarcarLeidoCorreo(ctx context.Context, buzon string, uids []int) ([]remote.CorreoResumen, error) {
-	return b.correoLista, b.anotar("MarcarLeidoCorreo")
+	if err := b.anotar("MarcarLeidoCorreo"); err != nil {
+		return nil, err
+	}
+	// Como la mano real: devuelve el lote verificado, leído.
+	porUID := map[int]remote.CorreoResumen{}
+	for _, correo := range b.correoLista {
+		porUID[correo.UID] = correo
+	}
+	var marcados []remote.CorreoResumen
+	for _, uid := range uids {
+		correo := porUID[uid]
+		correo.UID = uid
+		correo.Leido = true
+		marcados = append(marcados, correo)
+	}
+	return marcados, nil
 }
 func (b *brazoMentira) ArchivarCorreo(ctx context.Context, buzon string, uids []int) ([]remote.CorreoResumen, error) {
-	return b.correoLista, b.anotar("ArchivarCorreo")
+	if err := b.anotar("ArchivarCorreo"); err != nil {
+		return nil, err
+	}
+	b.mu.Lock()
+	b.archivadosUIDs = append(b.archivadosUIDs, uids...)
+	b.mu.Unlock()
+	porUID := map[int]remote.CorreoResumen{}
+	for _, correo := range b.correoLista {
+		porUID[correo.UID] = correo
+	}
+	var archivados []remote.CorreoResumen
+	for _, uid := range uids {
+		correo := porUID[uid]
+		correo.UID = uid
+		archivados = append(archivados, correo)
+	}
+	return archivados, nil
 }
 func (b *brazoMentira) ContarActualizaciones(ctx context.Context) ([]string, error) {
 	return b.paquetes, b.anotar("ContarActualizaciones")
@@ -402,8 +434,10 @@ func TestProcesadoresErrorDelBrazo(t *testing.T) {
 	}
 }
 
-// Correo y actualizaciones contados por la mentira fijan
-// su parte y avisan con los números exactos de las manos.
+// Correo contado por la mentira fija su parte en silencio
+// (fallo de Esequiel, 2026-12-16: el conteo horario es para
+// conocimiento de Igor, no anuncio cada hora); las
+// actualizaciones sí avisan con los números de la mano.
 func TestProcesarCorreoYActualizacionesConMentira(t *testing.T) {
 	brazo := &brazoMentira{
 		buzones: []remote.BuzonCorreo{
@@ -431,8 +465,8 @@ func TestProcesarCorreoYActualizacionesConMentira(t *testing.T) {
 			actualizaciones = a.Detalle
 		}
 	}
-	if correo != "314 correos en los buzones (hoy 40, sin leer 144)" {
-		t.Fatalf("detalle correo = %q", correo)
+	if correo != "" {
+		t.Fatalf("el conteo de correo anunció %q; debe refrescar en silencio", correo)
 	}
 	if actualizaciones != "3 paquetes pendientes en la Legion" {
 		t.Fatalf("detalle actualizaciones = %q", actualizaciones)

@@ -3,6 +3,7 @@ package remote
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -38,6 +39,18 @@ var buzonesCasa = map[string]bool{
 
 const loteMaximoCorreo = 50
 
+// ErrCorreoSinEfecto marca el fallo ANTES del verbo: el
+// transporte pre-efecto (mailbox status de UIDVALIDITY, el
+// fetch que revisa el lote) cayó y el buzón no se tocó.
+// Solo esos sitios envuelven con el centinela; UIDVALIDITY
+// cambiada, el rechazo definitivo del lote, el error del
+// propio verbo (ambiguo: pudo aplicar) y la verificación
+// post-verbo NO lo llevan. Quien aprueba puede restaurar
+// la propuesta solo ante este centinela (2026-12-15: el
+// mailbox status fuera de la allowlist sudo de la Legion
+// quemaba la aprobación sin haber marcado nada).
+var ErrCorreoSinEfecto = errors.New("sin efecto: el verbo de correo no se ejecutó")
+
 // CorreoResumen es un correo visto por la mano de listar.
 type CorreoResumen struct {
 	UID     int    `json:"uid"`
@@ -53,6 +66,9 @@ type CorreoResumen struct {
 	// dominio no concuerda (regla 2026-12-14, phishing.go).
 	Phishing bool   `json:"phishing,omitempty"`
 	Motivo   string `json:"motivo,omitempty"`
+	// Marca es la marca reclamada sin concordancia
+	// (robinhood, paypal...), vacía si no hay phishing.
+	Marca string `json:"marca,omitempty"`
 }
 
 // CorreoLeido es un correo abierto por la mano de leer.
@@ -205,12 +221,25 @@ func cp1252AUTF8(datos []byte) string {
 	return string(runas)
 }
 
+var reEncodedWordB = regexp.MustCompile(`(?i)(=\?[^?]+\?B\?)([A-Za-z0-9+/=]+)(\?=)`)
+
 func decodificarCabecera(s string) string {
 	// Bytes crudos no UTF-8 (latin-1/cp1252 sin encoded-word)
 	// se convierten antes: salían como UTF-8 inválido.
 	if !utf8.ValidString(s) {
 		s = cp1252AUTF8([]byte(s))
 	}
+	// Encoded-word con relleno base64 de más (campo
+	// 2026-12-15: «====»): se normaliza el relleno antes
+	// de decodificar; sin esto el asunto salía crudo.
+	s = reEncodedWordB.ReplaceAllStringFunc(s, func(m string) string {
+		partes := reEncodedWordB.FindStringSubmatch(m)
+		carga := strings.TrimRight(partes[2], "=")
+		for len(carga)%4 != 0 {
+			carga += "="
+		}
+		return partes[1] + carga + partes[3]
+	})
 	dec := &mime.WordDecoder{CharsetReader: func(charset string, entrada io.Reader) (io.Reader, error) {
 		datos, err := io.ReadAll(entrada)
 		if err != nil {
@@ -243,7 +272,7 @@ func resumenDe(campos map[string]string) CorreoResumen {
 	if dominio == "" {
 		dominio = dominioDeFrom(de)
 	}
-	motivo := detectarPhishing(de, dominio, decodificarCabecera(campos["hdr.subject"]))
+	motivo, marca := detectarPhishingMarca(de, dominio, decodificarCabecera(campos["hdr.subject"]))
 	return CorreoResumen{
 		UID:      uid,
 		De:       de,
@@ -254,7 +283,53 @@ func resumenDe(campos map[string]string) CorreoResumen {
 		GUID:     campos["guid"],
 		Phishing: motivo != "",
 		Motivo:   motivo,
+		Marca:    marca,
 	}
+}
+
+// uidsDeBusqueda lee la salida de doveadm search: una
+// línea por correo, «guid uid» en el poste real (el guid
+// del buzón, 32 hex) — el fixture viejo inventó uid solo
+// y la mano nació rota en campo (2026-12-15). Se acepta
+// también uid solo; cualquier otra forma, o uid
+// duplicado, es ilegible declarado.
+func uidsDeBusqueda(salida string) ([]int, error) {
+	var uids []int
+	vistos := map[int]bool{}
+	for _, linea := range strings.Split(salida, "\n") {
+		campos := strings.Fields(linea)
+		if len(campos) == 0 {
+			continue
+		}
+		textoUID := campos[0]
+		if len(campos) == 2 {
+			if !esGUIDBuzon(campos[0]) {
+				return nil, fmt.Errorf("la búsqueda de uids devolvió algo ilegible o duplicado: %q", linea)
+			}
+			textoUID = campos[1]
+		} else if len(campos) != 1 {
+			return nil, fmt.Errorf("la búsqueda de uids devolvió algo ilegible o duplicado: %q", linea)
+		}
+		uid, err := strconv.Atoi(textoUID)
+		if err != nil || uid <= 0 || vistos[uid] {
+			return nil, fmt.Errorf("la búsqueda de uids devolvió algo ilegible o duplicado: %q", linea)
+		}
+		vistos[uid] = true
+		uids = append(uids, uid)
+	}
+	return uids, nil
+}
+
+func esGUIDBuzon(s string) bool {
+	if len(s) != 32 {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f' || r >= 'A' && r <= 'F') {
+			return false
+		}
+	}
+	return true
 }
 
 // ListarCorreo lista los correos más recientes de la
@@ -280,15 +355,9 @@ func (b *Brazo) ListarCorreo(ctx context.Context, buzon string, limite int) ([]C
 	if err != nil {
 		return nil, fmt.Errorf("la mano de listar correo no pudo en la Legion: %w", err)
 	}
-	var uids []int
-	vistos := map[int]bool{}
-	for _, linea := range strings.Fields(salida) {
-		uid, err := strconv.Atoi(linea)
-		if err != nil || uid <= 0 || vistos[uid] {
-			return nil, fmt.Errorf("la búsqueda de uids devolvió algo ilegible o duplicado: %q", linea)
-		}
-		vistos[uid] = true
-		uids = append(uids, uid)
+	uids, err := uidsDeBusqueda(salida)
+	if err != nil {
+		return nil, err
 	}
 	sort.Sort(sort.Reverse(sort.IntSlice(uids)))
 	if len(uids) > limite {
@@ -546,7 +615,11 @@ func (b *Brazo) revisarLote(ctx context.Context, buzon, uidsTexto string, uids [
 	salida, err := b.ejecutar(ctx, doveadm(buzon,
 		`fetch "uid guid hdr.from hdr.subject date.received flags" mailbox INBOX uid `+uidsTexto))
 	if err != nil {
-		return nil, fmt.Errorf("no pude revisar el lote en la Legion: %w", err)
+		// Transporte pre-efecto: revisarLote solo corre
+		// antes del verbo. Los rechazos de abajo (smart-tag,
+		// lote incompleto/distinto) son definitivos y no
+		// llevan el centinela.
+		return nil, fmt.Errorf("%w: no pude revisar el lote en la Legion: %w", ErrCorreoSinEfecto, err)
 	}
 	var lista []CorreoResumen
 	for _, campos := range interpretarFetch(salida) {
@@ -591,7 +664,12 @@ type verboCorreo struct {
 }
 
 var reUidvalidity = regexp.MustCompile(`uidvalidity[=:]\s*(\d+)`)
-var reGUID = regexp.MustCompile(`^[A-Za-z0-9+/=_-]+$`)
+
+// reGUID: el GUID real de poste/maildir es
+// «1797361813.M21872P768294.mail.penabarro.com,S=32009,W=32459»
+// (campo 2026-12-16): puntos, comas y = son parte del
+// GUID y seguros en la orden; metacaracteres shell no.
+var reGUID = regexp.MustCompile(`^[A-Za-z0-9+/=_,.:-]+$`)
 
 // uidvalidityInbox lee la identidad de la bandeja: si cambia,
 // los uids dejan de nombrar los mismos correos.
@@ -618,7 +696,10 @@ func (b *Brazo) correoVerbo(ctx context.Context, verbo verboCorreo, buzon string
 	}
 	validezAntes, err := b.uidvalidityInbox(ctx, buzon)
 	if err != nil {
-		return nil, err
+		// Pre-efecto: se envuelve aquí, en el sitio de
+		// llamada, no dentro de uidvalidityInbox, que
+		// también corre post-verbo.
+		return nil, fmt.Errorf("%w: %w", ErrCorreoSinEfecto, err)
 	}
 	lista, err := b.revisarLote(ctx, buzon, uidsTexto, uids)
 	if err != nil {
@@ -638,7 +719,7 @@ func (b *Brazo) correoVerbo(ctx context.Context, verbo verboCorreo, buzon string
 	// la misma que se revisó (alta 29).
 	validezAhora, err := b.uidvalidityInbox(ctx, buzon)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", ErrCorreoSinEfecto, err)
 	}
 	if validezAhora != validezAntes {
 		return nil, fmt.Errorf("UIDVALIDITY de %s cambió (%s → %s): los uids ya no nombran los mismos correos, no se toca", buzon, validezAntes, validezAhora)
@@ -715,13 +796,9 @@ func (b *Brazo) verificarArchivado(ctx context.Context, buzon, uidsTexto string,
 		if err != nil {
 			return nil, err
 		}
-		var uidsArchive []int
-		for _, campo := range strings.Fields(encontrado) {
-			uid, err := strconv.Atoi(campo)
-			if err != nil || uid <= 0 {
-				return nil, fmt.Errorf("la búsqueda en Archive devolvió algo ilegible: %q", campo)
-			}
-			uidsArchive = append(uidsArchive, uid)
+		uidsArchive, err := uidsDeBusqueda(encontrado)
+		if err != nil {
+			return nil, err
 		}
 		if len(uidsArchive) != 1 {
 			return nil, fmt.Errorf("uid %d (guid %s) consta %d veces en Archive, esperaba 1", r.UID, r.GUID, len(uidsArchive))

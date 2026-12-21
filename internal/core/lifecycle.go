@@ -174,7 +174,14 @@ func Arrancar(dirBase string) (*Igor, error) {
 				// del CSV y la deja en la ruta local que
 				// el contador come (contador_datos.go).
 				sincronizarDatosCorriente(ctx, brazo, cfgContador.CSV, log)
-				return contador.Leer(ctx, cfgContador)
+				// La ventana guardada por fallo de Esequiel
+				// manda sobre la del entorno, también en
+				// el aviso: nuevo ciclo, nuevo cálculo.
+				cfg := cfgContador
+				if ini, fin, ok := ventanaCicloGuardada(ctx, mem); ok {
+					cfg.Inicio, cfg.Fin = ini, fin
+				}
+				return contador.Leer(ctx, cfg)
 			}, 0)
 		log.Info("vigía del contador en pie: %s", cfgContador.Bin)
 	}
@@ -216,6 +223,13 @@ func Arrancar(dirBase string) (*Igor, error) {
 	// y espera el fallo; la libreta es REMITENTES.md.
 	ig.wg.Add(1)
 	go func() { defer ig.wg.Done(); ig.Coordinador.VigilarCorreo(ctx, cfg.DirMemoria()) }()
+
+	// El parte de correo de las 8:30 (fallo 2026-12-15):
+	// cada mañana, por el difusor/outbox de siempre, el
+	// resumen medular con lo importante. Una vez al día,
+	// America/Chicago, sin duplicar al reiniciar.
+	ig.wg.Add(1)
+	go func() { defer ig.wg.Done(); ig.Coordinador.VigilarParteCorreo830(ctx) }()
 
 	if cauce != nil {
 		ig.wg.Add(1)

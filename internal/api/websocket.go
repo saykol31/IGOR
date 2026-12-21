@@ -196,31 +196,47 @@ func (s *Servidor) servirEventos(r *http.Request, conn net.Conn, lector *bufio.R
 				return
 			}
 		default:
-			pendientes, err := s.difusor.PendientesPara(identidadDe(r), desde)
-			if err != nil {
-				if !enviarError("la reposición de eventos falló", err) {
-					return
-				}
-				break
-			}
-			for _, ev := range pendientes {
-				if ev.ID > hastaRepuesto {
-					hastaRepuesto = ev.ID
-				}
-				b, merr := json.Marshal(ev)
-				if merr != nil {
-					if !enviarError("un evento repuesto no se pudo serializar", merr) {
+			// Drenar todos los lotes en esta conexión: cada
+			// llamada repone hasta mil, pero la marca no debe
+			// necesitar una reconexión por lote para avanzar
+			// (inundación de acuses, 2026-12-16). Cada evento
+			// repuesto viaja marcado como tal.
+			for {
+				pendientes, err := s.difusor.PendientesPara(identidadDe(r), desde)
+				if err != nil {
+					if !enviarError("la reposición de eventos falló", err) {
 						return
 					}
-					continue
+					break
 				}
-				select {
-				case salida <- tramaWS{op: 0x1, datos: b}:
-				case <-done:
-					return
-				case <-salidaMuerta:
-					return
+				for _, ev := range pendientes {
+					ev.Repuesto = true
+					if ev.ID > hastaRepuesto {
+						hastaRepuesto = ev.ID
+					}
+					b, merr := json.Marshal(ev)
+					if merr != nil {
+						if !enviarError("un evento repuesto no se pudo serializar", merr) {
+							return
+						}
+						continue
+					}
+					select {
+					case salida <- tramaWS{op: 0x1, datos: b}:
+					case <-done:
+						return
+					case <-salidaMuerta:
+						return
+					}
 				}
+				if len(pendientes) == 0 {
+					break
+				}
+				ultimo := pendientes[len(pendientes)-1].ID
+				if ultimo <= desde {
+					break
+				}
+				desde = ultimo
 			}
 		}
 	}

@@ -88,13 +88,13 @@ func rutaRealAproximada(pet Peticion, texto, minusculas string) string {
 	if _, esDeOjos := respuestaDeOjos(pet, texto, minusculas); esDeOjos {
 		return "reflejo-medular"
 	}
-	if strings.Contains(minusculas, "correo") &&
-		(strings.Contains(minusculas, "parte diario") ||
-			strings.Contains(minusculas, "remitente") ||
-			strings.Contains(minusculas, "asunto") ||
-			strings.Contains(minusculas, "lista") ||
-			strings.Contains(minusculas, "últimos") ||
-			strings.Contains(minusculas, "ultimos")) {
+	if pideMarcarCorreo(minusculas) {
+		return "puerta-autorizacion"
+	}
+	if pideParteDiarioCorreo(minusculas) {
+		return "reflejo-medular"
+	}
+	if _, busca := busquedaCorreoRemitente(minusculas); busca {
 		return "reflejo-medular"
 	}
 	if _, ok := servicioNombrado(minusculas); ok && !esPreguntaDeDato(minusculas) {

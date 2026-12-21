@@ -237,7 +237,7 @@
         "servicioNombrado"
       ],
       "termino": "veredicto",
-      "huella": "ca171bbb01b3f8cbf5898cf62f9a96a610b4c3cca6bfe913c43329e91d5bd341"
+      "huella": "fe9f883e846b7fbc64f26e5464d01693b71412b20fde40f11255a52e5e4cb777"
     },
     {
       "nombre": "degradacion_sin_cerebro",
@@ -250,7 +250,7 @@
         "Sin cerebro, informe básico"
       ],
       "termino": "básico",
-      "huella": "3d9adcf4720c7239175074cb2b74e731588fd7b880fd8b3379840d87bb2227af"
+      "huella": "9bdf1b44b033457b6b071b1dedb5ff15bcaae52d38be1e08ca4c3638bf742fbc"
     },
     {
       "nombre": "instantaneas",
@@ -360,7 +360,7 @@
         "ImportarMD"
       ],
       "termino": "contextual",
-      "huella": "5ac3a280c8a0b2a105f46c7719739a487d09324eafa3145a9c3008fc0088310c"
+      "huella": "eb34959111df686a8767a8cbbacf0aadae94bd67ea6f54ce4d27011a09a69778"
     },
     {
       "nombre": "parte_vigente_de_fotos",
@@ -375,7 +375,7 @@
         "preguntaDeFotos"
       ],
       "termino": "parte vigente",
-      "huella": "1d9816c7e47196b4a5748daa15e8a4d3837f13f759dfb9cfa379f88a63e2f5a1"
+      "huella": "9efd828403b46a18c4aa5c52c7160d5014d3596b36e82eb67dbed34cb74fc5e2"
     },
     {
       "nombre": "la_ley_del_libro",
@@ -403,7 +403,7 @@
         "clasificarCenso"
       ],
       "termino": "vigía de la red",
-      "huella": "a3b719fe211398131d43f7999ad2f1769779050bedca1d1460765dafb52e1041"
+      "huella": "30dacb8e1f21fba5e7fe1a472909a6c9da7e60ba3975dcfca6c7ed990963b7e9"
     },
     {
       "nombre": "notas_de_igor",
@@ -420,7 +420,7 @@
         "AnotarNota"
       ],
       "termino": "cuaderno",
-      "huella": "75e73a07e82d660ee2f9b5f83b3aee37d1baa37a0378d24357e2d39f59e52b19"
+      "huella": "fa45eda30ed43f420be3df4e1f3a2d0302feee04d88a897530d69f25965c8016"
     },
     {
       "nombre": "ejecucion_de_planes",
@@ -475,14 +475,17 @@
         "internal/core/lease.go",
         "internal/core/coordinator.go",
         "internal/memory/conversations.go",
-        "internal/memory/memory.go"
+        "internal/memory/memory.go",
+        "internal/core/historia_hora.go"
       ],
       "simbolos": [
         "asegurarCerebro",
-        "AnotarMensajeConEpoca"
+        "AnotarMensajeConEpoca",
+        "estamparHoraHistoria",
+        "limpiarEstampaHistoriaRespuesta"
       ],
       "termino": "cercado",
-      "huella": "d66007b312d88c2d1819594fc57305748cd2207ffd5d7d99b9dfe4f4f1b37b39"
+      "huella": "355eafe04c30ee11a8ee4ae8b33f6b82f5499f08011a67b047022186131f2844"
     },
     {
       "nombre": "ejecucion_del_ingreso",
@@ -506,13 +509,15 @@
       "pagina": "canal_de_eventos.md",
       "archivos": [
         "internal/api/websocket.go",
-        "cmd/puente/igor.go"
+        "cmd/puente/igor.go",
+        "cmd/puente/troceo_waku.go"
       ],
       "simbolos": [
-        "leerMensaje"
+        "leerMensaje",
+        "enviarTroceado"
       ],
       "termino": "máscara",
-      "huella": "e32f9e42a9fe7b17bd040a21b7be8e3172d398ea60be88104c2c41cfed9dae15"
+      "huella": "33fb43c2f179d9d4c76a7219eb8b1f2732216c12a74cb2d32c236e6a39e58cfc"
     },
     {
       "nombre": "llaves_de_la_api",
@@ -564,7 +569,7 @@
       ],
       "termino": "multimedia",
       "tipo": "sistema",
-      "huella": "0e3f5f52b46d34413314d5cdeb33eaf87a763a017c0d4a9f1dae461d26d643df"
+      "huella": "c7b308e95dbabbcd587bd964723bab0becf40eef8967232c0b06c4a0f08ac13d"
     },
     {
       "nombre": "indice_sobrio",
@@ -613,7 +618,7 @@
       "archivos": [
         "knowledge/parte_de_consumo.md"
       ],
-      "huella": "f6dc7feae27bc1a2f05348423aae2a9f9cbae4824bb6d893df319b1ec5f78354"
+      "huella": "600ec623b438789cb8fdba8ad4680cb70a9802483b9bd3fdf32be2b5d94294d5"
     },
     {
       "nombre": "cerebro_primitivo",
@@ -650,7 +655,7 @@
         "juzgarPartes"
       ],
       "termino": "vigía de partes",
-      "huella": "55ce7dd8db2c8cd956fecaa0f8bd7d8c8c499c2909793927536a3b1fe4c74839"
+      "huella": "9e7cd82f1944c54bd2f350d55543394da7c685db1c23c84c79f061e82c9e8b99"
     },
     {
       "nombre": "remoto.correo",
@@ -665,7 +670,7 @@
         "interpretarCorreo"
       ],
       "termino": "remoto.correo",
-      "huella": "8efa5cf15e550ea0dc31bbc2c3a1678b7a0b0f17c09579fc0a738296d31f98d6"
+      "huella": "e225984762c7ac3a54710e1b841f98eb6cf84e6f2b9e1c928a2ffdad442b0679"
     },
     {
       "nombre": "parte_de_correo",
@@ -680,7 +685,7 @@
         "preguntaDeCorreo"
       ],
       "termino": "parte vigente del correo",
-      "huella": "3063fda7fe6aa4bce665f9ad5680f9b56b84c44827153233cb54182f843cc18d"
+      "huella": "908f09dded14a5fea99ead3339e942b293df22e44d18fe90c9354edad68e11f3"
     },
     {
       "nombre": "vigia_de_correo",
@@ -697,7 +702,7 @@
         "ContarRemitentes"
       ],
       "termino": "vigía del correo",
-      "huella": "a6c3cdbe630f9f4e9c1eec1d619e23c40a7f13488ba8dfe376e1ad537e65942e"
+      "huella": "1edde8ad0dcb8c37ee0aa89c9eb1cf434d1407828c77b7ba4a36b37ccb583779"
     },
     {
       "nombre": "salida_de_qbittorrent",
@@ -712,7 +717,7 @@
         "respuestaDeTunel"
       ],
       "termino": "sale por el túnel Proton",
-      "huella": "d6c377bea50c6cadd13f26881b48d4736d647f45503b2e042de9efbe344c069b"
+      "huella": "0ab850ceddc82ac3d3ae02b89ae96103638b6ec3224b427a8b4a7ca9eb5ca75d"
     },
     {
       "nombre": "parte_de_actualizaciones",
@@ -730,7 +735,7 @@
         "preguntaDeActualizaciones"
       ],
       "termino": "solo contar, nunca upgrade",
-      "huella": "fafaa7f8d96b3d1e4dbf7554d5e7cbb1bfb5e6c65371aa96800ad2a7702885c4"
+      "huella": "f210a761c768d4766745eb09cbb6b2ec78aa0d80dc68f5681068b616c886d898"
     },
     {
       "nombre": "captura_de_hechos",
@@ -745,7 +750,7 @@
         "capturarDictado"
       ],
       "termino": "suena a hecho de la casa",
-      "huella": "3ec1ea3a3cafcb90e5e0b897223ab2a3b5e44e68cab43ced115075f72ac543c7"
+      "huella": "a94f4ac8015c1b4f4c9a81ca33dc1a5bf8e2280aa9d4b45988803dc6822feee2"
     },
     {
       "nombre": "remoto.correo_listar",
@@ -759,7 +764,7 @@
         "remoto.correo_listar"
       ],
       "termino": "remoto.correo",
-      "huella": "8efa5cf15e550ea0dc31bbc2c3a1678b7a0b0f17c09579fc0a738296d31f98d6"
+      "huella": "e225984762c7ac3a54710e1b841f98eb6cf84e6f2b9e1c928a2ffdad442b0679"
     },
     {
       "nombre": "remoto.correo_leer",
@@ -773,7 +778,7 @@
         "remoto.correo_leer"
       ],
       "termino": "remoto.correo",
-      "huella": "8efa5cf15e550ea0dc31bbc2c3a1678b7a0b0f17c09579fc0a738296d31f98d6"
+      "huella": "e225984762c7ac3a54710e1b841f98eb6cf84e6f2b9e1c928a2ffdad442b0679"
     },
     {
       "nombre": "remoto.correo_marcar",
@@ -787,7 +792,7 @@
         "remoto.correo_marcar"
       ],
       "termino": "remoto.correo",
-      "huella": "8efa5cf15e550ea0dc31bbc2c3a1678b7a0b0f17c09579fc0a738296d31f98d6"
+      "huella": "e225984762c7ac3a54710e1b841f98eb6cf84e6f2b9e1c928a2ffdad442b0679"
     },
     {
       "nombre": "remoto.correo_archivar",
@@ -801,7 +806,7 @@
         "remoto.correo_archivar"
       ],
       "termino": "remoto.correo",
-      "huella": "8efa5cf15e550ea0dc31bbc2c3a1678b7a0b0f17c09579fc0a738296d31f98d6"
+      "huella": "e225984762c7ac3a54710e1b841f98eb6cf84e6f2b9e1c928a2ffdad442b0679"
     },
     {
       "nombre": "plano_siete_capas",

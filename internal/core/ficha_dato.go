@@ -146,7 +146,7 @@ func (c *Coordinador) fichaDeParte(ctx context.Context, pet Peticion, minusculas
 	case preguntaDeConsumo(minusculas):
 		if p, err := c.estadoDeConsumo(ctx); err == nil && p != "" {
 			_, f, _ := estado("consumo")
-			return "parte vigente del consumo", p, f, true
+			return "parte vigente del consumo", respuestaConsumo(minusculas, p), f, true
 		}
 	case preguntaDeTunel(minusculas):
 		return "sonda del túnel qBittorrent", c.respuestaDeTunel(ctx), time.Now(), true
@@ -190,6 +190,16 @@ func esCopiaCruda(resp, contenido string) bool {
 // (respuesta, true) si interceptó; (\"\", false) si la
 // pregunta sigue por el camino de siempre.
 func (c *Coordinador) rutaFichaDato(ctx context.Context, pet Peticion, convID int64, texto, minusculas string) (string, bool) {
+	// El resumen/parte de correo es mano en vivo, no ficha
+	// vieja expresada por el motor (fallo 2026-12-15).
+	if pideParteDiarioCorreo(minusculas) {
+		return "", false
+	}
+	// Búsqueda por remitente: mano en vivo, nunca la
+	// ficha del conteo expresada por el motor.
+	if _, busca := busquedaCorreoRemitente(minusculas); busca {
+		return "", false
+	}
 	clase, confianza, hayMini := brain.ClasificarIntencionMini(texto)
 	if !hayMini || confianza < confianzaMinimaRuta {
 		return "", false

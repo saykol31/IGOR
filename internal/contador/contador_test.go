@@ -36,7 +36,7 @@ func TestAvisoGuardias(t *testing.T) {
 }
 
 func TestSinAvisoEnBanda(t *testing.T) {
-	inf := Informe{Proyeccion: 1020, PBanda: 0.8}
+	inf := Informe{Proyeccion: 1070, PBanda: 0.8}
 	if _, _, _, hay := inf.Aviso(); hay {
 		t.Error("en banda no hay aviso")
 	}

@@ -12,6 +12,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"igor/internal/utilidades"
 )
@@ -82,12 +83,26 @@ func presentarseYEnviar(cli *cliente, par, peticion, mensaje string) error {
 		return fmt.Errorf("abriendo el chat con el par: %w", err)
 	}
 	if mensaje != "" {
-		if err := cli.llamarRPC("wakuext_sendChatMessage", []any{map[string]any{"chatId": par, "text": mensaje, "contentType": 1}}); err != nil {
+		if err := enviarTroceado(mensaje, func(parte string) error {
+			return cli.llamarRPC("wakuext_sendChatMessage", []any{map[string]any{"chatId": par, "text": parte, "contentType": 1}})
+		}); err != nil {
 			return fmt.Errorf("enviando el mensaje: %w", err)
 		}
 		fmt.Println("puente: mensaje enviado a", corto(par))
 	}
 	return nil
+}
+
+// esParAutorizado es la puerta de identidad de la costura: solo
+// el par señalado habla con Igor. Comparación exacta salvo
+// mayúsculas del hex; vacío nunca pasa. El rechazo se registra
+// (2026-12-16: el «Hola» de Ezekiel se descartó en silencio
+// porque el par aún era otra cuenta, y pareció que Igor no
+// respondía).
+func esParAutorizado(de, par string) bool {
+	de = strings.TrimSpace(de)
+	par = strings.TrimSpace(par)
+	return de != "" && par != "" && strings.EqualFold(de, par)
 }
 
 // consumirSenales escucha las señales tras el login hasta que el canal
@@ -102,7 +117,7 @@ func presentarseYEnviar(cli *cliente, par, peticion, mensaje string) error {
 // rebanada 2 los intentos ni siquiera corrieron — la terminal que
 // escuchaba no llevaba -par y la condición lo exigía — y el silencio
 // lo disfrazó de fallo de la aceptación.
-func consumirSenales(senales *conexionSenales, cli *cliente, par string, aceptar bool, costura *costuraIgor) {
+func consumirSenales(senales *conexionSenales, cli *cliente, par, propia string, aceptar bool, costura *costuraIgor) {
 	aceptado := false
 	intentos := 0
 	for crudo := range senales.mensajes {
@@ -125,10 +140,14 @@ func consumirSenales(senales *conexionSenales, cli *cliente, par string, aceptar
 				// La costura: lo que el par autorizado escribe se le
 				// pasa a Igor como petición; su acuse y su respuesta
 				// vuelven solos por el WebSocket de Igor.
-				if costura != nil && par != "" && m.De == par && m.ContentType == 1 && m.Texto != "" {
-					costura.preguntar(m.Texto)
+				if costura != nil && m.ContentType == 1 && m.Texto != "" {
+					if esParAutorizado(m.De, par) {
+						costura.preguntar(m.Texto)
+					} else if !esParAutorizado(m.De, propia) {
+						fmt.Println("puente: mensaje de", corto(m.De), "no pasa a Igor: no es el par autorizado")
+					}
 				}
-				if aceptar && !aceptado && intentos < 6 && esPeticionContacto(m) && m.De != "" && (par == "" || m.De == par) {
+				if aceptar && !aceptado && intentos < 6 && esPeticionContacto(m) && m.De != "" && (par == "" || esParAutorizado(m.De, par)) {
 					intentos++
 					if err := cli.llamarRPC("wakuext_acceptContactRequest", []any{map[string]any{"id": m.ID, "contactId": m.De}}); err == nil {
 						aceptado = true

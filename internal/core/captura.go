@@ -45,6 +45,26 @@ func hechoDictado(texto string) bool {
 	if strings.ContainsAny(recortado, "?¿") {
 		return false
 	}
+	// El dictado no pone signos: un interrogativo al
+	// frente es pregunta aunque venga sin «?» (campo
+	// 2026-12-20: «Cuál es el promedio…» se propuso
+	// guardar como hecho).
+	// «Dime cuál…» también es pregunta (campo 2026-12-20).
+	bajo := strings.ToLower(recortado)
+	for _, arranque := range []string{"dime ", "diga ", "cuéntame ", "cuentame "} {
+		bajo = strings.TrimPrefix(bajo, arranque)
+	}
+	primeraPalabra := strings.Fields(bajo)[0]
+	switch strings.Trim(primeraPalabra, "¿¡") {
+	case "cuál", "cual", "cuáles", "cuánto", "cuanto", "cuánta", "cuántos",
+		"cómo", "como", "qué", "que", "quién", "quien", "cuándo", "cuando",
+		"dónde", "donde":
+		return false
+	}
+	if strings.HasPrefix(strings.ToLower(recortado), "por qué ") ||
+		strings.HasPrefix(strings.ToLower(recortado), "por que ") {
+		return false
+	}
 	primera := []rune(recortado)[0]
 	if !unicode.IsUpper(primera) {
 		return false

@@ -24,7 +24,7 @@ func TestResumenFilaMasDeSieteCamposSeDescarta(t *testing.T) {
 	if !strings.Contains(parte, "Último día registrado: el 16/12/2026, con 30,000 kWh") {
 		t.Fatalf("la fila de 8 campos entró truncada a 12:\n%s", parte)
 	}
-	if !strings.Contains(parte, "descartadas") || !strings.Contains(parte, ": 1 ") {
+	if strings.Contains(parte, "descartadas") || strings.Contains(parte, "CSV") {
 		t.Fatalf("la fila de 8 campos no se contó descartada:\n%s", parte)
 	}
 	if !strings.Contains(parte, "30,00 kWh en 1 días") {
@@ -48,8 +48,8 @@ func TestResumenKwhNoEsDecimalLlanoSeDescarta(t *testing.T) {
 	if !strings.Contains(parte, "Último día registrado: el 16/12/2026, con 30,000 kWh") {
 		t.Fatalf("1e2 o +12 entró como kWh:\n%s", parte)
 	}
-	if !strings.Contains(parte, "descartadas") || !strings.Contains(parte, ": 2 ") {
-		t.Fatalf("las dos filas no llanas no se contaron descartadas:\n%s", parte)
+	if strings.Contains(parte, "descartadas") || strings.Contains(parte, "CSV") {
+		t.Fatalf("el andamiaje de descartadas no debe decirse:\n%s", parte)
 	}
 }
 

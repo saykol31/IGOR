@@ -19,7 +19,8 @@ el parte envejece, esperando el fallo.
 Lee la cuenta de remoto.correo — total, hoy y sin leer
 por buzón — y fija el texto del parte en la tabla de
 estados, clave «correo», con su fecha. El informe
-también entra en la memoria y sale por el difusor.
+también entra en la memoria, en silencio: el conteo
+es para conocimiento de Igor, no se anuncia al chat.
 
 ## Qué devuelve
 El parte tal cual, por la ruta medular, sin pasar por
@@ -84,3 +85,11 @@ Actualización 2026-12-15: el núcleo conoce el brazo por la interfaz BrazoCasa 
 > 2026-12-15 (bajas familia 2, substrings): las rutas y la clasificación casan por palabra entera o frase, no por subcadena — «llamada» no es llama, «tipo» no es ip, «credencial» no es red, «andaluz» no es luz, «cuidado» no es uid, «no autorizo» no autoriza, «borrador/apagado» no ordenan, «excelente pregunta» no aprueba ni enunciar la ley corrige, «## No importantes» no clasifica; phishing mira también parte local, etiquetas del dominio, homoglyphs y asunto con contexto; la lista prohibida se lee por segmentos shell, no por subcadena.
 
 > 2026-12-15 (bajas familia 3, reloj/zona/contratos/parseo): los sellos llevan desplazamiento de zona, «hoy» del correo se parsea y se convierte a la zona local, el atraso de la instantánea no se redondea, los recortes son por runas sin partir UTF-8, los contratos llevan versión y validan fecha real, rango y cotas, la basura JSON tras el cierre rechaza, el campo nuevo del recolector ya no rompe la lectura del parte, el nombre de parte exige calendario real y el contador solo acepta campos exactos y kWh decimal llano.
+
+> 2026-12-15 (resumen de correo y parte 8:30): «resumen del correo» e importantes van a la mano medular en vivo —cuenta exacta, fecha America/Chicago, importante sin leer aunque sea de ayer, phishing marcado— y si la mano falla se declara, sin caer al motor ni dar números de memoria. Cada mañana 8:30 America/Chicago el parte sale una vez por el difusor/outbox, con estado anti-duplicado y línea base el día de la instalación.
+
+> 2026-12-16 (conteo horario silencioso, fallo de Esequiel): el refresco horario del correo fija el parte vigente sin anunciar «Correo contado» al chat; es para que Igor esté actualizado cuando le pregunten. Lo que sí se dice: el parte de las 8:30 y la respuesta a la pregunta.
+
+> 2026-12-16 (búsqueda por remitente, fallo de campo Killough): «¿tengo correo de la Killough?» es búsqueda por remitente con la mano en vivo, antes que el conteo, la ficha-dato y la revisión; el conteo ya no la secuestra ni se entrega la ficha del parte en su lugar. El RAA no premia números exactos de una respuesta que no contesta la pregunta: sin evidencia de la búsqueda, cuarentena.
+
+> 2026-12-16 (bloqueo Robinhood, fallo de Esequiel): en cada refresco horario, antes de contar, todo correo del INBOX que reclame la marca robinhood con dominio discordante se auto-archiva sin aprobación caso a caso (internal/core/correo_robinhood.go). Archivar, nunca borrar; otra marca phishing no entra sin fallo propio; smart-tag intocable y robinhood.com jamás se toca.

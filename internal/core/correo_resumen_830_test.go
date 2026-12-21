@@ -75,13 +75,29 @@ func TestParteDiarioResumenDeterminista(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, esperado := range []string{
+	// Fallo de Esequiel, 2026-12-20: la cabecera con fecha
+	// y hora es para consumo interno del motor (historia
+	// estampada y línea «Ahora»), no se dice en el chat.
+	for _, prohibido := range []string{
 		"Parte de correo de ezekiel",
 		"America/Chicago",
+		"cuenta exacta de la mano",
+		"uid ",
+	} {
+		if strings.Contains(parte, prohibido) {
+			t.Errorf("el parte no debe decir la cabecera interna %q:\n%s", prohibido, parte)
+		}
+	}
+	if !strings.HasPrefix(parte, "total 351, hoy 37, sin leer 181") {
+		t.Errorf("el parte debe abrir con la cuenta, sin cabecera:\n%s", parte)
+	}
+	for _, esperado := range []string{
 		"total 351, hoy 37, sin leer 181",
 		"Lo importante",
-		"Reunión mañana",
-		"Documento listo", // importante sin leer de ayer: en el parte de la mañana no se pierde
+		"- escuela@parentsquare.com · Reunión mañana",
+		"- banco@email.schwab.com · Documento listo", // importante sin leer de ayer: en el parte de la mañana no se pierde
+		"- tienda@ejemplo.com · Oferta",
+		"- PHISHING Banco <aviso@malo.example> · Verifica tu cuenta",
 		"PHISHING",
 		"1 de ruido conocido",
 	} {
@@ -138,8 +154,7 @@ func TestProximaParteCorreo830ZonaYDST(t *testing.T) {
 }
 
 // Fallo 2026-12-16: noreply@propel.app es la comida EBT;
-// importante destacado en el parte, sin hacerlo intocable
-// como smart-tag.
+// importante destacado en el parte, sin hacerlo intocable.
 func TestPropelImportanteDestacadoNoIntocable(t *testing.T) {
 	dir := t.TempDir()
 	libreta := "## Importantes destacados\n- propel.app — noreply@propel.app, la comida EBT\n\n## Ruido\n- my.pizzahut.com\n"
@@ -152,8 +167,5 @@ func TestPropelImportanteDestacadoNoIntocable(t *testing.T) {
 	}
 	if !importantes["propel.app"] || ruido["propel.app"] {
 		t.Fatalf("propel.app debe ser importante y no ruido: imp=%v ruido=%v", importantes, ruido)
-	}
-	if esSmartTag("propel.app") {
-		t.Fatal("propel.app no es intocable: solo smart-tag lo es")
 	}
 }

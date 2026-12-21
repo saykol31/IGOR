@@ -304,6 +304,22 @@ func (c *Coordinador) responder(ctx context.Context, pet Peticion, convID int64,
 	if respuesta, atendido := c.rutaMarcarCorreo(ctx, pet, minusculas); atendido {
 		return respuesta, nil
 	}
+	// Qué dice un remitente (fallo de Esequiel,
+	// 2026-12-20): resume solo su correo más reciente, con
+	// el cuerpo cercado como dato; nunca literal. Si el
+	// término no casa con un remitente y la pregunta no
+	// nombró el correo, no secuestra la frase.
+	if termino, pide := pideResumenCorreoRemitente(minusculas); pide {
+		if respuesta, atendido := c.rutaResumenCorreoRemitente(ctx, termino, pet.Quien, resumenCorreoExplicito(minusculas)); atendido {
+			return respuesta, nil
+		}
+	}
+	// Quiénes escribieron hoy (fallo de Esequiel,
+	// 2026-12-20): remitentes agrupados en vivo desde su
+	// buzón, antes de captura, ficha y motor.
+	if pideRemitentesCorreoHoy(minusculas) {
+		return c.respuestaRemitentesCorreoHoy(ctx, pet.Quien), nil
+	}
 	// La captura de hechos dictados: el dueño cuenta un
 	// hecho sin decir «anota» y la médula propone
 	// guardarlo; escribe solo con su «bien» (fallo del
@@ -330,6 +346,24 @@ func (c *Coordinador) responder(ctx context.Context, pet Peticion, convID int64,
 			return "No pude buscar el correo de «" + termino + "» con la mano: " + err.Error() + ". No te doy el parte del conteo en su lugar.", nil
 		}
 		return resp, nil
+	}
+	// Correo nuevo de hoy (fallo de Esequiel, 2026-12-20):
+	// cuenta en vivo y respuesta corta natural, antes de
+	// ficha, descerebrado y parte entero.
+	if pideCorreoNuevoHoy(minusculas) {
+		return c.respuestaCorreoNuevoHoy(ctx, pet.Quien), nil
+	}
+	// Correo sin leer (fallo de Esequiel, 2026-12-20):
+	// cuenta en vivo y respuesta corta natural, sin
+	// parte entero ni andamiaje interno.
+	if pideCorreoSinLeer(minusculas) {
+		return c.respuestaCorreoSinLeer(ctx, pet.Quien), nil
+	}
+	// Total de su buzón (fallo de Esequiel, 2026-12-20):
+	// cuenta en vivo solo ezekiel, no la suma de la casa
+	// desde la ficha vieja.
+	if pideCorreoTotal(minusculas) {
+		return c.respuestaCorreoTotal(ctx, pet.Quien), nil
 	}
 	// Rebanada 5 (2026-12-14): descerebrado honesto. Sin
 	// motor primario ni secundario, reflejo declarado con
@@ -733,7 +767,9 @@ func (c *Coordinador) pensarRespuestaObs(ctx context.Context, convID int64, text
 	// La estampa de la historia orienta al motor dentro de
 	// la ventana; si la imita en su respuesta, se retira
 	// antes de que salga al chat o se anote (2026-12-20).
-	return limpiarEstampaHistoriaRespuesta(resp.Texto), nil
+	// Igual el uid de correo: identificador interno, no
+	// se dice; se nombra remitente y asunto.
+	return limpiarUIDCorreoRespuesta(limpiarEstampaHistoriaRespuesta(resp.Texto)), nil
 }
 
 // FijarAvisador conecta el difusor (el flujo 2): las alertas

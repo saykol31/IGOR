@@ -46,14 +46,38 @@ func TestOrdenMarcarPreparaLoteSinMarcar(t *testing.T) {
 	if brazo.llamo("MarcarLeidoCorreo") {
 		t.Fatal("marcó sin aprobación")
 	}
-	for _, esperado := range []string{"lote", "50", "smart-tag", "apruebo"} {
+	// Derogación 2026-12-20: smart-tag ya no es intocable
+	// y una sola aprobación encadena las tandas: la
+	// propuesta nombra los 61 sin leer (60 + smart-tag),
+	// no un lote de 50 con resto fuera.
+	for _, esperado := range []string{"61", "smart-tag", "apruebo"} {
 		if !strings.Contains(strings.ToLower(resp), esperado) {
 			t.Errorf("a la propuesta le falta %q:\n%s", esperado, resp)
 		}
 	}
+	if strings.Contains(strings.ToLower(resp), " uid") {
+		t.Errorf("la propuesta hablada no debe decir uids internos:\n%s", resp)
+	}
+	// Fallo de Esequiel, 2026-12-20: el nombre interno del
+	// lote («lote-marcar-…») es un header de máquina y no
+	// se dice; queda guardado dentro de la propuesta.
+	if strings.Contains(resp, "lote-marcar-") || strings.Contains(resp, "Preparo el lote") {
+		t.Errorf("la propuesta hablada no debe decir el lote interno:\n%s", resp)
+	}
+	// Fallo de Esequiel, 2026-12-20: los sinónimos de
+	// aprobación (aprobar, aprobado, hazlo, sí, bien) son
+	// para consumo interno de Igor, para que entienda cómo
+	// habla él; no se recitan entre paréntesis en la
+	// propuesta. Se dice solo «apruebo».
+	if strings.Contains(resp, "(o aprobar") || strings.Contains(resp, "hazlo, sí, bien") {
+		t.Errorf("la propuesta hablada no debe recitar los sinónimos:\n%s", resp)
+	}
+	if !strings.Contains(resp, "Di «apruebo» en este canal para ejecutar y verificar, o «no marques» para descartarlo.") {
+		t.Errorf("la propuesta debe pedir solo «apruebo»:\n%s", resp)
+	}
 	guardada, _ := c.memoria.Estado(ctx, clavePropuestaMarcarCorreo)
-	if !strings.Contains(guardada, `"uids"`) || strings.Contains(guardada, ",5]") || strings.Contains(guardada, "[5,") {
-		t.Fatalf("propuesta guardada mal (smart-tag dentro?): %s", guardada)
+	if !strings.Contains(guardada, `"uids"`) || !(strings.Contains(guardada, ",5]") || strings.Contains(guardada, "[5,") || strings.Contains(guardada, ",5,")) {
+		t.Fatalf("propuesta guardada mal (smart-tag fuera?): %s", guardada)
 	}
 }
 
@@ -79,7 +103,7 @@ func TestAprobacionMarcarEjecutaYVerifica(t *testing.T) {
 	if !brazo.llamo("MarcarLeidoCorreo") {
 		t.Fatalf("con aprobación no ejecutó: %s", resp)
 	}
-	if !strings.Contains(resp, "3") || !strings.Contains(strings.ToLower(resp), "verific") {
+	if !strings.Contains(resp, "4") || !strings.Contains(strings.ToLower(resp), "verific") {
 		t.Fatalf("respuesta sin conteo/verificación: %s", resp)
 	}
 	// Una aprobación, una ejecución: repetir no re-marca.
@@ -142,7 +166,7 @@ func TestAprobacionSinEfectoRestauraPropuesta(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(resp, "Marcados leídos 3") {
+	if !strings.Contains(resp, "Marcados leídos 4") {
 		t.Fatalf("segundo apruebo no marcó/verificó: %s", resp)
 	}
 	// Tercero: ya consumida, no re-marca.
@@ -208,7 +232,7 @@ func TestSinonimosAprobacionMarcar(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !brazo.llamo("MarcarLeidoCorreo") || !strings.Contains(resp, "Marcados leídos 3") {
+			if !brazo.llamo("MarcarLeidoCorreo") || !strings.Contains(resp, "Marcados leídos 4") {
 				t.Fatalf("%q no aprobó el lote vivo: %s", palabra, resp)
 			}
 		})
@@ -259,7 +283,7 @@ func TestSinonimosOtroCanalYCaducadaNoMarcan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(resp, "Marcados leídos 3") {
+	if !strings.Contains(resp, "Marcados leídos 4") {
 		t.Fatalf("aprobar en su canal no marcó tras rechazos: %s", resp)
 	}
 
@@ -324,5 +348,57 @@ func TestBienConNotaMasRecienteNoApruebaMarcar(t *testing.T) {
 	}
 	if !strings.Contains(resp, "Guardado") {
 		t.Fatalf("«bien» no confirmó la nota más reciente: %s", resp)
+	}
+}
+
+// Fallo de Esequiel, 2026-12-20: encadenar los lotes bajo
+// una sola aprobación. «Marca todos» prepara TODOS los sin
+// leer (smart-tag incluido, ley derogada) y un solo
+// «apruebo» ejecuta en tandas internas de 50 verificadas
+// hasta terminar, sin pedir aprobación por tanda.
+func TestAprobacionEncadenaTandasUnaSolaVez(t *testing.T) {
+	c, brazo := coordinadorMarcar(t, 120) // 120 + smart-tag = 121 sin leer
+	ctx := context.Background()
+	pet := Peticion{Canal: "api", Quien: QuienEsequiel}
+	resp, err := c.responder(ctx, pet, 0, "marca todos los correos como leidos")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(resp, "121") {
+		t.Fatalf("la propuesta no nombra todos los sin leer: %s", resp)
+	}
+	resp, err = c.responder(ctx, pet, 0, "apruebo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(resp, "Marcados leídos 121") {
+		t.Fatalf("una aprobación no marcó todos: %s", resp)
+	}
+	if len(brazo.marcadosTandas) != 3 || brazo.marcadosTandas[0] != 50 || brazo.marcadosTandas[1] != 50 || brazo.marcadosTandas[2] != 21 {
+		t.Fatalf("tandas internas = %v; quiero [50 50 21]", brazo.marcadosTandas)
+	}
+}
+
+// Si una tanda encadenada falla a mitad, se declara el
+// parcial exacto: lo marcado y verificado no se finge
+// entero ni se pierde la cuenta.
+func TestEncadenadoFalloAMitadDeclaraParcial(t *testing.T) {
+	c, brazo := coordinadorMarcar(t, 120)
+	brazo.fallarMarcarDesde = 2
+	ctx := context.Background()
+	pet := Peticion{Canal: "api", Quien: QuienEsequiel}
+	if _, err := c.responder(ctx, pet, 0, "marca todos los correos como leidos"); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := c.responder(ctx, pet, 0, "apruebo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(resp, "50 de 121") {
+		t.Fatalf("fallo a mitad sin parcial exacto: %s", resp)
+	}
+	guardada, _ := c.memoria.Estado(ctx, clavePropuestaMarcarCorreo)
+	if guardada != "" {
+		t.Fatalf("propuesta parcial restaurada entera: %s", guardada)
 	}
 }

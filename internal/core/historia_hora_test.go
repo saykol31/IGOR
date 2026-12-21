@@ -117,4 +117,7 @@ func TestPensarRespuestaNoMuestraEstampa(t *testing.T) {
 	if !strings.Contains(falso.sistema, "nunca las reproduzcas") {
 		t.Errorf("la ventana debe decir que la estampa no se reproduce:\n%s", falso.sistema)
 	}
+	if !strings.Contains(falso.sistema, "uid de correo") || !strings.Contains(falso.sistema, "remitente y asunto") {
+		t.Errorf("la ventana debe decir que el uid de correo es interno y se nombra remitente y asunto:\n%s", falso.sistema)
+	}
 }

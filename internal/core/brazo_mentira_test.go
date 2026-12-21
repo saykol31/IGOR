@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"path/filepath"
 	"strings"
@@ -37,13 +38,19 @@ type brazoMentira struct {
 	censoPor       map[string]contrato.CensoRed
 	datosCorriente []byte
 
-	buzones        []remote.BuzonCorreo
-	remitentes     map[string]int
-	correoLista    []remote.CorreoResumen
-	archivadosUIDs []int
-	correoLeido    remote.CorreoLeido
-	paquetes       []string
-	servicios      []contrato.Servicio
+	buzones           []remote.BuzonCorreo
+	remitentes        map[string]int
+	correoLista       []remote.CorreoResumen
+	archivadosUIDs    []int
+	marcadosTandas    []int
+	llamadasMarcar    int
+	fallarMarcarDesde int
+	correoLeido       remote.CorreoLeido
+	correoLeidoPor    map[int]remote.CorreoLeido
+	leidosUIDs        []int
+	errLeerPor        map[int]error
+	paquetes          []string
+	servicios         []contrato.Servicio
 
 	// recolector es el guion de RecolectorCorriendo: se
 	// consume en orden; agotado, la mano no corre.
@@ -142,11 +149,29 @@ func (b *brazoMentira) ListarCorreo(ctx context.Context, buzon string, limite in
 	return b.correoLista, b.anotar("ListarCorreo")
 }
 func (b *brazoMentira) LeerCorreo(ctx context.Context, buzon string, uid int) (remote.CorreoLeido, error) {
-	return b.correoLeido, b.anotar("LeerCorreo")
+	err := b.anotar("LeerCorreo")
+	b.mu.Lock()
+	b.leidosUIDs = append(b.leidosUIDs, uid)
+	b.mu.Unlock()
+	if err == nil {
+		err = b.errLeerPor[uid]
+	}
+	if leido, ok := b.correoLeidoPor[uid]; ok {
+		return leido, err
+	}
+	return b.correoLeido, err
 }
 func (b *brazoMentira) MarcarLeidoCorreo(ctx context.Context, buzon string, uids []int) ([]remote.CorreoResumen, error) {
 	if err := b.anotar("MarcarLeidoCorreo"); err != nil {
 		return nil, err
+	}
+	b.mu.Lock()
+	b.llamadasMarcar++
+	b.marcadosTandas = append(b.marcadosTandas, len(uids))
+	falla := b.fallarMarcarDesde > 0 && b.llamadasMarcar >= b.fallarMarcarDesde
+	b.mu.Unlock()
+	if falla {
+		return nil, fmt.Errorf("marcar leído falló en la Legion (simulado, tanda %d)", b.llamadasMarcar)
 	}
 	// Como la mano real: devuelve el lote verificado, leído.
 	porUID := map[int]remote.CorreoResumen{}

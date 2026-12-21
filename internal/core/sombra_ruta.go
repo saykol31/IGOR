@@ -91,7 +91,7 @@ func rutaRealAproximada(pet Peticion, texto, minusculas string) string {
 	if pideMarcarCorreo(minusculas) {
 		return "puerta-autorizacion"
 	}
-	if pideParteDiarioCorreo(minusculas) {
+	if pideParteDiarioCorreo(minusculas) || pideCorreoNuevoHoy(minusculas) || pideCorreoSinLeer(minusculas) || pideCorreoTotal(minusculas) || pideRemitentesCorreoHoy(minusculas) || esResumenCorreoRemitente(minusculas) {
 		return "reflejo-medular"
 	}
 	if _, busca := busquedaCorreoRemitente(minusculas); busca {

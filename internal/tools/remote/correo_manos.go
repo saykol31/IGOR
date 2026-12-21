@@ -25,8 +25,6 @@ import (
 // archivos Maildir a mano.
 //
 // Fronteras duras, en el código y no solo en el papel:
-//   - smart-tag.net es intocable: ningún lote que lo
-//     contenga se marca ni se archiva.
 //   - archivar y marcar exigen lote nombrado (uids);
 //     no hay «todo» ni comodines.
 //   - lote máximo 50; buzón de la lista de la casa.
@@ -609,16 +607,18 @@ func textoDeHTML(s string) string {
 }
 
 // revisarLote trae los remitentes del lote y aplica la
-// frontera: smart-tag.net intocable, lote completo o
-// nada. Devuelve los resúmenes para el registro.
+// frontera: lote completo o nada. (smart-tag.net dejó de
+// ser intocable por fallo de Esequiel, 2026-12-20: se
+// marca y se archiva como cualquier remitente.)
+// Devuelve los resúmenes para el registro.
 func (b *Brazo) revisarLote(ctx context.Context, buzon, uidsTexto string, uids []int) ([]CorreoResumen, error) {
 	salida, err := b.ejecutar(ctx, doveadm(buzon,
 		`fetch "uid guid hdr.from hdr.subject date.received flags" mailbox INBOX uid `+uidsTexto))
 	if err != nil {
 		// Transporte pre-efecto: revisarLote solo corre
-		// antes del verbo. Los rechazos de abajo (smart-tag,
-		// lote incompleto/distinto) son definitivos y no
-		// llevan el centinela.
+		// antes del verbo. Los rechazos de abajo (lote
+		// incompleto/distinto) son definitivos y no llevan
+		// el centinela.
 		return nil, fmt.Errorf("%w: no pude revisar el lote en la Legion: %w", ErrCorreoSinEfecto, err)
 	}
 	var lista []CorreoResumen
@@ -626,9 +626,6 @@ func (b *Brazo) revisarLote(ctx context.Context, buzon, uidsTexto string, uids [
 		r := resumenDe(campos)
 		if r.Dominio == "" {
 			return nil, fmt.Errorf("lote rechazado: uid %d sin remitente identificable, no se toca", r.UID)
-		}
-		if r.Dominio == "smart-tag.net" || strings.HasSuffix(r.Dominio, ".smart-tag.net") {
-			return nil, fmt.Errorf("lote rechazado: uid %d es de smart-tag.net, intocable", r.UID)
 		}
 		lista = append(lista, r)
 	}
@@ -649,8 +646,8 @@ func (b *Brazo) revisarLote(ctx context.Context, buzon, uidsTexto string, uids [
 }
 
 // verboCorreo parametriza la única vía de escritura:
-// validar, revisar el lote (smart-tag intocable) y solo
-// entonces ejecutar la orden del verbo.
+// validar, revisar el lote y solo entonces ejecutar la
+// orden del verbo.
 type verboCorreo struct {
 	error    string
 	preparar func(*Brazo, context.Context, string)
@@ -857,6 +854,10 @@ func (b *Brazo) ArchivarCorreo(ctx context.Context, buzon string, uids []int) ([
 }
 
 // textoListaCorreo dice la lista en líneas para el motor.
+// El uid viaja dentro porque sin él no se puede operar el
+// correo nombrado; es identificador interno y no se le
+// dice a Esequiel (fallo 2026-12-20): remitente y asunto
+// lo nombran, y la salida del motor se limpia del uid.
 func textoListaCorreo(lista []CorreoResumen) string {
 	if len(lista) == 0 {
 		return "La bandeja está vacía."

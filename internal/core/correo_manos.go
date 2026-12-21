@@ -202,13 +202,23 @@ func correoEsDeHoy(fecha string, ahora time.Time) bool {
 	return false
 }
 
+// Tope de importantes listados en el parte. El cuerpo no
+// se lee en el parte (corrección de Esequiel, 2026-12-20):
+// se nombra remitente y asunto, y el cuerpo solo se resume
+// cuando él pregunta qué dice un remitente concreto.
+const topeImportantesParte = 12
+
 // ParteDiarioCorreo compone el resumen del correo con
 // importancia según la libreta de Esequiel: cuenta exacta
 // de la mano, lo importante sin leer primero (aunque sea
 // de ayer: en el parte de las 8:30 no se pierde), otros
-// de hoy, ruido contado y phishing marcado. Números y
-// fecha salen de la mano y del reloj America/Chicago,
-// nunca del motor (fallo 2026-12-15).
+// de hoy, ruido contado y phishing marcado. Los números
+// salen de la mano, nunca del motor (fallo 2026-12-15).
+// Sin cabecera de fecha/hora en lo dicho (fallo de
+// Esequiel, 2026-12-20): esa estampa es para consumo
+// interno — el motor se orienta por la historia estampada
+// y su línea «Ahora», y la bitácora guarda cuándo se
+// compuso —, no se recita en el chat ni por voz.
 func (c *Coordinador) ParteDiarioCorreo(ctx context.Context, buzon, quien string) (string, error) {
 	// 1000+1 de centinela: si viene el 1001, la lista está
 	// truncada y los conteos de la muestra se declaran
@@ -271,18 +281,18 @@ func (c *Coordinador) ParteDiarioCorreo(ctx context.Context, buzon, quien string
 			motivoSinCuenta = "la sonda no trajo el buzón " + buzon
 			for _, cuentaBuzon := range cuentas {
 				if cuentaBuzon.Usuario == buzon {
-					cuenta = fmt.Sprintf("total %d, hoy %d, sin leer %d (cuenta exacta de la mano)",
+					cuenta = fmt.Sprintf("total %d, hoy %d, sin leer %d",
 						cuentaBuzon.Total, cuentaBuzon.Hoy, cuentaBuzon.SinLeer)
 				}
 			}
 		}
 	}
 	if cuenta == "" {
-		cuenta = fmt.Sprintf("%d sin leer en la muestra revisada (cuenta exacta no disponible: %s)", sinLeerMuestra, motivoSinCuenta)
+		cuenta = fmt.Sprintf("%d sin leer en la muestra revisada; no pude contar todo el buzón: %s", sinLeerMuestra, motivoSinCuenta)
 	}
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "Parte de correo de %s — %s America/Chicago.\n%s.\nHoy: %d importantes, %d otros, %d de ruido conocido. Phishing sin concordancia nombre-dominio: %d.\n",
-		buzon, ahora.Format("2006-01-02 15:04"), cuenta, impHoy, len(restoHoy), ruidoHoy, len(phishing))
+	fmt.Fprintf(&sb, "%s.\nHoy: %d importantes, %d otros, %d de ruido conocido. Phishing sin concordancia nombre-dominio: %d.\n",
+		cuenta, impHoy, len(restoHoy), ruidoHoy, len(phishing))
 	if truncado {
 		sb.WriteString("Lista truncada a los 1000 más recientes: los conteos por clase son de esa muestra y puede haber más fuera.\n")
 	}
@@ -303,19 +313,38 @@ func (c *Coordinador) ParteDiarioCorreo(ctx context.Context, buzon, quien string
 			sb.WriteString(formato(correo))
 		}
 	}
-	listar("Lo importante sin leer", impSinLeer, 12, func(correo remote.CorreoResumen) string {
-		return fmt.Sprintf("- uid %d · %s · %s (%s)\n", correo.UID, correo.De, correo.Asunto, correo.Fecha)
-	})
+	// Lo importante sin leer se nombra por remitente y
+	// asunto, sin cuerpo literal (corrección de Esequiel,
+	// 2026-12-20): el cuerpo solo se resume cuando él
+	// pregunta qué dice un remitente concreto. Phishing va
+	// marcado aparte y su cuerpo nunca se lee.
+	fmt.Fprintf(&sb, "Lo importante sin leer (%d):\n", len(impSinLeer))
+	if len(impSinLeer) == 0 {
+		sb.WriteString("- nada\n")
+	}
+	for i, correo := range impSinLeer {
+		if i >= topeImportantesParte {
+			fmt.Fprintf(&sb, "- y %d más, sin listar\n", len(impSinLeer)-topeImportantesParte)
+			break
+		}
+		// Sin uid en lo dicho (fallo de Esequiel,
+		// 2026-12-20): es identificador interno de las
+		// máquinas; se nombra remitente y asunto.
+		fmt.Fprintf(&sb, "- %s · %s\n", correo.De, correo.Asunto)
+	}
 	listar("Otros de hoy", restoHoy, 8, func(correo remote.CorreoResumen) string {
-		return fmt.Sprintf("- uid %d · %s · %s\n", correo.UID, correo.De, correo.Asunto)
+		return fmt.Sprintf("- %s · %s\n", correo.De, correo.Asunto)
 	})
 	if len(phishing) > 0 {
 		listar("PHISHING", phishing, 12, func(correo remote.CorreoResumen) string {
-			return fmt.Sprintf("- PHISHING uid %d · %s · %s (%s). No abrir enlaces; archivar solo con fallo por lote, nunca borrar.\n",
-				correo.UID, correo.De, correo.Asunto, correo.Motivo)
+			return fmt.Sprintf("- PHISHING %s · %s (%s). No abrir enlaces; archivar solo con fallo por lote, nunca borrar.\n",
+				correo.De, correo.Asunto, correo.Motivo)
 		})
 	}
 	parte := strings.TrimSpace(sb.String())
-	c.log.Evento("correo", "parte diario compuesto para "+buzon)
+	// La fecha/hora del parte queda dentro: bitácora e
+	// historia estampada orientan al motor sin recitarla.
+	c.log.Evento("correo", "parte diario compuesto para "+buzon+
+		" — "+ahora.Format("2006-01-02 15:04")+" America/Chicago")
 	return parte, nil
 }

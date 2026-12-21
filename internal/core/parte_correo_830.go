@@ -15,9 +15,12 @@ import (
 // pregunten. Una vez al día, America/Chicago; el estado
 // guarda el último día entregado para no duplicar al
 // reiniciar. Si Igor estaba caído a las 8:30, el parte
-// sale tarde ese día, declarado por su propia fecha; el
-// día de la instalación no sale retroactivo de noche:
-// la primera ronda fija la línea base.
+// se recupera esa mañana, pero con hora límite 12:00
+// (fallo de Esequiel, 2026-12-20): pasada la límite se
+// omite, se anota y el día queda marcado, para que el
+// parte de la mañana no salga de noche ni se arrastre.
+// El día de la instalación no sale retroactivo: la
+// primera ronda fija la línea base.
 
 const claveParteCorreo830 = "parte-correo-830"
 
@@ -39,6 +42,15 @@ func horaParteCorreo830(dia time.Time) time.Time {
 	zona := zonaCasa()
 	dia = dia.In(zona)
 	return time.Date(dia.Year(), dia.Month(), dia.Day(), 8, 30, 0, 0, zona)
+}
+
+// horaLimiteParteCorreo830 es el mediodía de la casa:
+// el parte de las 8:30 se recupera solo antes de las
+// 12:00 America/Chicago (fallo de Esequiel, 2026-12-20).
+func horaLimiteParteCorreo830(dia time.Time) time.Time {
+	zona := zonaCasa()
+	dia = dia.In(zona)
+	return time.Date(dia.Year(), dia.Month(), dia.Day(), 12, 0, 0, 0, zona)
 }
 
 // proximaParteCorreo830 es la próxima 8:30 de la casa
@@ -67,6 +79,16 @@ func (c *Coordinador) enviarParteCorreo830SiToca(ctx context.Context, ahora time
 		return false, nil
 	}
 	if est.Ultimo == hoy || ahora.Before(horaParteCorreo830(ahora)) {
+		return false, nil
+	}
+	if !ahora.Before(horaLimiteParteCorreo830(ahora)) {
+		// Pasó la hora límite: se omite y el día queda
+		// marcado; mañana a las 8:30 sale el suyo.
+		est.Ultimo = hoy
+		guardarEstado(c, ctx, claveParteCorreo830, est)
+		if c.log != nil {
+			c.log.Evento("correo", "parte de las 8:30 omitido por hora límite 12:00 del "+hoy)
+		}
 		return false, nil
 	}
 	parte, err := c.ParteDiarioCorreo(ctx, "ezekiel", QuienEsequiel)

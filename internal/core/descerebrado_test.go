@@ -130,14 +130,14 @@ func TestDescerebradoCorreoCadaGatillo(t *testing.T) {
 	} {
 		resp, ok := c.reflejoDescerebrado(ctx, Peticion{Canal: "api", Quien: QuienEsequiel}, texto, texto)
 		if !ok || !strings.Contains(resp, "mano de correo, parte diario") ||
-			!strings.Contains(resp, "Parte de correo de ezekiel") {
+			!strings.Contains(resp, "Lo importante sin leer") {
 			t.Errorf("%q: resp=%q ok=%v, quiero parte diario declarado", texto, resp, ok)
 		}
 	}
 	// Sin «correo» o sin gatillo no hay parte diario.
 	for _, texto := range []string{"lista eso", "correo"} {
 		resp, _ := c.reflejoDescerebrado(ctx, Peticion{}, texto, texto)
-		if strings.Contains(resp, "Parte de correo de ezekiel") {
+		if strings.Contains(resp, "Lo importante sin leer") {
 			t.Errorf("%q no debe traer el parte diario: %q", texto, resp)
 		}
 	}

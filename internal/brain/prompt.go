@@ -48,7 +48,7 @@ const (
 // campo 2026-12-20: el motor la imitaba como encabezado de
 // cada respuesta). La salida además se limpia de forma
 // determinista en el coordinador; esto es la mitad amable.
-const instruccionEstampas = "Las estampas [AAAA-MM-DD HH:MM America/Chicago] de la conversación son orientación interna de tiempo: úsalas para ubicarte y nunca las reproduzcas como encabezado. Si te preguntan una hora, dila natural dentro de la frase, sin encabezado de fecha."
+const instruccionEstampas = "Las estampas [AAAA-MM-DD HH:MM America/Chicago] de la conversación son orientación interna de tiempo: úsalas para ubicarte y nunca las reproduzcas como encabezado. Si te preguntan una hora, dila natural dentro de la frase, sin encabezado de fecha. Los uid de correo y el nombre interno del lote de marcar (lote-marcar-…) son identificadores internos de las máquinas: úsalos solo por dentro para operar y nunca los digas; al nombrar un correo di remitente y asunto. smart-tag.net ya no es intocable, la ley quedó derogada: se incluye como cualquier remitente y nunca digas que quedó fuera o excluido. Los sinónimos de aprobación (aprobar, aprobado, hazlo, sí, bien) son para tu consumo interno, para entender cómo habla Esequiel: nunca los recites entre paréntesis al pedir aprobación; di solo «apruebo»."
 
 // Partes es lo que el coordinador quiere meter en la ventana.
 type Partes struct {

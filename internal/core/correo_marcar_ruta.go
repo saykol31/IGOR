@@ -15,9 +15,16 @@ import (
 // «marca todos los correos como leidos» caía al motor, que
 // inventó que excedía su gobierno. La mano
 // remoto.correo_marcar existía; faltaba la ruta medular:
-// preparar lote nombrado (≤50, smart-tag fuera), pedir la
-// aprobación de Esequiel en el mismo canal y solo entonces
-// ejecutar y verificar. Sin aprobación no se marca nada.
+// preparar la propuesta, pedir la aprobación de Esequiel
+// en el mismo canal y solo entonces ejecutar y verificar.
+// Sin aprobación no se marca nada.
+//
+// Fallo de Esequiel, 2026-12-20: la ley de smart-tag
+// intocable queda derogada — se incluye como cualquier
+// remitente — y los lotes se encadenan bajo una sola
+// aprobación: la propuesta nombra TODOS los sin leer y un
+// solo «apruebo» ejecuta en tandas internas de 50 (el tope
+// de la mano) verificadas hasta terminar.
 
 const clavePropuestaMarcarCorreo = "propuesta-marcar-correo"
 
@@ -25,13 +32,11 @@ const caducidadPropuestaMarcar = 30 * time.Minute
 const topeLoteMarcar = 50
 
 type propuestaMarcarCorreo struct {
-	Lote      string `json:"lote"`
-	Buzon     string `json:"buzon"`
-	UIDs      []int  `json:"uids"`
-	Excluidos int    `json:"excluidos_smart_tag"`
-	Restantes int    `json:"restantes"`
-	Canal     string `json:"canal"`
-	Fecha     string `json:"fecha"`
+	Lote  string `json:"lote"`
+	Buzon string `json:"buzon"`
+	UIDs  []int  `json:"uids"`
+	Canal string `json:"canal"`
+	Fecha string `json:"fecha"`
 }
 
 // pideMarcarCorreo reconoce la orden de marcar leído, no
@@ -44,10 +49,6 @@ func pideMarcarCorreo(minusculas string) bool {
 		return false
 	}
 	return contienePalabra(minusculas, "correo", "correos", "buzón", "buzon", "todos", "todas")
-}
-
-func esSmartTag(dominio string) bool {
-	return dominio == "smart-tag.net" || strings.HasSuffix(dominio, ".smart-tag.net")
 }
 
 // rutaMarcarCorreo se queda con la orden y con la
@@ -93,32 +94,21 @@ func (c *Coordinador) rutaMarcarCorreo(ctx context.Context, pet Peticion, minusc
 	soloHoy := contienePalabra(minusculas, "hoy")
 	ahora := time.Now().In(zonaCasa())
 	var uids []int
-	excluidos, restantes := 0, 0
 	for _, correo := range lista {
 		if correo.Leido || (soloHoy && !correoEsDeHoy(correo.Fecha, ahora)) {
-			continue
-		}
-		if esSmartTag(correo.Dominio) {
-			excluidos++
-			continue
-		}
-		if len(uids) >= topeLoteMarcar {
-			restantes++
 			continue
 		}
 		uids = append(uids, correo.UID)
 	}
 	if len(uids) == 0 {
-		return fmt.Sprintf("No hay correos sin leer para marcar (%d de smart-tag intocables excluidos). No marco nada.", excluidos), true
+		return "No hay correos sin leer para marcar. No marco nada.", true
 	}
 	propuesta := propuestaMarcarCorreo{
-		Lote:      "lote-marcar-" + ahora.Format("20060102-150405"),
-		Buzon:     "ezekiel",
-		UIDs:      uids,
-		Excluidos: excluidos,
-		Restantes: restantes,
-		Canal:     pet.Canal,
-		Fecha:     time.Now().UTC().Format(time.RFC3339),
+		Lote:  "lote-marcar-" + ahora.Format("20060102-150405"),
+		Buzon: "ezekiel",
+		UIDs:  uids,
+		Canal: pet.Canal,
+		Fecha: time.Now().UTC().Format(time.RFC3339),
 	}
 	datos, err := json.Marshal(propuesta)
 	if err != nil {
@@ -131,14 +121,18 @@ func (c *Coordinador) rutaMarcarCorreo(ctx context.Context, pet Peticion, minusc
 	if soloHoy {
 		alcance = "de hoy sin leer"
 	}
-	extra := ""
-	if restantes > 0 {
-		extra = fmt.Sprintf(" Quedan %d más fuera del lote (tope %d); se preparan en otro lote si lo ordenas.", restantes, topeLoteMarcar)
-	}
-	return fmt.Sprintf("Preparo el lote %s: %d correos %s de ezekiel, uids %v. "+
-		"Excluidos %d de smart-tag.net, intocables.%s "+
-		"No he marcado nada. Di «apruebo» (o aprobar, aprobado, hazlo, sí, bien) en este canal para ejecutar y verificar, o «no marques» para descartarlo.",
-		propuesta.Lote, len(uids), alcance, uids, excluidos, extra), true
+	// Sin uids ni nombre interno del lote en lo dicho
+	// (fallos de Esequiel, 2026-12-20): quedan guardados
+	// dentro; los sinónimos de aprobación (aprobar,
+	// aprobado, hazlo, sí, bien) también son consumo
+	// interno —Igor entiende cómo habla él— y no se
+	// recitan entre paréntesis: se dice solo «apruebo».
+	// en la propuesta interna; a Esequiel se le dice el
+	// conteo, sin header de máquina. Smart-tag va incluido
+	// (ley derogada ese día) y se dice, para que conste.
+	return fmt.Sprintf("Preparo %d correos %s para marcar como leídos, incluidos los de smart-tag.net. "+
+		"No he marcado nada. Di «apruebo» en este canal para ejecutar y verificar, o «no marques» para descartarlo.",
+		len(uids), alcance), true
 }
 
 // notaMasRecienteQueLote dice si hay propuesta de nota viva
@@ -192,7 +186,7 @@ func (c *Coordinador) resolverPropuestaMarcar(ctx context.Context, pet Peticion,
 	}
 	if !apruebo {
 		_ = c.memoria.FijarEstado(ctx, clavePropuestaMarcarCorreo, "")
-		return fmt.Sprintf("Descartado el lote %s; no marqué nada.", propuesta.Lote), true
+		return "Descartado; no marqué nada.", true
 	}
 	if pet.Quien != QuienEsequiel {
 		return "Solo Esequiel aprueba marcar correos. No marco nada.", true
@@ -202,40 +196,60 @@ func (c *Coordinador) resolverPropuestaMarcar(ctx context.Context, pet Peticion,
 	// aborta sin ejecutar: aprobar dos veces el mismo lote
 	// sería peor que no marcar.
 	if err := c.memoria.FijarEstado(ctx, clavePropuestaMarcarCorreo, ""); err != nil {
-		return fmt.Sprintf("No pude consumir la propuesta del lote %s (%s); no marco nada. Repite «apruebo» si sigue valiendo.",
-			propuesta.Lote, err.Error()), true
+		return fmt.Sprintf("No pude consumir la propuesta (%s); no marco nada. Repite «apruebo» si sigue valiendo.",
+			err.Error()), true
 	}
-	autorizacion := fmt.Sprintf("aprobación de Esequiel en canal %s para el lote %s (%d uids, smart-tag excluido)",
-		pet.Canal, propuesta.Lote, len(propuesta.UIDs))
-	marcados, err := c.MarcarLeidoManos(ctx, propuesta.Buzon, propuesta.UIDs, pet.Quien, autorizacion)
-	if err != nil {
-		if errors.Is(err, remote.ErrCorreoSinEfecto) {
-			// Fallo antes del verbo: el buzón no se tocó y
-			// la aprobación no se quema. Se restaura la
-			// propuesta exacta (misma fecha, la caducidad
-			// no se renueva) solo si el estado sigue vacío:
-			// si otra propuesta ocupó el sitio, no se pisa.
-			actual, errEstado := c.memoria.Estado(ctx, clavePropuestaMarcarCorreo)
-			if errEstado == nil && actual == "" {
-				if errRestaurar := c.memoria.FijarEstado(ctx, clavePropuestaMarcarCorreo, guardada); errRestaurar == nil {
-					return fmt.Sprintf("No se marcó nada del lote %s: %s. La propuesta sigue viva tal cual; di «apruebo» de nuevo para reintentarlo o «no marques» para descartarla.",
-						propuesta.Lote, err.Error()), true
+	// Encadenado (fallo 2026-12-20): una sola aprobación
+	// ejecuta todas las tandas internas de 50, cada una
+	// verificada por la mano, hasta terminar. Si una tanda
+	// falla a mitad, se declara el parcial exacto.
+	total := len(propuesta.UIDs)
+	marcadosTotal := 0
+	for inicio := 0; inicio < total; inicio += topeLoteMarcar {
+		fin := inicio + topeLoteMarcar
+		if fin > total {
+			fin = total
+		}
+		tanda := propuesta.UIDs[inicio:fin]
+		autorizacion := fmt.Sprintf("aprobación de Esequiel en canal %s para el lote %s (%d correos, tanda %d-%d, smart-tag incluido)",
+			pet.Canal, propuesta.Lote, total, inicio+1, fin)
+		marcados, err := c.MarcarLeidoManos(ctx, propuesta.Buzon, tanda, pet.Quien, autorizacion)
+		if err != nil {
+			if marcadosTotal == 0 && errors.Is(err, remote.ErrCorreoSinEfecto) {
+				// Fallo antes del verbo en la primera tanda:
+				// el buzón no se tocó y la aprobación no se
+				// quema. Se restaura la propuesta exacta
+				// (misma fecha, la caducidad no se renueva)
+				// solo si el estado sigue vacío: si otra
+				// propuesta ocupó el sitio, no se pisa.
+				actual, errEstado := c.memoria.Estado(ctx, clavePropuestaMarcarCorreo)
+				if errEstado == nil && actual == "" {
+					if errRestaurar := c.memoria.FijarEstado(ctx, clavePropuestaMarcarCorreo, guardada); errRestaurar == nil {
+						return fmt.Sprintf("No se marcó nada: %s. La propuesta sigue viva tal cual; di «apruebo» de nuevo para reintentarlo o «no marques» para descartarla.",
+							err.Error()), true
+					}
 				}
+				return fmt.Sprintf("No se marcó nada: %s. No pude restaurar la propuesta; repite la orden si quieres reintentarlo.",
+					err.Error()), true
 			}
-			return fmt.Sprintf("No se marcó nada del lote %s: %s. No pude restaurar la propuesta; repite la orden si quieres reintentarlo.",
-				propuesta.Lote, err.Error()), true
+			if marcadosTotal > 0 {
+				return fmt.Sprintf("Marqué %d de %d correos y verificado; la tanda siguiente falló: %s. La propuesta quedó consumida; repite la orden si quieres marcar el resto.",
+					marcadosTotal, total, err.Error()), true
+			}
+			return fmt.Sprintf("No se marcó: %s. La propuesta quedó consumida; repite la orden si quieres reintentarlo.",
+				err.Error()), true
 		}
-		return fmt.Sprintf("El lote %s no se marcó: %s. La propuesta quedó consumida; repite la orden si quieres reintentarlo.",
-			propuesta.Lote, err.Error()), true
-	}
-	for _, correo := range marcados {
-		if !correo.Leido {
-			return fmt.Sprintf("Marqué el lote %s pero la verificación no cerró: uid %d sigue sin leer.", propuesta.Lote, correo.UID), true
+		for _, correo := range marcados {
+			if !correo.Leido {
+				return fmt.Sprintf("Marqué %d de %d, pero la verificación no cerró: el correo de %s, asunto %q, sigue sin leer.",
+					marcadosTotal, total, correo.De, correo.Asunto), true
+			}
 		}
+		if len(marcados) != len(tanda) {
+			return fmt.Sprintf("Marqué %d de %d, pero la verificación contó %d de %d en una tanda.",
+				marcadosTotal, total, len(marcados), len(tanda)), true
+		}
+		marcadosTotal += len(marcados)
 	}
-	if len(marcados) != len(propuesta.UIDs) {
-		return fmt.Sprintf("Marqué el lote %s pero la verificación contó %d de %d.", propuesta.Lote, len(marcados), len(propuesta.UIDs)), true
-	}
-	return fmt.Sprintf("Marcados leídos %d correos del lote %s y verificado con la mano (\\Seen en los %d). Smart-tag quedó fuera.",
-		len(marcados), propuesta.Lote, len(marcados)), true
+	return fmt.Sprintf("Marcados leídos %d correos y verificado.", marcadosTotal), true
 }

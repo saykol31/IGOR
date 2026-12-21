@@ -129,7 +129,11 @@ func TestRevisaCorreoNoSecuestraRevisionCasa(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !brazo.llamo("ListarCorreo") || !strings.Contains(resp, "Parte de correo") {
+	// Fallo de Esequiel, 2026-12-20: pedir los remitentes
+	// de hoy ya no trae el parte entero; trae los
+	// remitentes de hoy agrupados. Sigue siendo del
+	// correo, no de la revisión de la casa.
+	if !brazo.llamo("ListarCorreo") || resp != "Hoy te escribieron: Avisos te envió 1 correo." {
 		t.Fatalf("«revisa el correo… remitentes» es del correo, no de la revisión de la casa: %q", resp)
 	}
 	// La revisión de la casa legítima sigue siendo suya.
@@ -138,7 +142,7 @@ func TestRevisaCorreoNoSecuestraRevisionCasa(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(resp, "Parte de correo") {
+	if strings.Contains(resp, "Lo importante sin leer") {
 		t.Fatalf("«revisa la casa» no es del correo: %q", resp)
 	}
 }

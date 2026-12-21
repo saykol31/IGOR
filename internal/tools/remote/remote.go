@@ -129,7 +129,7 @@ func (b *Brazo) Registrar(r *tools.Registro) {
 	// sin enviar, sin desuscribir: esas manos no existen.
 	r.DebeRegistrar(tools.HerramientaFunc{
 		NombreH:      "remoto.correo_listar",
-		DescripcionH: "Lista los correos recientes de un buzón de poste: uid, remitente, asunto, fecha y si está leído. Argumentos: buzon (opcional), limite (opcional).",
+		DescripcionH: "Lista los correos recientes de un buzón de poste: uid interno (no se dice), remitente, asunto, fecha y si está leído. Argumentos: buzon (opcional), limite (opcional).",
 		PermisoH:     tools.PermisoLectura,
 		ArgumentosH:  []tools.ArgumentoSpec{{Nombre: "buzon", Tipo: tools.ArgTexto, Opcional: true}, {Nombre: "limite", Tipo: tools.ArgEntero, Opcional: true}},
 		Funcion: func(ctx context.Context, args tools.Argumentos) (tools.Resultado, error) {
@@ -161,7 +161,7 @@ func (b *Brazo) Registrar(r *tools.Registro) {
 	})
 	r.DebeRegistrar(tools.HerramientaFunc{
 		NombreH:      "remoto.correo_marcar",
-		DescripcionH: "Marca leído un lote nombrado de uids (texto separado por comas). Solo Esequiel o Muse con delegación y fallo por lote citado en autorizacion. smart-tag.net intocable.",
+		DescripcionH: "Marca leído un lote nombrado de uids (texto separado por comas). Solo Esequiel o Muse con delegación y fallo por lote citado en autorizacion. smart-tag.net incluido (ley derogada 2026-12-20).",
 		PermisoH:     tools.PermisoEscritura,
 		ArgumentosH:  []tools.ArgumentoSpec{{Nombre: "uids", Tipo: tools.ArgTexto}, {Nombre: "autorizacion", Tipo: tools.ArgTexto}, {Nombre: "buzon", Tipo: tools.ArgTexto, Opcional: true}},
 		Funcion: func(ctx context.Context, args tools.Argumentos) (tools.Resultado, error) {
@@ -186,7 +186,7 @@ func (b *Brazo) Registrar(r *tools.Registro) {
 	})
 	r.DebeRegistrar(tools.HerramientaFunc{
 		NombreH:      "remoto.correo_archivar",
-		DescripcionH: "Archiva un lote nombrado de uids (texto separado por comas) a la carpeta Archive. Solo Esequiel o Muse con delegación y fallo por lote citado en autorizacion. Nunca borra. smart-tag.net intocable.",
+		DescripcionH: "Archiva un lote nombrado de uids (texto separado por comas) a la carpeta Archive. Solo Esequiel o Muse con delegación y fallo por lote citado en autorizacion. Nunca borra. smart-tag.net incluido (ley derogada 2026-12-20).",
 		PermisoH:     tools.PermisoEscritura,
 		ArgumentosH:  []tools.ArgumentoSpec{{Nombre: "uids", Tipo: tools.ArgTexto}, {Nombre: "autorizacion", Tipo: tools.ArgTexto}, {Nombre: "buzon", Tipo: tools.ArgTexto, Opcional: true}},
 		Funcion: func(ctx context.Context, args tools.Argumentos) (tools.Resultado, error) {

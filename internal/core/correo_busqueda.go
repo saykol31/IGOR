@@ -117,16 +117,14 @@ func (c *Coordinador) buscarCorreoRemitente(ctx context.Context, termino, quien 
 			fmt.Fprintf(&sb, "- y %d más, sin listar\n", len(encontrados)-12)
 			break
 		}
-		estado := "sin leer"
-		if correo.Leido {
-			estado = "leído"
-		}
 		phishing := ""
 		if correo.Phishing {
 			phishing = " · PHISHING"
 		}
-		fmt.Fprintf(&sb, "- uid %d · %s · %s (%s, %s)%s\n",
-			correo.UID, correo.De, correo.Asunto, correo.Fecha, estado, phishing)
+		// Sin uid en lo dicho (fallo de Esequiel,
+		// 2026-12-20): identificador interno; remitente
+		// y asunto bastan para nombrar el correo.
+		fmt.Fprintf(&sb, "- %s · %s%s\n", correo.De, correo.Asunto, phishing)
 	}
 	return strings.TrimSpace(sb.String()), nil
 }

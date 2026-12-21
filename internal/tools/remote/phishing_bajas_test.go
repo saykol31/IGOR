@@ -146,7 +146,7 @@ func TestPhishingSondaAdversarial(t *testing.T) {
 		{`"Apple" <avisos@icloud.com>`, false},
 		{`"Amazon" <avisos@mail.amazon.co.uk>`, false},
 		{`"Syeda" <lattafa@luxamerica.net>`, false},
-		{`"Avisos" <amazon@smart-tag.net>`, false},
+		{`"Avisos" <amazon@smart-tag.net>`, true}, // derogación 2026-12-20: smart-tag ya no exime de phishing
 		{`"Robinhood" <avisos@robinhood.com.evil.example>`, true},
 		{`"Amazon" <paypal@amazon.com>`, true},
 		{`"𝐏𝐚𝐲𝐏𝐚𝐥" <x@evil.example>`, true},

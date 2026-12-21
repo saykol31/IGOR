@@ -49,9 +49,8 @@ sin desuscribir: esas manos no existen.
   importantes primero, ruido contado aparte.
 
 Van por doveadm dentro de poste en la Legion, por el
-brazo. Fronteras en el código: smart-tag.net intocable
-(ningún lote que lo contenga se marca ni se archiva),
-lote nombrado siempre, máximo 50, buzones de la casa,
+brazo. Fronteras en el código: lote nombrado siempre,
+máximo 50 por tanda de la mano, buzones de la casa,
 y archivar/marcar exigen el fallo por lote de Esequiel
 citado en la orden. Cada acción queda en bitácora y
 memoria.
@@ -64,7 +63,7 @@ Robinhood y envía otra gente. La mano de listar lo
 marca PHISHING con motivo, el parte diario lo pone
 primero aunque no sea de hoy, y solo se archiva por
 remoto.correo_archivar con fallo por lote. Nunca se
-borra. smart-tag.net intocable y nunca se marca.
+borra. Sin exención por dominio desde el 2026-12-20.
 Marcas y dominios que concuerdan viven en
 internal/tools/remote/phishing.go.
 
@@ -72,7 +71,7 @@ internal/tools/remote/phishing.go.
 Las manos listar/leer/marcar/archivar viven en
 correo_manos.go y se registran en el brazo;
 marcar y archivar exigen puerta de aprobación,
-nunca borrar y smart-tag intocable.
+nunca borrar. (smart-tag intocable hasta el 2026-12-20.)
 
 
 > 2026-12-15: rebanada utilidades — itoa a mano sustituido por strconv y guardas getenv/contiene unidas en internal/utilidades; conducta igual.
@@ -104,3 +103,5 @@ Nota 2026-12-15 (alta 29): marcar y archivar verifican su efecto re-leyendo —S
 > 2026-12-15 (arreglo UIDVALIDITY): la causa de que aprobar no marcara era la allowlist sudo del brazo igor en la Legion sin `doveadm mailbox status` (tenía fetch/search/flags/move/mailbox create); se añadió esa línea de solo lectura. Y si el transporte cae ANTES del verbo (status o fetch de revisión), el error lleva ErrCorreoSinEfecto y la propuesta aprobada se restaura exacta, sin renovar su caducidad: la aprobación no se quema sin haber tocado el buzón. UIDVALIDITY cambiada, rechazo del lote, error del verbo o de la verificación sí consumen la propuesta.
 
 > 2026-12-16 (sinónimos de aprobación): la puerta del lote acepta como mensaje entero apruebo, aprobar, aprobado, hazlo, sí y bien (fallo de Esequiel tras decir «Aprobar» y que cayera al motor). Solo con propuesta viva en el mismo canal; sin propuesta no secuestra el texto, otro canal y caducada no marcan, y un genérico (sí/bien/hazlo) con propuesta de nota más reciente en el canal confirma la nota, no el lote.
+
+> 2026-12-20 (derogación smart-tag y lotes encadenados, fallo de Esequiel): la ley de smart-tag.net intocable queda derogada — se marca y se archiva como cualquier remitente, pasa la regla anti-phishing sin exención y si reclama robinhood discordante entra al auto-archivo. «Marca todos los correos como leídos» prepara TODOS los sin leer (smart-tag incluido) y una sola aprobación ejecuta en tandas internas de 50 verificadas hasta terminar; si una tanda falla a mitad se declara el parcial exacto. El tope de 50 sigue dentro de la mano, no en la aprobación.

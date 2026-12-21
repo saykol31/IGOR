@@ -183,7 +183,7 @@
         "remoto.servicios"
       ],
       "termino": "tablero",
-      "huella": "bd79764dc3f766de5a28a30e26ec44de30b97af438a2c7fa1e42df317bc059ba"
+      "huella": "1a9d2a0d45259de4ce79496eafc118e1bedf79f02df386ac38fa61ca6894c744"
     },
     {
       "nombre": "remoto.instantaneas",
@@ -196,7 +196,7 @@
         "remoto.instantaneas"
       ],
       "termino": "atrasadas",
-      "huella": "bd79764dc3f766de5a28a30e26ec44de30b97af438a2c7fa1e42df317bc059ba"
+      "huella": "1a9d2a0d45259de4ce79496eafc118e1bedf79f02df386ac38fa61ca6894c744"
     },
     {
       "nombre": "remoto.leer_instantanea",
@@ -209,7 +209,7 @@
         "remoto.leer_instantanea"
       ],
       "termino": "ilegible",
-      "huella": "bd79764dc3f766de5a28a30e26ec44de30b97af438a2c7fa1e42df317bc059ba"
+      "huella": "1a9d2a0d45259de4ce79496eafc118e1bedf79f02df386ac38fa61ca6894c744"
     },
     {
       "nombre": "revision_de_la_casa",
@@ -237,7 +237,7 @@
         "servicioNombrado"
       ],
       "termino": "veredicto",
-      "huella": "fe9f883e846b7fbc64f26e5464d01693b71412b20fde40f11255a52e5e4cb777"
+      "huella": "654673d454fca71090b30b56751158c655177f80c88c1f85b0edc5dea97f7893"
     },
     {
       "nombre": "degradacion_sin_cerebro",
@@ -250,7 +250,7 @@
         "Sin cerebro, informe básico"
       ],
       "termino": "básico",
-      "huella": "9bdf1b44b033457b6b071b1dedb5ff15bcaae52d38be1e08ca4c3638bf742fbc"
+      "huella": "0dbf5b85a35952f538e78a35a09e66cb63f2fd3030e9cc23833e19762b23cf67"
     },
     {
       "nombre": "instantaneas",
@@ -375,7 +375,7 @@
         "preguntaDeFotos"
       ],
       "termino": "parte vigente",
-      "huella": "9efd828403b46a18c4aa5c52c7160d5014d3596b36e82eb67dbed34cb74fc5e2"
+      "huella": "f51803a2b51759a26519938b6a28a99b29fac33208758ce14f46b25128b8c97b"
     },
     {
       "nombre": "la_ley_del_libro",
@@ -420,7 +420,7 @@
         "AnotarNota"
       ],
       "termino": "cuaderno",
-      "huella": "fa45eda30ed43f420be3df4e1f3a2d0302feee04d88a897530d69f25965c8016"
+      "huella": "3b1103f97214482bc1554b9c5d33a8363ed275bd87b1296718d32a5291a2c47d"
     },
     {
       "nombre": "ejecucion_de_planes",
@@ -485,7 +485,7 @@
         "limpiarEstampaHistoriaRespuesta"
       ],
       "termino": "cercado",
-      "huella": "355eafe04c30ee11a8ee4ae8b33f6b82f5499f08011a67b047022186131f2844"
+      "huella": "857c536304e6e966946489153b23f4ab4db9f1e83e22049d53cca584942e8484"
     },
     {
       "nombre": "ejecucion_del_ingreso",
@@ -569,7 +569,7 @@
       ],
       "termino": "multimedia",
       "tipo": "sistema",
-      "huella": "c7b308e95dbabbcd587bd964723bab0becf40eef8967232c0b06c4a0f08ac13d"
+      "huella": "79d98a90fdc3e0d201d37b32addc5a5b3ebfe0df7e3942c78c4b040de3cc5f80"
     },
     {
       "nombre": "indice_sobrio",
@@ -670,7 +670,7 @@
         "interpretarCorreo"
       ],
       "termino": "remoto.correo",
-      "huella": "e225984762c7ac3a54710e1b841f98eb6cf84e6f2b9e1c928a2ffdad442b0679"
+      "huella": "4461c96885ef8e6c503f8d8bbc946bbfbec0a49c936ca9cad00aa7b2133c1082"
     },
     {
       "nombre": "parte_de_correo",
@@ -678,14 +678,24 @@
       "pagina": "parte_de_correo.md",
       "archivos": [
         "internal/core/correo.go",
-        "internal/core/coordinator.go"
+        "internal/core/coordinator.go",
+        "internal/core/correo_sin_uid.go",
+        "internal/core/correo_manos.go",
+        "internal/core/correo_resumen_remitente.go"
       ],
       "simbolos": [
         "ProcesarCorreo",
-        "preguntaDeCorreo"
+        "preguntaDeCorreo",
+        "pideCorreoSinLeer",
+        "respuestaCorreoSinLeer",
+        "pideRemitentesCorreoHoy",
+        "respuestaRemitentesCorreoHoy",
+        "limpiarUIDCorreoRespuesta",
+        "pideResumenCorreoRemitente",
+        "rutaResumenCorreoRemitente"
       ],
       "termino": "parte vigente del correo",
-      "huella": "908f09dded14a5fea99ead3339e942b293df22e44d18fe90c9354edad68e11f3"
+      "huella": "559bd636e203586e4d069412c6b20b2632f494621617fdc5496d5252ca491e38"
     },
     {
       "nombre": "vigia_de_correo",
@@ -717,7 +727,7 @@
         "respuestaDeTunel"
       ],
       "termino": "sale por el túnel Proton",
-      "huella": "0ab850ceddc82ac3d3ae02b89ae96103638b6ec3224b427a8b4a7ca9eb5ca75d"
+      "huella": "674267be92139ca271661d8cea5aacd18dfe8e36b981d7dbcb400055d465987a"
     },
     {
       "nombre": "parte_de_actualizaciones",
@@ -735,7 +745,7 @@
         "preguntaDeActualizaciones"
       ],
       "termino": "solo contar, nunca upgrade",
-      "huella": "f210a761c768d4766745eb09cbb6b2ec78aa0d80dc68f5681068b616c886d898"
+      "huella": "d7bc5815509531056b85859f67e3fa2e625772fceaaf45cb3e9d2ed70c4260e7"
     },
     {
       "nombre": "captura_de_hechos",
@@ -750,7 +760,7 @@
         "capturarDictado"
       ],
       "termino": "suena a hecho de la casa",
-      "huella": "a94f4ac8015c1b4f4c9a81ca33dc1a5bf8e2280aa9d4b45988803dc6822feee2"
+      "huella": "6394718b05719c5935286c580043f44ed0d1e040a2fd53b1282074df65dcb6f2"
     },
     {
       "nombre": "remoto.correo_listar",
@@ -764,7 +774,7 @@
         "remoto.correo_listar"
       ],
       "termino": "remoto.correo",
-      "huella": "e225984762c7ac3a54710e1b841f98eb6cf84e6f2b9e1c928a2ffdad442b0679"
+      "huella": "4461c96885ef8e6c503f8d8bbc946bbfbec0a49c936ca9cad00aa7b2133c1082"
     },
     {
       "nombre": "remoto.correo_leer",
@@ -778,7 +788,7 @@
         "remoto.correo_leer"
       ],
       "termino": "remoto.correo",
-      "huella": "e225984762c7ac3a54710e1b841f98eb6cf84e6f2b9e1c928a2ffdad442b0679"
+      "huella": "4461c96885ef8e6c503f8d8bbc946bbfbec0a49c936ca9cad00aa7b2133c1082"
     },
     {
       "nombre": "remoto.correo_marcar",
@@ -792,7 +802,7 @@
         "remoto.correo_marcar"
       ],
       "termino": "remoto.correo",
-      "huella": "e225984762c7ac3a54710e1b841f98eb6cf84e6f2b9e1c928a2ffdad442b0679"
+      "huella": "4461c96885ef8e6c503f8d8bbc946bbfbec0a49c936ca9cad00aa7b2133c1082"
     },
     {
       "nombre": "remoto.correo_archivar",
@@ -806,7 +816,7 @@
         "remoto.correo_archivar"
       ],
       "termino": "remoto.correo",
-      "huella": "e225984762c7ac3a54710e1b841f98eb6cf84e6f2b9e1c928a2ffdad442b0679"
+      "huella": "4461c96885ef8e6c503f8d8bbc946bbfbec0a49c936ca9cad00aa7b2133c1082"
     },
     {
       "nombre": "plano_siete_capas",

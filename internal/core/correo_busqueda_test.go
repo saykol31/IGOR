@@ -60,10 +60,13 @@ func TestBuscarCorreoRemitenteKillough(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, quiero := range []string{"1 correo", "killough", "uid 311", "Vales para pavo"} {
+	for _, quiero := range []string{"1 correo", "killough", "- KILLOUGH MIDDLE SCHOOL via ParentSquare <donotreply@parentsquare.com> · Vales para pavo"} {
 		if !strings.Contains(strings.ToLower(resp), strings.ToLower(quiero)) {
 			t.Errorf("respuesta sin %q:\n%s", quiero, resp)
 		}
+	}
+	if strings.Contains(strings.ToLower(resp), "uid") {
+		t.Errorf("el uid es identificador interno y no se dice:\n%s", resp)
 	}
 	if strings.Contains(resp, "smart-tag") || strings.Contains(resp, "parte vigente") {
 		t.Errorf("respuesta contaminada con otro remitente o la ficha del conteo:\n%s", resp)
@@ -99,7 +102,7 @@ func TestRAANoPremiaFichaRobadaKillough(t *testing.T) {
 	// premia por números del parte: sin evidencia dura de
 	// la búsqueda, cuarentena.
 	hechos = c.hechosDurosRAA(ctx, "Revisa si tengo align correo de la Killough",
-		"Sí: 1 correo de killough, uid 311.")
+		"Sí: 1 correo de killough: Vales para pavo.")
 	for _, h := range hechos {
 		if h.Tipo == behavior.HechoConfirmado {
 			t.Fatalf("RAA premió sin evidencia de la búsqueda: %+v", hechos)

@@ -92,7 +92,6 @@ func TestCorreoConEfectoORechazoNoLlevaCentinela(t *testing.T) {
 		verbos int
 	}{
 		{"uidvalidity cambiada", &guionSinEfecto{validez: []int{123, 124}, aplicarFlag: true}, 0},
-		{"rechazo smart-tag", &guionSinEfecto{validez: []int{123}, remitente: "bus@smart-tag.net", aplicarFlag: true}, 0},
 		{"flags add ambiguo", &guionSinEfecto{fallarEn: "flags", validez: []int{123}, aplicarFlag: true}, 1},
 		{"status post-verbo", &guionSinEfecto{fallarEn: "status3", validez: []int{123}, aplicarFlag: true}, 1},
 		{"fetch verificacion", &guionSinEfecto{fallarEn: "fetch2", validez: []int{123}, aplicarFlag: true}, 1},

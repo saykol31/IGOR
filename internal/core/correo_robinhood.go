@@ -17,18 +17,16 @@ import (
 // dominio discordante se archiva solo, sin aprobación
 // caso a caso. Archivar, nunca borrar: queda en Archive
 // por si hay que mirarlo. Otra marca phishing NO entra
-// aquí: cada marca pide su fallo. smart-tag.net sigue
-// intocable — ni siquiera se marca phishing, y la mano
-// de archivar rechaza cualquier lote que lo contenga.
+// aquí: cada marca pide su fallo. smart-tag.net ya no es
+// intocable (derogación de Esequiel, 2026-12-20): si
+// reclama robinhood con dominio discordante, entra como
+// cualquier otro.
 
 func esRobinhoodDiscordante(correo remote.CorreoResumen) bool {
 	if !correo.Phishing || correo.Marca != "robinhood" {
 		return false
 	}
 	dominio := strings.TrimSuffix(strings.ToLower(correo.Dominio), ".")
-	if dominio == "smart-tag.net" || strings.HasSuffix(dominio, ".smart-tag.net") {
-		return false
-	}
 	// Defensa en profundidad: robinhood.com concuerda y
 	// jamás se auto-archiva, diga lo que diga la marca.
 	if dominio == "robinhood.com" || strings.HasSuffix(dominio, ".robinhood.com") {

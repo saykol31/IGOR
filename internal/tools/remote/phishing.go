@@ -15,7 +15,6 @@ import (
 // <cc@segurosge.pt> — dice Robinhood, envía otra gente.
 // Nunca se borra: el parte lo marca PHISHING y solo se
 // archiva por la mano de archivar, con fallo por lote.
-// smart-tag.net es intocable y nunca se marca.
 //
 // Bajas familia 2 (2026-12-15): la reclamación también se
 // busca en la parte local y en las etiquetas del dominio
@@ -542,9 +541,9 @@ func detectarPhishing(de, dominio string, asunto ...string) string {
 // parseando el motivo.
 func detectarPhishingMarca(de, dominio string, asunto ...string) (string, string) {
 	dominio = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(dominio)), ".")
-	if dominio == "smart-tag.net" || strings.HasSuffix(dominio, ".smart-tag.net") {
-		return "", ""
-	}
+	// Sin exención por dominio: smart-tag.net dejó de ser
+	// intocable (fallo de Esequiel, 2026-12-20) y pasa la
+	// misma regla marca-vs-dominio que cualquiera.
 	nombre := nombreVisible(de)
 	type fuente struct {
 		donde  string

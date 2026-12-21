@@ -192,7 +192,7 @@ func esCopiaCruda(resp, contenido string) bool {
 func (c *Coordinador) rutaFichaDato(ctx context.Context, pet Peticion, convID int64, texto, minusculas string) (string, bool) {
 	// El resumen/parte de correo es mano en vivo, no ficha
 	// vieja expresada por el motor (fallo 2026-12-15).
-	if pideParteDiarioCorreo(minusculas) {
+	if pideParteDiarioCorreo(minusculas) || pideCorreoNuevoHoy(minusculas) || pideCorreoSinLeer(minusculas) || pideCorreoTotal(minusculas) || pideRemitentesCorreoHoy(minusculas) || esResumenCorreoRemitente(minusculas) {
 		return "", false
 	}
 	// Búsqueda por remitente: mano en vivo, nunca la

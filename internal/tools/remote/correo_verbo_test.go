@@ -9,7 +9,8 @@ import (
 )
 
 // Caracterización rebanada 5: un sudo de mentira en PATH
-// registra cada orden; smart-tag rechaza antes del verbo.
+// registra cada orden; smart-tag ya no rechaza (ley
+// derogada 2026-12-20): se marca/archiva como cualquiera.
 func brazoCorreoMentira(t *testing.T, remitente string) (*Brazo, string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -61,13 +62,12 @@ func TestCorreoVerbosCaracterizacion(t *testing.T) {
 				t.Fatalf("%v %v ordenes=%s", lista, err, ordenes)
 			}
 			brazo, registro = brazoCorreoMentira(t, "smart-tag.net")
-			if _, err = caso.llamar(brazo); err == nil ||
-				err.Error() != "lote rechazado: uid 7 es de smart-tag.net, intocable" {
-				t.Fatalf("smart-tag debió rechazarse: %v", err)
+			if _, err = caso.llamar(brazo); err != nil {
+				t.Fatalf("smart-tag debió pasar al verbo tras la derogación: %v", err)
 			}
 			ordenes, _ = os.ReadFile(registro)
-			if strings.Contains(string(ordenes), caso.orden) {
-				t.Fatalf("smart-tag llegó al verbo: %s", ordenes)
+			if !strings.Contains(string(ordenes), caso.orden) {
+				t.Fatalf("smart-tag no llegó al verbo: %s", ordenes)
 			}
 		})
 	}
